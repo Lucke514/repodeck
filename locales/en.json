@@ -82,6 +82,9 @@
     "bad_name": "“%{name}” can't be the name: use letters, numbers, “-” or “_”, and end in .py, .sh or .rs",
     "taken": "%{name} already exists: choose another name"
   },
+  "config": {
+    "changed": "The file changed while you were editing it"
+  },
   "error": {
     "terminal": "Couldn't open the terminal: %{err}",
     "no_script": "The workspace is missing repos.sh",

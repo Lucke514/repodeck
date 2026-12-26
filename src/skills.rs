@@ -120,13 +120,21 @@ pub fn field(dir: &Path, name: &str) -> Option<String> {
 
 /// Un valor del `metadata` de la skill, que Claude Code deja para otras herramientas.
 pub fn metadata(dir: &Path, key: &str) -> Option<String> {
-    let text = fs::read_to_string(dir.join(MANIFEST)).ok()?;
-    let fields = frontmatter::parse(frontmatter::split(&text).0?).ok()?;
+    metadata_of(&fs::read_to_string(dir.join(MANIFEST)).ok()?, key)
+}
+
+pub fn metadata_of(manifest: &str, key: &str) -> Option<String> {
+    let fields = frontmatter::parse(frontmatter::split(manifest).0?).ok()?;
     fields
         .get("metadata")?
         .get(key)?
         .as_str()
         .map(str::to_owned)
+}
+
+/// Si el equipo la tiene apagada, también cuando la carpeta ya no está.
+pub fn is_off_for_all(root: &Path, name: &str) -> bool {
+    overrides(&root.join(".claude/settings.json")).get(name) == Some(&"off".into())
 }
 
 /// Lee una skill completa sin ejecutar nada de ella.

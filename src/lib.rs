@@ -2,13 +2,16 @@
 
 pub mod agents;
 pub mod app;
+pub mod bridge;
 pub mod claude_settings;
 pub mod config_file;
 pub mod diff;
 pub mod frontmatter;
 pub mod git;
 pub mod i18n;
+pub mod launch;
 pub mod scripts;
+pub mod sdd;
 pub mod skills;
 pub mod terminal;
 pub mod workspace;

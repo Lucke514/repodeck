@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
+use crate::sdd;
+
 pub const MANIFEST: &str = "workspace.repos";
 
 /// Scripts que entienden `clone` y `pull`, en orden de preferencia.
@@ -14,8 +16,8 @@ const SCRIPTS: [&str; 2] = ["repos.sh", "workspace.sh"];
 
 /// Las specs del workspace, por estado. Ningún repo puede usar esta carpeta: al agregarlo entraría
 /// al .gitignore, y git dejaría de ver las specs nuevas.
-const SPECS: &str = "specs";
-const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
+pub const SPECS: &str = "specs";
+pub const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
 
 /// Lo que se escribe al crear un workspace.
 const TEMPLATE: [(&str, &str); 5] = [
@@ -39,6 +41,8 @@ pub struct Repo {
 pub struct Workspace {
     pub root: PathBuf,
     pub repos: Vec<Repo>,
+    /// Algo que no se pudo preparar al crearlo. El workspace sirve igual.
+    pub warning: Option<String>,
 }
 
 impl Workspace {
@@ -60,15 +64,17 @@ impl Workspace {
         Ok(Self {
             repos: parse_manifest(&text)?,
             root,
+            warning: None,
         })
     }
 
     /// Prepara `root` como workspace. Los archivos que ya existan se conservan tal cual.
     pub fn create(root: &Path) -> Result<Self, String> {
+        let is_new = !root.join(MANIFEST).exists();
         for (name, content) in TEMPLATE {
             create_file(&root.join(name), content)?;
         }
-        let workspace = Self::open(root)?;
+        let mut workspace = Self::open(root)?;
         let specs = root.join(SPECS);
         let is_repo = specs.join(".git").exists()
             || workspace.repos.iter().any(|repo| is_reserved(&repo.name));
@@ -77,6 +83,10 @@ impl Workspace {
                 // Git no guarda carpetas vacías.
                 create_file(&specs.join(state).join(".gitkeep"), "")?;
             }
+        }
+        if is_new {
+            // Si falla solo esto, el workspace sirve igual: queda con SDD apagado.
+            workspace.warning = sdd::turn_on(root, sdd::DEFAULT, None).err();
         }
         Ok(workspace)
     }
@@ -347,6 +357,8 @@ mod tests {
         for state in SPEC_STATES {
             assert!(copy.join(SPECS).join(state).is_dir(), "{state}");
         }
+        let sdd = sdd::read(&copy);
+        assert!(sdd.on && !sdd.missing && sdd.skill == sdd::DEFAULT);
     }
 
     #[test]

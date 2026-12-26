@@ -82,6 +82,9 @@
     "bad_name": "«%{name}» no sirve como nombre: usa letras, números, «-» o «_», y termina en .py, .sh o .rs",
     "taken": "Ya existe %{name}: elige otro nombre"
   },
+  "config": {
+    "changed": "El archivo cambió mientras lo editabas"
+  },
   "error": {
     "terminal": "No se pudo abrir la terminal: %{err}",
     "no_script": "Al workspace le falta repos.sh",
