@@ -139,6 +139,10 @@ impl Draft {
                 for (name, _) in SUGGESTED {
                     if let Some(text) = config_file::read(&self.place(name))? {
                         self.write(Path::new(name), &text)?;
+                        self.base.push(File {
+                            path: name.into(),
+                            text: Some(text),
+                        });
                     }
                 }
             }
@@ -314,28 +318,42 @@ impl Draft {
         for (name, _) in SUGGESTED {
             let place = self.place(name);
             let texts = config_file::read(&self.dir.join(name))
-                .and_then(|after| Ok((config_file::read(&place)?, after)));
-            let (before, after) = match texts {
-                Ok((before, Some(after))) => (before.unwrap_or_default(), after),
+                .and_then(|draft| Ok((config_file::read(&place)?, draft)));
+            let (now, draft) = match texts {
+                Ok((now, Some(draft))) => (now.unwrap_or_default(), draft),
                 Ok((_, None)) => continue,
                 Err(err) => return Content::Problem(err),
+            };
+            // Lo que propone Claude es lo que cambió desde que empezó, no desde ahora.
+            let base = self.base_of(name);
+            if draft == base {
+                continue;
+            }
+            let path = place.strip_prefix(&self.root).unwrap_or(&place).to_owned();
+            let (before, after, mut problem) = match merged(base, &now, &draft) {
+                Some(after) => (now, after, None),
+                None => {
+                    let file = path.display();
+                    let problem = t!("studio.same_lines", file = file).into_owned();
+                    (base.to_owned(), draft, Some(problem))
+                }
             };
             if before == after {
                 continue;
             }
-            let is_settings = name.ends_with(".json");
-            let settings = is_settings.then(|| claude_settings::parse_object(&place, &after));
-            let old = claude_settings::parse_object(&place, &before).unwrap_or_default();
-            let (grants, problem) = match settings {
-                Some(Ok(new)) => (grants(&old, &new), None),
-                Some(Err(err)) => (Vec::new(), Some(err)),
-                None => (Vec::new(), None),
-            };
+            let mut marked = Vec::new();
+            if problem.is_none() && name.ends_with(".json") {
+                let old = claude_settings::parse_object(&place, &before).unwrap_or_default();
+                match claude_settings::parse_object(&place, &after) {
+                    Ok(new) => marked = grants(&old, &new),
+                    Err(err) => problem = Some(err),
+                }
+            }
             found.push(Suggestion {
-                path: place.strip_prefix(&self.root).unwrap_or(&place).to_owned(),
+                path,
                 before,
                 after,
-                grants,
+                grants: marked,
                 problem,
             });
         }
@@ -439,6 +457,13 @@ impl Draft {
     /// Cómo era el subagente o el script al empezar.
     pub fn base_text(&self) -> &str {
         let text = self.base.first().and_then(|file| file.text.as_deref());
+        text.unwrap_or_default()
+    }
+
+    /// Cómo era al empezar un archivo de una sugerencia. Vacío si no existía.
+    fn base_of(&self, name: &str) -> &str {
+        let file = self.base.iter().find(|file| file.path == Path::new(name));
+        let text = file.and_then(|file| file.text.as_deref());
         text.unwrap_or_default()
     }
 
@@ -638,6 +663,44 @@ mod tests {
         let dir = draft.dir().to_owned();
         drop(draft);
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn a_suggestion_keeps_what_changed_after_it_started() {
+        let case = Case::new();
+        case.write("CLAUDE.md", "uno\ndos\ntres\n");
+        let settings = "{\n  \"model\": \"opus\"\n}\n";
+        case.write(".claude/settings.json", settings);
+        let draft = case.draft(Goal::Suggest, None);
+        // Después de empezar, la persona cambia los dos archivos. Claude solo agrega una línea.
+        case.write("CLAUDE.md", "UNO\ndos\ntres\n");
+        let changed = settings.replace("opus", "haiku");
+        case.write(".claude/settings.json", &changed);
+        assert!(
+            suggestions(&draft).is_empty(),
+            "Claude todavía no cambia nada"
+        );
+        draft
+            .write(Path::new("CLAUDE.md"), "uno\ndos\ntres\ncuatro\n")
+            .unwrap();
+        for suggestion in suggestions(&draft) {
+            assert_eq!(draft.accept(&suggestion), Ok(true));
+        }
+        assert_eq!(case.read("CLAUDE.md"), "UNO\ndos\ntres\ncuatro\n");
+        assert_eq!(case.read(".claude/settings.json"), changed);
+    }
+
+    #[test]
+    fn a_suggestion_for_lines_that_changed_meanwhile_cannot_be_applied() {
+        let case = Case::new();
+        case.write("CLAUDE.md", "uno\n");
+        let draft = case.draft(Goal::Suggest, None);
+        case.write("CLAUDE.md", "de la persona\n");
+        draft.write(Path::new("CLAUDE.md"), "de Claude\n").unwrap();
+        let found = suggestions(&draft).remove(0);
+        assert!(found.problem.is_some());
+        assert!(draft.accept(&found).is_err());
+        assert_eq!(case.read("CLAUDE.md"), "de la persona\n");
     }
 
     #[test]
