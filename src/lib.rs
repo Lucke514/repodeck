@@ -3,7 +3,6 @@
 pub mod app;
 pub mod core;
 pub mod features;
-pub mod panel;
 pub mod services;
 pub mod ui;
 pub use crate::core::agents;
@@ -25,6 +24,7 @@ pub use crate::core::sdd;
 pub use crate::core::skills;
 pub use crate::core::workspace;
 use crate::features::home;
+pub use crate::features::panel;
 use crate::features::publish::dialog as publish_dialog;
 pub use crate::features::repo::picker as repo_picker;
 use crate::features::settings;
