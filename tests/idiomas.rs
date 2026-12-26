@@ -1,0 +1,442 @@
+//! La app real en cada idioma, y el cambio de uno a otro.
+
+mod comun;
+#[path = "comun/textos.rs"]
+mod textos;
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use eframe::egui::{self, Key, Rect, accesskit::Role, pos2};
+use egui_kittest::kittest::{NodeT, Queryable};
+use egui_kittest::{Harness, Node};
+use repodeck::app::App;
+
+use comun::{Saved, app, git, origin, wait};
+
+const SIZE: [f32; 2] = [1200.0, 760.0];
+const MIN_SIZE: [f32; 2] = [760.0, 460.0];
+const MIN_SIDEBAR: f32 = 220.0;
+
+/// El idioma es uno solo para todo el proceso: estas pruebas corren de a una.
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Un workspace con un repo en cada estado (limpio, con 1 cambio, con 3, con el HEAD desacoplado,
+/// sin clonar y roto) y un script que no termina.
+fn workspace(dir: &Path) -> PathBuf {
+    let root = dir.join("ws");
+    fs::create_dir(&root).unwrap();
+    let manifest = "alfa u\nbeta u\ngama u\ndelta u\nepsilon u\nzeta u\n";
+    fs::write(root.join("workspace.repos"), manifest).unwrap();
+    fs::write(root.join("repos.sh"), "sleep 60\n").unwrap();
+    for name in ["alfa", "beta", "gama", "delta"] {
+        origin(&root.join(name));
+    }
+    fs::write(root.join("beta/a"), "").unwrap();
+    for name in ["a", "b", "c"] {
+        fs::write(root.join("gama").join(name), "").unwrap();
+    }
+    git(&root.join("delta"), &["checkout", "-q", "--detach"]);
+    fs::create_dir_all(root.join("zeta")).unwrap();
+    fs::write(root.join("zeta/.git"), "no es un repo").unwrap();
+    root
+}
+
+fn has(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+/// Espera el texto y falla con lo que había en pantalla.
+fn expect(harness: &mut Harness<'_, App>, label: &str) {
+    let found = wait(|| {
+        harness.step();
+        has(harness, label)
+    });
+    assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
+}
+
+fn click(harness: &mut Harness<'_, App>, label: &str) {
+    expect(harness, label);
+    harness.get_all_by_label(label).next().unwrap().click();
+    harness.run_steps(3);
+}
+
+fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
+    harness
+        .root()
+        .children_recursive()
+        .flat_map(|node| {
+            let node = node.accesskit_node();
+            [node.label(), node.value()]
+        })
+        .flatten()
+        .collect()
+}
+
+fn picker<'a>(harness: &'a Harness<'_, App>) -> Node<'a> {
+    harness.get_by_role(Role::ComboBox)
+}
+
+fn pick(harness: &mut Harness<'_, App>, language: &str) {
+    picker(harness).click();
+    harness.run_steps(3);
+    click(harness, language);
+}
+
+/// Lo que en `code` se escribe distinto que en `other`, sin las variables.
+fn only_in(code: &str, other: &str) -> Vec<String> {
+    let all = textos::all();
+    all[code]
+        .iter()
+        .flat_map(|(key, text)| {
+            let translated = &all[other][key];
+            text.split("%{")
+                .map(|part| part.split_once('}').map_or(part, |(_, rest)| rest).trim())
+                .filter(|part| part.chars().count() > 3 && !translated.contains(part))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn assert_no_spanish(harness: &Harness<'_, App>) {
+    let spanish = only_in("es", "en");
+    for text in on_screen(harness) {
+        let leftover = spanish.iter().find(|part| text.contains(*part));
+        assert_eq!(leftover, None, "quedó en español: «{text}»");
+    }
+}
+
+/// Todos los archivos de una carpeta, con su contenido.
+fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(contents(&path));
+        } else {
+            files.insert(path.clone(), fs::read(path).unwrap());
+        }
+    }
+    files
+}
+
+#[test]
+fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    let mut saved = Saved::with_language("en");
+    eframe::set_value(&mut saved, "recents", &vec![root.clone()]);
+
+    // Inicio, con recientes y con el error de una carpeta que no es un workspace.
+    let mut harness = app(&saved, Some(dir.path().to_owned()), SIZE);
+    for label in ["Open workspace", "Create workspace", "Recent"] {
+        expect(&mut harness, label);
+    }
+    let error = format!(
+        "{} isn't a workspace: workspace.repos is missing",
+        dir.path().canonicalize().unwrap().display()
+    );
+    expect(&mut harness, &error);
+    assert_no_spanish(&harness);
+    let recent = root.display().to_string();
+    harness.get_by_label(&recent).click_secondary();
+    harness.run_steps(3);
+    expect(&mut harness, "Remove from recent");
+    assert_no_spanish(&harness);
+
+    // Barra lateral, con un repo en cada estado.
+    let mut harness = app(&saved, Some(root), SIZE);
+    for label in [
+        "Clone missing repos (1)",
+        "clean",
+        "1 change",
+        "3 changes",
+        "detached HEAD",
+        "not cloned",
+        "git error",
+        "Open Claude or a terminal from the sidebar.",
+    ] {
+        expect(&mut harness, label);
+    }
+    click(&mut harness, "Add repo");
+    expect(&mut harness, "Add");
+    assert_no_spanish(&harness);
+
+    // Textos al pasar el mouse.
+    for (label, hint) in [
+        ("Switch", "Close this workspace"),
+        ("Pull", "Brings in each repo's changes, fast-forward only"),
+        ("Refresh", "Reread the local state"),
+    ] {
+        harness.get_by_label(label).hover();
+        expect(&mut harness, hint);
+        assert_no_spanish(&harness);
+    }
+
+    // Pestañas y el aviso al cerrar.
+    click(&mut harness, "Pull");
+    expect(&mut harness, "repos · pull");
+    click(&mut harness, "×");
+    expect(&mut harness, "Work in progress");
+    expect(
+        &mut harness,
+        "This session is still running and will be interrupted.",
+    );
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn quantities_have_singular_and_plural() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    for (code, changes, switch, running) in [
+        (
+            "es",
+            ["1 cambio", "3 cambios"],
+            "Cambiar",
+            [
+                "Hay 1 sesión corriendo y se va a interrumpir.",
+                "Hay 2 sesiones corriendo y se van a interrumpir.",
+            ],
+        ),
+        (
+            "en",
+            ["1 change", "3 changes"],
+            "Switch",
+            [
+                "1 session is running and will be interrupted.",
+                "2 sessions are running and will be interrupted.",
+            ],
+        ),
+    ] {
+        let cancel = if code == "es" { "Cancelar" } else { "Cancel" };
+        let mut harness = app(&Saved::with_language(code), Some(root.clone()), SIZE);
+        for label in changes {
+            expect(&mut harness, label);
+        }
+        for label in running {
+            click(&mut harness, "Pull");
+            click(&mut harness, switch);
+            expect(&mut harness, label);
+            click(&mut harness, cancel);
+        }
+    }
+}
+
+#[test]
+fn switching_keeps_the_session_the_form_and_the_error() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    let mut harness = app(&Saved::with_language("es"), Some(root), SIZE);
+    click(&mut harness, "Pull");
+    click(&mut harness, "Agregar repo");
+    for (index, text) in ["-mala", "carpeta"].into_iter().enumerate() {
+        let input = |harness: &Harness<'_, App>| {
+            let field = harness.get_all_by_role(Role::TextInput).nth(index).unwrap();
+            (field.focus(), field.type_text(text))
+        };
+        input(&harness);
+        harness.run_steps(3);
+    }
+    click(&mut harness, "Agregar");
+    expect(&mut harness, "La url del repo no es válida");
+
+    pick(&mut harness, "English");
+    expect(&mut harness, "Add repo");
+    // La sesión sigue: una terminada llevaría su resultado en la pestaña.
+    expect(&mut harness, "repos · pull");
+    let written: Vec<_> = harness
+        .get_all_by_role(Role::TextInput)
+        .map(|field| field.value().unwrap_or_default())
+        .collect();
+    assert_eq!(written, ["-mala", "carpeta"]);
+    assert!(has(&harness, "La url del repo no es válida"));
+
+    click(&mut harness, "Add");
+    expect(&mut harness, "The repo URL isn't valid");
+}
+
+#[test]
+fn the_picker_works_with_the_keyboard() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    // En el inicio, y con una sesión abierta que también quiere el teclado.
+    for root in [None, Some(root)] {
+        let with_workspace = root.is_some();
+        let mut harness = app(&Saved::with_language("es"), root, SIZE);
+        harness.run_steps(3);
+        if with_workspace {
+            click(&mut harness, "Pull");
+        }
+        assert_eq!(picker(&harness).value().as_deref(), Some("Español"));
+        picker(&harness).focus();
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        harness.run_steps(3);
+        assert!(has(&harness, "Español") && has(&harness, "English"));
+        for _ in 0..10 {
+            if harness.get_by_label("English").is_focused() {
+                break;
+            }
+            harness.key_press(Key::Tab);
+            harness.run_steps(2);
+        }
+        harness.key_press(Key::Enter);
+        harness.run_steps(5);
+        assert_eq!(picker(&harness).value().as_deref(), Some("English"));
+        assert!(picker(&harness).is_focused(), "{with_workspace}");
+    }
+}
+
+#[test]
+fn the_choice_is_remembered_and_stays_out_of_the_workspace() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    let before = contents(&root);
+
+    // Sin elección no se guarda nada, para seguir al sistema si cambia.
+    let mut saved = Saved::default();
+    let mut harness = app(&saved, None, SIZE);
+    harness.run_steps(2);
+    eframe::App::save(harness.state_mut(), &mut saved);
+    assert_eq!(eframe::get_value::<String>(&saved, "language"), None);
+
+    for (language, code, label) in [("English", "en", "Switch"), ("Español", "es", "Cambiar")] {
+        let mut harness = app(&saved, Some(root.clone()), SIZE);
+        harness.run_steps(3);
+        pick(&mut harness, language);
+        eframe::App::save(harness.state_mut(), &mut saved);
+        assert_eq!(
+            eframe::get_value::<String>(&saved, "language").as_deref(),
+            Some(code)
+        );
+        let mut reopened = app(&saved, Some(root.clone()), SIZE);
+        expect(&mut reopened, label);
+    }
+    assert_eq!(contents(&root), before);
+}
+
+#[test]
+fn a_saved_language_that_no_longer_exists_does_not_stop_the_app() {
+    let _lock = one_at_a_time();
+    let mut first = app(&Saved::default(), None, SIZE);
+    first.run_steps(2);
+    let system = picker(&first).value();
+
+    let mut unreadable = Saved::default();
+    eframe::Storage::set_string(&mut unreadable, "language", "(roto".into());
+    for saved in [Saved::with_language("xx"), unreadable] {
+        let mut harness = app(&saved, None, SIZE);
+        harness.run_steps(2);
+        assert_eq!(picker(&harness).value(), system);
+    }
+}
+
+/// Los botones del área, con su texto. El fondo tapado por un diálogo no cuenta.
+fn buttons(harness: &Harness<'_, App>, area: Rect) -> Vec<(String, Rect)> {
+    harness
+        .root()
+        .children_recursive()
+        .filter(|node| matches!(node.accesskit_node().role(), Role::Button | Role::ComboBox))
+        .map(|node| {
+            let kit = node.accesskit_node();
+            let text = kit.label().or(kit.value()).unwrap_or_default();
+            (text, node.rect())
+        })
+        .filter(|(_, rect)| area.intersects(*rect))
+        .collect()
+}
+
+fn assert_buttons_fit(code: &str, area: Rect, buttons: &[(String, Rect)]) {
+    assert!(!buttons.is_empty());
+    for (index, (text, rect)) in buttons.iter().enumerate() {
+        assert!(
+            area.expand(0.5).contains_rect(*rect),
+            "{code}: «{text}» queda cortado, {rect:?} en {area:?}"
+        );
+        for (other, other_rect) in &buttons[index + 1..] {
+            let overlap = rect.intersect(*other_rect);
+            assert!(
+                overlap.width() < 0.5 || overlap.height() < 0.5,
+                "{code}: «{text}» y «{other}» se enciman"
+            );
+        }
+    }
+}
+
+/// Arrastra el borde de la barra lateral hasta que no se achica más.
+fn shrink_sidebar(harness: &mut Harness<'_, App>) {
+    let (from, to) = (pos2(277.0, 230.0), pos2(100.0, 230.0));
+    harness.hover_at(from);
+    harness.run_steps(2);
+    harness.drag_at(from);
+    harness.run_steps(2);
+    harness.hover_at(to);
+    harness.run_steps(2);
+    harness.drop_at(to);
+    harness.run_steps(3);
+}
+
+#[test]
+fn buttons_fit_at_the_minimum_size() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    let window = Rect::from_min_size(pos2(0.0, 0.0), MIN_SIZE.into());
+    let sidebar = Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(MIN_SIDEBAR, MIN_SIZE[1]));
+
+    for (code, texts) in textos::all() {
+        let saved = Saved::with_language(&code);
+        let mut harness = app(&saved, None, MIN_SIZE);
+        harness.run_steps(3);
+        assert_buttons_fit(&code, window, &buttons(&harness, window));
+
+        let mut harness = app(&saved, Some(root.clone()), MIN_SIZE);
+        expect(
+            &mut harness,
+            &texts["sidebar.clone_missing"].replace("%{count}", "1"),
+        );
+        shrink_sidebar(&mut harness);
+        // Los repos van en una lista que se desplaza por detrás del pie: se miran aparte.
+        let list = harness.get_by_label("alfa").rect().top();
+        let of_a_repo = |text: &str| text == "Claude" || *text == texts["sidebar.terminal"];
+        let fixed = |harness: &Harness<'_, App>| {
+            buttons(harness, window)
+                .into_iter()
+                .filter(|(text, rect)| rect.bottom() < list || !of_a_repo(text))
+                .collect::<Vec<_>>()
+        };
+        assert_buttons_fit(&code, sidebar, &fixed(&harness));
+        let rows: Vec<_> = buttons(&harness, window)
+            .into_iter()
+            .filter(|(_, rect)| (rect.center().y - list).abs() < 20.0)
+            .collect();
+        assert_eq!(rows.len(), 2, "{code}: Claude y Terminal del primer repo");
+        assert_buttons_fit(&code, sidebar, &rows);
+
+        click(&mut harness, &texts["add_repo.title"]);
+        harness.run_steps(20);
+        assert_buttons_fit(&code, sidebar, &fixed(&harness));
+
+        click(&mut harness, &texts["sidebar.pull"]);
+        click(&mut harness, "×");
+        expect(&mut harness, &texts["confirm.title"]);
+        let dialog: Vec<_> = buttons(&harness, window)
+            .into_iter()
+            .filter(|(text, _)| *text == texts["confirm.cancel"] || *text == texts["confirm.close"])
+            .collect();
+        assert_eq!(dialog.len(), 2);
+        assert_buttons_fit(&code, window, &dialog);
+    }
+}

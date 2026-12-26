@@ -22,7 +22,7 @@ stop() {
 trap 'stop; exit 0' INT TERM
 
 changed() {
-    [ -n "$(find src template Cargo.toml -type f -newer "$stamp" | head -n 1)" ]
+    [ -n "$(find src template locales build.rs Cargo.toml -type f -newer "$stamp" | head -n 1)" ]
 }
 
 while :; do

@@ -3,6 +3,8 @@
 use std::path::Path;
 use std::process::Command;
 
+use rust_i18n::t;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RepoState {
     /// Está en el manifiesto, pero todavía no se clona.
@@ -36,7 +38,7 @@ pub fn read(path: &Path) -> RepoState {
             RepoState::Ready(parse(&String::from_utf8_lossy(&out.stdout)))
         }
         Ok(out) => RepoState::Error(String::from_utf8_lossy(&out.stderr).trim().to_owned()),
-        Err(err) => RepoState::Error(format!("no se pudo ejecutar git: {err}")),
+        Err(err) => RepoState::Error(t!("error.run_git", err = err).into_owned()),
     }
 }
 

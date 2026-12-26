@@ -5,6 +5,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use rust_i18n::t;
+
 pub const MANIFEST: &str = "workspace.repos";
 
 /// Scripts que entienden `clone` y `pull`, en orden de preferencia.
@@ -34,13 +36,17 @@ impl Workspace {
     pub fn open(root: &Path) -> Result<Self, String> {
         let root = root
             .canonicalize()
-            .map_err(|err| format!("No se pudo abrir {}: {err}", root.display()))?;
+            .map_err(|err| t!("error.open", path = root.display(), err = err))?;
         let manifest = root.join(MANIFEST);
         let text = fs::read_to_string(&manifest).map_err(|err| match err.kind() {
             io::ErrorKind::NotFound => {
-                format!("{} no es un workspace: le falta {MANIFEST}", root.display())
+                t!(
+                    "error.not_a_workspace",
+                    path = root.display(),
+                    file = MANIFEST
+                )
             }
-            _ => format!("No se pudo leer {}: {err}", manifest.display()),
+            _ => t!("error.read", path = manifest.display(), err = err),
         })?;
         Ok(Self {
             repos: parse_manifest(&text)?,
@@ -58,7 +64,7 @@ impl Workspace {
                 .open(&path);
             match created.and_then(|mut file| io::Write::write_all(&mut file, content.as_bytes())) {
                 Err(err) if err.kind() != io::ErrorKind::AlreadyExists => {
-                    return Err(format!("No se pudo crear {}: {err}", path.display()));
+                    return Err(t!("error.create", path = path.display(), err = err).into_owned());
                 }
                 _ => {}
             }
@@ -95,7 +101,7 @@ impl Workspace {
         validate_name(name)?;
         validate_url(url)?;
         if self.repos.iter().any(|repo| repo.name == name) {
-            return Err(format!("Ya hay un repo en la carpeta «{name}»"));
+            return Err(t!("error.folder_taken", name = name).into_owned());
         }
         // Primero el .gitignore: si falla lo segundo, no queda un repo sin ignorar.
         append_line(&self.root.join(".gitignore"), &format!("/{name}/"))?;
@@ -117,10 +123,18 @@ fn parse_manifest(text: &str) -> Result<Vec<Repo>, String> {
             .unwrap_or_default()
             .split_whitespace();
         let Some(name) = fields.next() else { continue };
-        let at = |err: String| format!("{MANIFEST}, línea {}: {err}", index + 1);
+        let at = |err: String| {
+            t!(
+                "error.manifest_line",
+                file = MANIFEST,
+                line = index + 1,
+                err = err
+            )
+            .into_owned()
+        };
         validate_name(name).map_err(at)?;
         if repos.iter().any(|repo| repo.name == name) {
-            return Err(at(format!("la carpeta «{name}» está repetida")));
+            return Err(at(t!("error.folder_repeated", name = name).into_owned()));
         }
         let url = fields.next().unwrap_or_default();
         repos.push(Repo {
@@ -135,9 +149,7 @@ fn parse_manifest(text: &str) -> Result<Vec<Repo>, String> {
 fn validate_name(name: &str) -> Result<(), String> {
     let allowed = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
     if name.is_empty() || name.starts_with(['-', '.']) || !name.chars().all(allowed) {
-        return Err(format!(
-            "carpeta «{name}» no válida: usa letras, números, «-», «_» o «.», sin empezar con «-» ni «.»"
-        ));
+        return Err(t!("error.folder_invalid", name = name).into_owned());
     }
     Ok(())
 }
@@ -147,7 +159,7 @@ fn validate_url(url: &str) -> Result<(), String> {
         || url.starts_with('-')
         || url.contains(|c: char| c.is_whitespace() || c == '#')
     {
-        return Err("La url del repo no es válida".into());
+        return Err(t!("error.url_invalid").into_owned());
     }
     // El manifiesto se versiona: un token en la url terminaría publicado.
     if let Some((scheme, rest)) = url.split_once("://")
@@ -157,7 +169,7 @@ fn validate_url(url: &str) -> Result<(), String> {
             .next()
             .is_some_and(|host| host.contains('@'))
     {
-        return Err("La url trae credenciales y el manifiesto se versiona: quítalas".into());
+        return Err(t!("error.url_credentials").into_owned());
     }
     Ok(())
 }
@@ -172,7 +184,7 @@ fn name_from_url(url: &str) -> &str {
 }
 
 fn append_line(path: &Path, line: &str) -> Result<(), String> {
-    let fail = |err: io::Error| format!("No se pudo escribir {}: {err}", path.display());
+    let fail = |err: io::Error| t!("error.write", path = path.display(), err = err).into_owned();
     let mut text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(err) if err.kind() == io::ErrorKind::NotFound => String::new(),
@@ -251,6 +263,23 @@ mod tests {
         assert_eq!(
             fs::read_to_string(dir.path().join(".gitignore")).unwrap(),
             "/target\n/api/\n"
+        );
+    }
+
+    #[test]
+    fn errors_keep_names_and_system_messages_as_they_are() {
+        crate::i18n::set("en");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mi carpeta");
+        let system = path.canonicalize().unwrap_err();
+        assert_eq!(
+            Workspace::open(&path).unwrap_err(),
+            format!("Couldn't open {}: {system}", path.display())
+        );
+        assert_eq!(
+            parse_manifest("año u").unwrap_err(),
+            "workspace.repos, line 1: invalid folder “año”: use letters, numbers, “-”, “_” or \
+             “.”, and don't start with “-” or “.”"
         );
     }
 

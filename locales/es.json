@@ -1,0 +1,80 @@
+{
+  "language": {
+    "name": "Español",
+    "label": "Idioma"
+  },
+  "home": {
+    "tagline": "Claude Code sobre varios repositorios a la vez",
+    "open": "Abrir workspace",
+    "create": "Crear workspace",
+    "create_title": "Carpeta del nuevo workspace",
+    "recents": "Recientes",
+    "forget": "Quitar de recientes"
+  },
+  "sidebar": {
+    "switch": "Cambiar",
+    "switch_hint": "Cerrar este workspace",
+    "claude_hint": "Claude Code en la raíz del workspace",
+    "terminal": "Terminal",
+    "terminal_hint": "Shell en la raíz del workspace",
+    "repos": "Repos",
+    "refresh": "Refrescar",
+    "refresh_hint": "Releer el estado local",
+    "pull": "Pull",
+    "pull_hint": "Trae los cambios de cada repo, solo en fast-forward",
+    "clone_missing": "Clonar los que faltan (%{count})",
+    "no_repos": "Todavía no hay repos. Agrega el primero abajo."
+  },
+  "add_repo": {
+    "title": "Agregar repo",
+    "folder_hint": "Carpeta (por defecto, la de la url)",
+    "submit": "Agregar"
+  },
+  "repo": {
+    "reading": "leyendo…",
+    "missing": "sin clonar",
+    "error": "error de git",
+    "detached": "HEAD desacoplado",
+    "clean": "limpio",
+    "changes": {
+      "one": "%{count} cambio",
+      "other": "%{count} cambios"
+    },
+    "ahead_hint": "Commits sin subir",
+    "behind_hint": "Commits por traer"
+  },
+  "sessions": {
+    "done": "%{name} (listo)",
+    "failed": "%{name} (error %{code})",
+    "interrupted": "%{name} (interrumpida)",
+    "close": "Cerrar",
+    "none": "Abre Claude o una terminal desde la barra lateral."
+  },
+  "confirm": {
+    "title": "Hay trabajo en curso",
+    "this_session": "Esta sesión sigue corriendo y se va a interrumpir.",
+    "running": {
+      "one": "Hay %{count} sesión corriendo y se va a interrumpir.",
+      "other": "Hay %{count} sesiones corriendo y se van a interrumpir."
+    },
+    "resume": "Una conversación de Claude se puede retomar con «claude --resume».",
+    "cancel": "Cancelar",
+    "close": "Cerrar igual"
+  },
+  "error": {
+    "terminal": "No se pudo abrir la terminal: %{err}",
+    "no_script": "Al workspace le falta repos.sh",
+    "open": "No se pudo abrir %{path}: %{err}",
+    "read": "No se pudo leer %{path}: %{err}",
+    "create": "No se pudo crear %{path}: %{err}",
+    "write": "No se pudo escribir %{path}: %{err}",
+    "not_a_workspace": "%{path} no es un workspace: le falta %{file}",
+    "folder_taken": "Ya hay un repo en la carpeta «%{name}»",
+    "manifest_line": "%{file}, línea %{line}: %{err}",
+    "folder_repeated": "la carpeta «%{name}» está repetida",
+    "folder_invalid": "carpeta «%{name}» no válida: usa letras, números, «-», «_» o «.», sin empezar con «-» ni «.»",
+    "url_invalid": "La url del repo no es válida",
+    "url_credentials": "La url trae credenciales y el manifiesto se versiona: quítalas",
+    "run_git": "no se pudo ejecutar git: %{err}"
+  }
+}
