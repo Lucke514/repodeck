@@ -14,6 +14,7 @@ historial; el workspace los ignora en git.
 - Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
 - Agrega repos, clona los que falten y los actualiza solo en fast-forward.
 - Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
+- Se usa en español o en inglés.
 
 ## Requisitos
 
@@ -58,6 +59,21 @@ uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre
 | ⌘1–9 | Ctrl+Shift+1–9 | Ir a una pestaña |
 | Shift+Enter | Shift+Enter | Salto de línea en Claude |
 | Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
+
+## Idiomas
+
+La app parte en el idioma del sistema, o en inglés si no lo trae. Se cambia arriba a la derecha en el
+inicio, o al pie de la barra lateral con un workspace abierto. La elección queda en tu computador.
+
+Cada idioma es un archivo de `locales/`. Para agregar uno:
+
+1. Copia `locales/es.json` con el código del idioma, por ejemplo `locales/pt.json`.
+2. Traduce los textos, incluido `language.name`, que es el nombre que muestra el selector. Deja igual
+   las claves y lo que va entre `%{` y `}`.
+3. Corre `cargo test`: avisa si falta, sobra o quedó vacío algún texto.
+
+Al compilar, el idioma aparece en el selector. Siguen solo en español `repos.sh`, con lo que escribe al
+clonar y hacer pull, y los demás archivos de un workspace nuevo.
 
 ## Limitaciones conocidas
 
