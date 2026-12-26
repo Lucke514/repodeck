@@ -1,0 +1,34 @@
+use std::path::PathBuf;
+
+use eframe::egui;
+use repodeck::app::App;
+
+/// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
+/// las sesiones que lance no deben creerse anidadas.
+const NESTED_SESSION_VARS: [&str; 4] = [
+    "CLAUDECODE",
+    "CLAUDE_CODE_ENTRYPOINT",
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_CODE_SSE_PORT",
+];
+
+fn main() -> eframe::Result {
+    for name in NESTED_SESSION_VARS {
+        // SAFETY: todavía no se ha creado ningún otro hilo.
+        unsafe { std::env::remove_var(name) };
+    }
+
+    let initial = std::env::args_os().nth(1).map(PathBuf::from);
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("RepoDeck")
+            .with_inner_size([1280.0, 800.0])
+            .with_min_inner_size([760.0, 460.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "repodeck",
+        options,
+        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx, cc.storage, initial)))),
+    )
+}

@@ -1,0 +1,60 @@
+# RepoDeck
+
+Entorno gráfico, escrito en Rust, para trabajar con Claude Code sobre varios repositorios a la vez.
+
+Un **workspace** es una carpeta con la lista de sus repos (`workspace.repos`) y la configuración
+compartida para Claude (`CLAUDE.md`, `.claude/`). Cada repo se clona adentro y conserva su propio
+historial; el workspace los ignora en git.
+
+> En desarrollo. Esta es la primera fase.
+
+## Qué hace hoy
+
+- Abre un workspace existente o crea uno desde la plantilla de `template/`.
+- Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
+- Agrega repos, clona los que falten y los actualiza solo en fast-forward.
+- Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
+
+## Requisitos
+
+macOS o Linux (solo se ha probado en macOS), Rust 1.95 o superior, `git` y
+[Claude Code](https://code.claude.com) (`claude` en el PATH de tu shell).
+
+## Desarrollo
+
+```bash
+sh dev.sh [workspace]           # levanta la app y la recarga al guardar
+cargo run --release             # versión optimizada
+cargo test
+cargo clippy --all-targets
+```
+
+La recarga reinicia la app: corta las sesiones que tenga abiertas.
+
+## El workspace
+
+```
+mi-workspace/
+  workspace.repos   una línea "<carpeta> <url>" por repo
+  repos.sh          clone, pull y status, también sin la app
+  CLAUDE.md         instrucciones compartidas para Claude
+  api/  web/ ...    los repos, ignorados por el .gitignore
+```
+
+Los botones de clonar y de pull ejecutan `repos.sh` (o `workspace.sh`, si el workspace ya tiene
+uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
+
+## Atajos
+
+| macOS | Linux | |
+|---|---|---|
+| ⌘T | Ctrl+Shift+T | Claude en la raíz del workspace |
+| ⌘W | Ctrl+Shift+W | Cerrar la pestaña |
+| ⌘1–9 | Ctrl+Shift+1–9 | Ir a una pestaña |
+| Shift+Enter | Shift+Enter | Salto de línea en Claude |
+| Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
+
+## Limitaciones conocidas
+
+- Los emojis a color se ven como un recuadro.
+- No funciona en Windows.

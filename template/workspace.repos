@@ -1,0 +1,7 @@
+# Repos del workspace: una línea por repo, "<carpeta> <url>".
+#
+# Lo leen RepoDeck y repos.sh. Cada carpeta debe estar también en .gitignore, porque cada
+# repo conserva su propio historial y su propio remoto.
+#
+# Ejemplo:
+#   api  https://github.com/mi-organizacion/api.git

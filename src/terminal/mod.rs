@@ -1,0 +1,287 @@
+//! Un proceso en un PTY con su pantalla emulada por `alacritty_terminal`.
+
+mod input;
+mod view;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::io;
+use std::path::Path;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
+use alacritty_terminal::grid::{Dimensions, Scroll};
+use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::{self, Term};
+use alacritty_terminal::tty::{self, Shell};
+use alacritty_terminal::vte::ansi::Rgb;
+use eframe::egui;
+
+const INITIAL_SIZE: WindowSize = WindowSize {
+    num_lines: 24,
+    num_cols: 80,
+    cell_width: 8,
+    cell_height: 16,
+};
+
+/// Qué se ejecuta en la terminal.
+#[derive(Clone, Debug)]
+pub struct Command {
+    program: String,
+    args: Vec<String>,
+}
+
+impl Command {
+    /// Shell interactivo del usuario.
+    pub fn shell() -> Self {
+        Self {
+            program: user_shell(),
+            args: vec!["-l".into()],
+        }
+    }
+
+    /// Un programa con el entorno del shell del usuario. Una app abierta desde el Finder no
+    /// hereda el PATH de la terminal, y ahí es donde suele estar `claude`.
+    pub fn in_login_shell(argv: &[&str]) -> Self {
+        let shell = user_shell();
+        let is_posix = matches!(shell.rsplit('/').next(), Some("zsh" | "bash" | "ksh"));
+        let program = if is_posix {
+            shell
+        } else {
+            "/bin/sh".to_owned()
+        };
+        // Los argumentos van como parámetros posicionales: el shell no los vuelve a interpretar.
+        let mut args: Vec<String> = ["-l", "-i", "-c", "exec \"$@\"", "repodeck"]
+            .map(String::from)
+            .to_vec();
+        args.extend(argv.iter().map(|arg| (*arg).to_owned()));
+        Self { program, args }
+    }
+
+    /// Un programa tal cual, sin shell de por medio.
+    pub fn direct(program: &str, args: &[&str]) -> Self {
+        Self {
+            program: program.to_owned(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        }
+    }
+}
+
+fn user_shell() -> String {
+    std::env::var("SHELL")
+        .ok()
+        .filter(|shell| !shell.is_empty())
+        .unwrap_or("/bin/sh".into())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Running,
+    /// Terminó; el código falta si lo cerró una señal.
+    Exited(Option<i32>),
+}
+
+/// Recibe los eventos del emulador, desde el hilo del PTY.
+#[derive(Clone)]
+struct Proxy {
+    ctx: egui::Context,
+    events: Sender<Event>,
+    pty: Arc<OnceLock<EventLoopSender>>,
+    size: Arc<Mutex<WindowSize>>,
+}
+
+impl Proxy {
+    fn reply(&self, text: String) {
+        if let Some(pty) = self.pty.get() {
+            let _ = pty.send(Msg::Input(Cow::Owned(text.into_bytes())));
+        }
+    }
+}
+
+impl EventListener for Proxy {
+    fn send_event(&self, event: Event) {
+        match event {
+            // Las respuestas al programa no esperan al próximo cuadro de la ventana.
+            Event::PtyWrite(text) => self.reply(text),
+            Event::ColorRequest(index, format) => {
+                let color = view::palette(index);
+                self.reply(format(Rgb {
+                    r: color.r(),
+                    g: color.g(),
+                    b: color.b(),
+                }));
+            }
+            Event::TextAreaSizeRequest(format) => {
+                let size = *self.size.lock().unwrap();
+                self.reply(format(size));
+            }
+            Event::Wakeup => self.ctx.request_repaint(),
+            event => {
+                let _ = self.events.send(event);
+                self.ctx.request_repaint();
+            }
+        }
+    }
+}
+
+struct Size {
+    columns: usize,
+    lines: usize,
+}
+
+impl Dimensions for Size {
+    fn total_lines(&self) -> usize {
+        self.lines
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.lines
+    }
+
+    fn columns(&self) -> usize {
+        self.columns
+    }
+}
+
+pub struct Terminal {
+    term: Arc<FairMutex<Term<Proxy>>>,
+    pty: EventLoopSender,
+    events: Receiver<Event>,
+    size: Arc<Mutex<WindowSize>>,
+    status: Status,
+    title: Option<String>,
+    /// Texto que el programa pidió copiar (OSC 52), pendiente de pasar al portapapeles.
+    clipboard: Option<String>,
+    /// Fracción de línea acumulada al desplazar con trackpad.
+    scroll: f32,
+    /// Composición en curso del teclado (tildes muertas, IME).
+    preedit: String,
+}
+
+impl Terminal {
+    pub fn spawn(ctx: &egui::Context, command: Command, cwd: &Path) -> io::Result<Self> {
+        let env = HashMap::from(
+            [
+                ("TERM", "xterm-256color"),
+                ("COLORTERM", "truecolor"),
+                ("TERM_PROGRAM", "repodeck"),
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned())),
+        );
+        let options = tty::Options {
+            shell: Some(Shell::new(command.program, command.args)),
+            working_directory: Some(cwd.to_owned()),
+            drain_on_exit: true,
+            env,
+        };
+        let pty = tty::new(&options, INITIAL_SIZE, 0)?;
+
+        let (sender, events) = channel();
+        let size = Arc::new(Mutex::new(INITIAL_SIZE));
+        let proxy = Proxy {
+            ctx: ctx.clone(),
+            events: sender,
+            pty: Arc::default(),
+            size: size.clone(),
+        };
+        let grid = Size {
+            columns: INITIAL_SIZE.num_cols.into(),
+            lines: INITIAL_SIZE.num_lines.into(),
+        };
+        let term = Term::new(term::Config::default(), &grid, proxy.clone());
+        let term = Arc::new(FairMutex::new(term));
+
+        let event_loop = EventLoop::new(term.clone(), proxy.clone(), pty, true, false)?;
+        let pty = event_loop.channel();
+        let _ = proxy.pty.set(event_loop.channel());
+        event_loop.spawn();
+
+        Ok(Self {
+            term,
+            pty,
+            events,
+            size,
+            status: Status::Running,
+            title: None,
+            clipboard: None,
+            scroll: 0.0,
+            preedit: String::new(),
+        })
+    }
+
+    /// Procesa lo que llegó del PTY desde la última vez.
+    pub fn poll(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::Title(title) => self.title = Some(title),
+                Event::ResetTitle => self.title = None,
+                Event::ClipboardStore(_, text) => self.clipboard = Some(text),
+                Event::ChildExit(status) => self.status = Status::Exited(status.code()),
+                Event::Exit if self.is_running() => self.status = Status::Exited(None),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn status(&self) -> Status {
+        self.status
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.status == Status::Running
+    }
+
+    pub fn title(&self) -> Option<&str> {
+        self.title.as_deref()
+    }
+
+    /// Texto de la pantalla, sin el historial.
+    pub fn text(&self) -> String {
+        let term = self.term.lock();
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        term.bounds_to_string(Point::new(Line(0), Column(0)), end)
+    }
+
+    /// Escribe en el proceso como si lo tecleara el usuario.
+    pub fn send(&self, bytes: Vec<u8>) {
+        {
+            let mut term = self.term.lock();
+            term.selection = None;
+            term.scroll_display(Scroll::Bottom);
+        }
+        self.write(bytes);
+    }
+
+    fn write(&self, bytes: Vec<u8>) {
+        if self.is_running() {
+            let _ = self.pty.send(Msg::Input(Cow::Owned(bytes)));
+        }
+    }
+
+    fn resize(&self, new: WindowSize) {
+        {
+            let mut size = self.size.lock().unwrap();
+            if size.num_cols == new.num_cols && size.num_lines == new.num_lines {
+                return;
+            }
+            *size = new;
+        }
+        self.term.lock().resize(Size {
+            columns: new.num_cols.into(),
+            lines: new.num_lines.into(),
+        });
+        if self.is_running() {
+            let _ = self.pty.send(Msg::Resize(new));
+        }
+    }
+}
+
+impl Drop for Terminal {
+    /// Al salir, el hilo del PTY le manda SIGHUP al proceso, como al cerrar cualquier terminal.
+    fn drop(&mut self) {
+        let _ = self.pty.send(Msg::Shutdown);
+    }
+}

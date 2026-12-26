@@ -1,0 +1,6 @@
+# Repos del workspace: cada uno es un repo independiente (ver workspace.repos).
+
+# Configuración local
+/.claude/settings.local.json
+/.claude/worktrees/
+.DS_Store
