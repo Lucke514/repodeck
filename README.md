@@ -63,6 +63,8 @@ cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee
 
 La recarga reinicia la app: corta las sesiones que tenga abiertas.
 
+Cómo está ordenado el código y dónde va cada cosa: [docs/arquitectura.md](docs/arquitectura.md).
+
 ## Diseño
 
 Las pantallas de la app están en [Claude Design](https://claude.ai/artifact/WWzdnNx1HER2LceGdQJnFm).
