@@ -8,14 +8,17 @@ use std::time::{Duration, Instant};
 use eframe::egui::{
     self, Align, Button, Color32, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText, Ui,
 };
+use rust_i18n::t;
 
 use crate::git::{self, RepoState};
+use crate::i18n;
 use crate::terminal::{Command, Status, Terminal};
 use crate::workspace::{Repo, Workspace};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(15);
 const MAX_RECENTS: usize = 8;
 const RECENTS_KEY: &str = "recents";
+const LANGUAGE_KEY: &str = "language";
 
 const ACCENT: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
 const OK: Color32 = Color32::from_rgb(0x98, 0xc3, 0x79);
@@ -60,6 +63,7 @@ enum Action {
     Start(Kind, String, PathBuf),
     Script(&'static str),
     AddRepo,
+    SetLanguage(String),
     Refresh,
     Select(usize),
     Close(Closing),
@@ -79,6 +83,8 @@ pub struct App {
     confirm: Option<Closing>,
     quitting: bool,
     recents: Vec<PathBuf>,
+    /// El que eligió la persona. Sin elección, la app sigue al sistema.
+    language: Option<String>,
 }
 
 impl App {
@@ -91,6 +97,9 @@ impl App {
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
             .unwrap_or_default();
+        let language: Option<String> =
+            storage.and_then(|storage| eframe::get_value(storage, LANGUAGE_KEY));
+        i18n::start(language.as_deref());
         let mut app = Self {
             workspace: None,
             states: HashMap::new(),
@@ -105,6 +114,7 @@ impl App {
             confirm: None,
             quitting: false,
             recents,
+            language,
         };
         if let Some(path) = initial {
             app.open(ctx, Workspace::open(&path));
@@ -172,7 +182,7 @@ impl App {
                 self.next_id += 1;
                 self.active = self.sessions.len() - 1;
             }
-            Err(err) => self.error = Some(format!("No se pudo abrir la terminal: {err}")),
+            Err(err) => self.error = Some(t!("error.terminal", err = err).into_owned()),
         }
     }
 
@@ -180,9 +190,9 @@ impl App {
         match action {
             Action::PickWorkspace { create } => {
                 let title = if create {
-                    "Carpeta del nuevo workspace"
+                    t!("home.create_title")
                 } else {
-                    "Abrir workspace"
+                    t!("home.open")
                 };
                 let picked = rfd::FileDialog::new()
                     .set_title(title)
@@ -212,7 +222,7 @@ impl App {
                 };
                 let root = workspace.root.clone();
                 let Some(script) = workspace.script() else {
-                    self.error = Some("Al workspace le falta repos.sh".into());
+                    self.error = Some(t!("error.no_script").into_owned());
                     return;
                 };
                 let command =
@@ -232,6 +242,10 @@ impl App {
                     }
                     Err(err) => self.error = Some(err),
                 }
+            }
+            Action::SetLanguage(code) => {
+                i18n::set(&code);
+                self.language = Some(code);
             }
             Action::Refresh => self.refresh(ctx),
             Action::Select(index) if index < self.sessions.len() => self.active = index,
@@ -314,19 +328,25 @@ impl App {
     }
 
     fn welcome(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
-        ui.add_space(ui.available_height() * 0.2);
+        let top = ui.available_height() * 0.2;
+        let bar = ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                language_picker(ui, actions);
+            });
+        });
+        ui.add_space(top - bar.response.rect.height());
         ui.vertical_centered(|ui| {
             ui.heading(RichText::new("RepoDeck").size(28.0).color(ACCENT));
-            ui.label("Claude Code sobre varios repositorios a la vez");
+            ui.label(t!("home.tagline"));
             ui.add_space(20.0);
             if ui
-                .add_sized([240.0, 32.0], Button::new("Abrir workspace"))
+                .add_sized([240.0, 32.0], Button::new(t!("home.open")))
                 .clicked()
             {
                 actions.push(Action::PickWorkspace { create: false });
             }
             if ui
-                .add_sized([240.0, 32.0], Button::new("Crear workspace"))
+                .add_sized([240.0, 32.0], Button::new(t!("home.create")))
                 .clicked()
             {
                 actions.push(Action::PickWorkspace { create: true });
@@ -337,14 +357,14 @@ impl App {
             }
             if !self.recents.is_empty() {
                 ui.add_space(24.0);
-                ui.weak("Recientes");
+                ui.weak(t!("home.recents"));
                 for path in &self.recents {
                     let link = ui.link(path.display().to_string());
                     if link.clicked() {
                         actions.push(Action::Open(path.clone()));
                     }
                     link.context_menu(|ui| {
-                        if ui.button("Quitar de recientes").clicked() {
+                        if ui.button(t!("home.forget")).clicked() {
                             actions.push(Action::Forget(path.clone()));
                             ui.close();
                         }
@@ -364,8 +384,8 @@ impl App {
                 .on_hover_text(workspace.root.display().to_string());
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .small_button("Cambiar")
-                    .on_hover_text("Cerrar este workspace")
+                    .small_button(t!("sidebar.switch"))
+                    .on_hover_text(t!("sidebar.switch_hint"))
                     .clicked()
                 {
                     actions.push(Action::Close(Closing::Workspace));
@@ -377,14 +397,14 @@ impl App {
             let claude = Button::new(RichText::new("Claude").color(Color32::BLACK)).fill(ACCENT);
             if ui
                 .add(claude)
-                .on_hover_text("Claude Code en la raíz del workspace")
+                .on_hover_text(t!("sidebar.claude_hint"))
                 .clicked()
             {
                 actions.push(start_claude(workspace, None));
             }
             if ui
-                .button("Terminal")
-                .on_hover_text("Shell en la raíz del workspace")
+                .button(t!("sidebar.terminal"))
+                .on_hover_text(t!("sidebar.terminal_hint"))
                 .clicked()
             {
                 actions.push(start_shell(workspace, None));
@@ -393,18 +413,18 @@ impl App {
         ui.separator();
 
         ui.horizontal(|ui| {
-            ui.strong("Repos");
+            ui.strong(t!("sidebar.repos"));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
-                    .small_button("Refrescar")
-                    .on_hover_text("Releer el estado local")
+                    .small_button(t!("sidebar.refresh"))
+                    .on_hover_text(t!("sidebar.refresh_hint"))
                     .clicked()
                 {
                     actions.push(Action::Refresh);
                 }
                 let pull = ui
-                    .small_button("Pull")
-                    .on_hover_text("Trae los cambios de cada repo, solo en fast-forward");
+                    .small_button(t!("sidebar.pull"))
+                    .on_hover_text(t!("sidebar.pull_hint"));
                 if pull.clicked() {
                     actions.push(Action::Script("pull"));
                 }
@@ -416,7 +436,7 @@ impl App {
             .filter(|state| matches!(state, RepoState::Missing))
             .count();
         if missing > 0 {
-            let text = format!("Clonar los que faltan ({missing})");
+            let text = t!("sidebar.clone_missing", count = missing);
             if ui
                 .add_sized([ui.available_width(), 26.0], Button::new(text))
                 .clicked()
@@ -432,22 +452,29 @@ impl App {
         egui::Panel::bottom("agregar")
             .show_separator_line(false)
             .show(ui, |ui| {
-                ui.collapsing("Agregar repo", |ui| {
+                // Con identificador propio: si saliera del título, cambiar de idioma lo cerraría.
+                let add = egui::CollapsingHeader::new(t!("add_repo.title")).id_salt("agregar");
+                add.show(ui, |ui| {
                     let url = egui::TextEdit::singleline(&mut self.new_url)
                         .hint_text("https://github.com/org/repo.git")
                         .desired_width(f32::INFINITY);
                     let name = egui::TextEdit::singleline(&mut self.new_name)
-                        .hint_text("Carpeta (por defecto, la de la url)")
+                        .hint_text(t!("add_repo.folder_hint"))
                         .desired_width(f32::INFINITY);
                     ui.add(url);
                     ui.add(name);
                     if ui
-                        .add_enabled(!self.new_url.trim().is_empty(), Button::new("Agregar"))
+                        .add_enabled(
+                            !self.new_url.trim().is_empty(),
+                            Button::new(t!("add_repo.submit")),
+                        )
                         .clicked()
                     {
                         actions.push(Action::AddRepo);
                     }
                 });
+                ui.separator();
+                language_picker(ui, actions);
                 ui.add_space(6.0);
             });
 
@@ -455,7 +482,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if workspace.repos.is_empty() {
-                    ui.weak("Todavía no hay repos. Agrega el primero abajo.");
+                    ui.weak(t!("sidebar.no_repos"));
                 }
                 for repo in &workspace.repos {
                     repo_row(ui, workspace, repo, self.states.get(&repo.name), actions);
@@ -470,13 +497,15 @@ impl App {
                     let text = match session.terminal.status() {
                         Status::Running => RichText::new(&session.label),
                         Status::Exited(Some(0)) => {
-                            RichText::new(format!("{} (listo)", session.label)).weak()
+                            RichText::new(t!("sessions.done", name = session.label)).weak()
                         }
                         Status::Exited(Some(code)) => {
-                            RichText::new(format!("{} (error {code})", session.label)).color(ERROR)
+                            RichText::new(t!("sessions.failed", name = session.label, code = code))
+                                .color(ERROR)
                         }
                         Status::Exited(None) => {
-                            RichText::new(format!("{} (interrumpida)", session.label)).color(ERROR)
+                            RichText::new(t!("sessions.interrupted", name = session.label))
+                                .color(ERROR)
                         }
                     };
                     let mut tab = ui.selectable_label(index == self.active, text);
@@ -487,7 +516,7 @@ impl App {
                         actions.push(Action::Select(index));
                     }
                     let close = ui.add(Button::new("×").small().frame(false));
-                    if close.on_hover_text("Cerrar").clicked() || tab.middle_clicked() {
+                    if close.on_hover_text(t!("sessions.close")).clicked() || tab.middle_clicked() {
                         actions.push(Action::Close(Closing::Session(session.id)));
                     }
                     ui.add_space(6.0);
@@ -505,19 +534,18 @@ impl App {
             .count();
         let modal = egui::Modal::new(egui::Id::unique("confirmar")).show(ctx, |ui| {
             ui.set_width(340.0);
-            ui.heading("Hay trabajo en curso");
+            ui.heading(t!("confirm.title"));
             ui.add_space(6.0);
             ui.label(match target {
-                Closing::Session(_) => "Esta sesión sigue corriendo y se va a interrumpir.".into(),
-                _ if busy == 1 => "Hay 1 sesión corriendo y se va a interrumpir.".to_owned(),
-                _ => format!("Hay {busy} sesiones corriendo y se van a interrumpir."),
+                Closing::Session(_) => t!("confirm.this_session").into_owned(),
+                Closing::Workspace | Closing::App => i18n::count("confirm.running", busy),
             });
-            ui.weak("Una conversación de Claude se puede retomar con «claude --resume».");
+            ui.weak(t!("confirm.resume"));
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                let cancel = ui.button("Cancelar").clicked();
+                let cancel = ui.button(t!("confirm.cancel")).clicked();
                 let close = ui
-                    .button(RichText::new("Cerrar igual").color(ERROR))
+                    .button(RichText::new(t!("confirm.close")).color(ERROR))
                     .clicked();
                 (cancel, close)
             })
@@ -593,7 +621,7 @@ impl eframe::App for App {
                     session.terminal.show(ui, id, interactive);
                 } else {
                     ui.centered_and_justified(|ui| {
-                        ui.weak("Abre Claude o una terminal desde la barra lateral.");
+                        ui.weak(t!("sessions.none"));
                     });
                 }
             });
@@ -608,6 +636,34 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, RECENTS_KEY, &self.recents);
+        if let Some(language) = &self.language {
+            eframe::set_value(storage, LANGUAGE_KEY, language);
+        }
+    }
+}
+
+/// Muestra el idioma en uso y, al abrirlo, los que trae la app, cada uno con su propio nombre.
+fn language_picker(ui: &mut Ui, actions: &mut Vec<Action>) {
+    let current = i18n::current();
+    let mut chosen_by_keyboard = false;
+    let picker = egui::ComboBox::from_id_salt("idioma")
+        .selected_text(i18n::name(&current))
+        .show_ui(ui, |ui| {
+            for code in i18n::available() {
+                if ui
+                    .selectable_label(code == current, i18n::name(&code))
+                    .clicked()
+                {
+                    chosen_by_keyboard = !ui.input(|i| i.pointer.any_click());
+                    actions.push(Action::SetLanguage(code));
+                }
+            }
+        })
+        .response
+        .on_hover_text(t!("language.label"));
+    if chosen_by_keyboard {
+        // La opción desaparece con la lista; sin esto, el foco se iría a la terminal.
+        picker.request_focus();
     }
 }
 
@@ -639,7 +695,7 @@ fn repo_row(
                 .on_hover_text(&repo.url);
             if matches!(state, Some(RepoState::Ready(_) | RepoState::Error(_))) {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Terminal").clicked() {
+                    if ui.small_button(t!("sidebar.terminal")).clicked() {
                         actions.push(start_shell(workspace, Some(repo)));
                     }
                     if ui.small_button("Claude").clicked() {
@@ -650,33 +706,33 @@ fn repo_row(
         });
         match state {
             None => {
-                ui.weak("leyendo…");
+                ui.weak(t!("repo.reading"));
             }
             Some(RepoState::Missing) => {
-                ui.weak("sin clonar");
+                ui.weak(t!("repo.missing"));
             }
             Some(RepoState::Error(err)) => {
-                ui.colored_label(ERROR, "error de git").on_hover_text(err);
+                ui.colored_label(ERROR, t!("repo.error")).on_hover_text(err);
             }
             Some(RepoState::Ready(status)) => {
                 ui.horizontal(|ui| {
-                    let branch = status.branch.as_deref().unwrap_or("HEAD desacoplado");
+                    let detached = t!("repo.detached");
+                    let branch = status.branch.as_deref().unwrap_or(&detached);
                     ui.add(egui::Label::new(RichText::new(branch).weak()).truncate());
                 });
                 ui.horizontal(|ui| {
                     if status.changes == 0 {
-                        ui.colored_label(OK, "limpio");
+                        ui.colored_label(OK, t!("repo.clean"));
                     } else {
-                        let s = if status.changes == 1 { "" } else { "s" };
-                        ui.colored_label(WARN, format!("{} cambio{s}", status.changes));
+                        ui.colored_label(WARN, i18n::count("repo.changes", status.changes));
                     }
                     if status.ahead > 0 {
                         ui.label(format!("↑{}", status.ahead))
-                            .on_hover_text("Commits sin subir");
+                            .on_hover_text(t!("repo.ahead_hint"));
                     }
                     if status.behind > 0 {
                         ui.label(format!("↓{}", status.behind))
-                            .on_hover_text("Commits por traer");
+                            .on_hover_text(t!("repo.behind_hint"));
                     }
                 });
             }
