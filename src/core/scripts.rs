@@ -137,7 +137,7 @@ pub fn described(language: Language, description: &str, code: &str) -> String {
 }
 
 /// Lo que el `CLAUDE.md` dice de los scripts. Es parte de la plantilla de un workspace nuevo.
-const GUIDE: &str = include_str!("../template/scripts.md");
+const GUIDE: &str = include_str!("../../template/scripts.md");
 
 /// Si las instrucciones del workspace ya nombran la carpeta de scripts.
 pub fn is_documented(root: &Path) -> bool {
@@ -368,7 +368,7 @@ mod tests {
         assert!(is_documented(ws.path()));
         let text = fs::read_to_string(ws.path().join("CLAUDE.md")).unwrap();
         assert_eq!(text, format!("Hola\n\n{GUIDE}"));
-        assert!(include_str!("../template/CLAUDE.md").contains(GUIDE.trim()));
+        assert!(include_str!("../../template/CLAUDE.md").contains(GUIDE.trim()));
     }
 
     #[test]

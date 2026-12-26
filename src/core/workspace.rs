@@ -25,13 +25,13 @@ const CLAUDE: &str = ".claude";
 
 /// Lo que se escribe al crear un workspace.
 const TEMPLATE: [(&str, &str); 5] = [
-    (MANIFEST, include_str!("../template/workspace.repos")),
-    ("repos.sh", include_str!("../template/repos.sh")),
-    (".gitignore", include_str!("../template/gitignore")),
-    ("CLAUDE.md", include_str!("../template/CLAUDE.md")),
+    (MANIFEST, include_str!("../../template/workspace.repos")),
+    ("repos.sh", include_str!("../../template/repos.sh")),
+    (".gitignore", include_str!("../../template/gitignore")),
+    ("CLAUDE.md", include_str!("../../template/CLAUDE.md")),
     (
         ".claude/settings.json",
-        include_str!("../template/claude-settings.json"),
+        include_str!("../../template/claude-settings.json"),
     ),
 ];
 

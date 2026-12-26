@@ -22,7 +22,7 @@ macro_rules! bundled {
     ($file:literal) => {
         (
             $file,
-            include_str!(concat!("../.claude/skills/spec-driven/", $file)),
+            include_str!(concat!("../../.claude/skills/spec-driven/", $file)),
         )
     };
 }
