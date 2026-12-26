@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use repodeck::app::Environment;
-use repodeck::tools::Tools;
+use repodeck::services::tools::Tools;
 
 use super::origin;
 

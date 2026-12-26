@@ -10,9 +10,9 @@ use eframe::egui::{Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
-use repodeck::github;
-use repodeck::profile::Profile;
-use repodeck::workspace::Workspace;
+use repodeck::core::profile::Profile;
+use repodeck::core::workspace::Workspace;
+use repodeck::services::github;
 
 use comun::github::{Computer, TOKEN};
 use comun::{Saved, app_with, click, contents, expect, has, on_screen, start_agent, wait};
@@ -672,7 +672,7 @@ fn a_tool_that_disappears_is_named_when_it_is_used() {
 #[test]
 #[ignore = "usa la cuenta de GitHub de quien la corre"]
 fn gh_real() {
-    let tools = repodeck::tools::Tools::default();
+    let tools = repodeck::services::tools::Tools::default();
     assert_eq!(tools.missing().unwrap(), []);
     let account = github::account(&tools).unwrap();
     assert!(!account.login.is_empty());

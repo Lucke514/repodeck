@@ -38,7 +38,7 @@ fn each_card_says_how_its_workspace_is() {
     eframe::set_value(
         &mut saved,
         "profile",
-        &repodeck::profile::Profile {
+        &repodeck::core::profile::Profile {
             name: "Ana".into(),
             typed: true,
             ..Default::default()

@@ -13,7 +13,7 @@ use eframe::egui::Context;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
-use repodeck::update::{Channel, Failure, Reopen, State, Updater};
+use repodeck::services::update::{Channel, Failure, Reopen, State, Updater};
 use tempfile::TempDir;
 
 use comun::{Saved, wait};

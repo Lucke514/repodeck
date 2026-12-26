@@ -171,7 +171,7 @@ fn the_github_screens_are_translated_and_fit() {
         let computer = Computer::signed_in();
         let root = computer.path("ws");
         fs::create_dir(&root).unwrap();
-        repodeck::workspace::Workspace::create(&root).unwrap();
+        repodeck::core::workspace::Workspace::create(&root).unwrap();
         git(&root, &["init", "-q"]);
         let open = |saved: &Saved, root: Option<&Path>| {
             let root = root.map(Path::to_owned);

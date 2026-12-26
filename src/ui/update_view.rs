@@ -3,9 +3,9 @@
 use eframe::egui::{self, Align, Button, Color32, Layout, RichText, Ui};
 use rust_i18n::t;
 
-use crate::style;
-use crate::theme::colors;
-use crate::update::{Failure, State, Updater};
+use crate::services::update::{Failure, State, Updater};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Lo que pidió la persona.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

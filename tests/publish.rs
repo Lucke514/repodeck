@@ -10,7 +10,7 @@ use eframe::egui::{Event, Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
-use repodeck::workspace::Workspace;
+use repodeck::core::workspace::Workspace;
 
 use comun::github::Computer;
 use comun::{Saved, app_with, click, contents, expect, git, has, on_screen, origin, wait};

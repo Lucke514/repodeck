@@ -7,7 +7,7 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::{Theme, colors, current};
-use crate::style;
+use crate::ui::style;
 
 const HEIGHT: f32 = 48.0;
 const GAP: f32 = 8.0;

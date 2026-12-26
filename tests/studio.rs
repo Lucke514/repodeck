@@ -11,7 +11,7 @@ use eframe::egui::{MissingGlyphPolicy, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::{App, Environment};
-use repodeck::workspace::Workspace;
+use repodeck::core::workspace::Workspace;
 use tempfile::TempDir;
 
 use comun::{Saved, click, expect, has, wait};

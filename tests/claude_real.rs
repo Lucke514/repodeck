@@ -11,11 +11,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use repodeck::bridge;
-use repodeck::claude_settings::{Settings, for_repo};
-use repodeck::draft::{Content, Draft, Goal};
-use repodeck::launch::Launch;
-use repodeck::terminal::{self, Terminal};
+use repodeck::core::bridge;
+use repodeck::core::claude_settings::{Settings, for_repo};
+use repodeck::services::draft::{Content, Draft, Goal};
+use repodeck::services::launch::Launch;
+use repodeck::services::terminal::{self, Terminal};
 use serde_json::{Value, json};
 
 /// Guarda cada pedido y contesta siempre un error, con lo que Claude Code termina.

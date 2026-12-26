@@ -13,7 +13,7 @@ use eframe::egui::{self, Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
-use repodeck::profile::Profile;
+use repodeck::core::profile::Profile;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";

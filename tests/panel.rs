@@ -6,10 +6,10 @@ use std::path::Path;
 use eframe::egui::{self, Key, Modifiers, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use repodeck::panel::{Host, Panel, Request, Section};
-use repodeck::scripts::Reviewed;
-use repodeck::tools::Tools;
-use repodeck::workspace::Workspace;
+use repodeck::core::scripts::Reviewed;
+use repodeck::core::workspace::Workspace;
+use repodeck::features::panel::{Host, Panel, Request, Section};
+use repodeck::services::tools::Tools;
 use tempfile::TempDir;
 
 struct State {

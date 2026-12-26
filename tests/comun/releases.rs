@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
 
-use repodeck::update::PLATFORM;
+use repodeck::services::update::PLATFORM;
 use zipsign_api::SigningKey;
 use zipsign_api::sign::copy_and_sign_tar;
 

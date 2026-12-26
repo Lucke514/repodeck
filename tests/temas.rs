@@ -11,7 +11,7 @@ use eframe::egui::{Context, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
-use repodeck::terminal::Terminal;
+use repodeck::services::terminal::Terminal;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 /// Cada tema con el fondo de su terminal, como lo pregunta un programa.
@@ -154,7 +154,7 @@ fn claude_opens_with_the_colors_of_the_theme() {
     let _lock = one_at_a_time();
     let computer = Computer::new();
     let dir = tempfile::tempdir().unwrap();
-    repodeck::workspace::Workspace::create(dir.path()).unwrap();
+    repodeck::core::workspace::Workspace::create(dir.path()).unwrap();
     let args = computer.path("args");
     computer.program(
         "claude",

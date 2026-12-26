@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_system_font_provider::SystemFontProvider;
 use repodeck::app::App;
-use repodeck::terminal::{Command, Status, Terminal};
+use repodeck::services::terminal::{Command, Status, Terminal};
 
 use comun::{Saved, origin, wait};
 
@@ -58,7 +58,7 @@ fn clones_missing_repos_from_the_sidebar() {
     origin(&remote);
     let root = dir.path().join("ws");
     fs::create_dir(&root).unwrap();
-    let mut workspace = repodeck::workspace::Workspace::create(&root).unwrap();
+    let mut workspace = repodeck::core::workspace::Workspace::create(&root).unwrap();
     workspace.add_repo(remote.to_str().unwrap(), "").unwrap();
 
     let saved = Saved::with_language("es");

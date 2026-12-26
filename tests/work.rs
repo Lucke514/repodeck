@@ -13,7 +13,7 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
-use repodeck::profile::Profile;
+use repodeck::core::profile::Profile;
 use tempfile::TempDir;
 
 use comun::github::Computer;
