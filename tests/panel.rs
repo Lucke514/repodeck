@@ -413,3 +413,33 @@ fn a_script_changed_on_disk_is_chosen_before_closing() {
         assert!(screen.query_by_label("Tu versión").is_some());
     }
 }
+
+#[test]
+fn broken_settings_show_where_and_are_read_again() {
+    let dir = workspace();
+    let path = dir.path().join("mi-workspace/.claude/settings.json");
+    write(
+        &path,
+        "{\n  \"attribution\": {\n    \"commit\": \"\"\n    \"pr\": \"\"\n  }\n}\n",
+    );
+    let mut screen = open(&dir, Section::Attribution);
+    picture(&mut screen, "ajustes-error");
+    assert!(
+        screen
+            .query_by_label("tiene un error en la línea 3: falta una coma.")
+            .is_some()
+    );
+    assert!(screen.query_by_label("Commits").is_none());
+    click(&mut screen, "Volver a leer");
+    screen.run_steps(3);
+    click(&mut screen, "Abrir el archivo");
+    screen.run_steps(3);
+    let request = screen.state_mut().request.take();
+    assert!(matches!(request, Some(Request::Edit(asked)) if asked == path));
+
+    // Al corregirlo, el aviso se va solo.
+    write(&path, "{}");
+    screen.run_steps(3);
+    assert!(screen.query_by_label("Volver a leer").is_none());
+    assert!(screen.query_by_label("Commits").is_some());
+}

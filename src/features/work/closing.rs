@@ -69,24 +69,32 @@ pub fn dialog(ctx: &Context, busy: &[&Session], workspace: Option<&str>) -> Opti
     modal.inner.or(dismissed)
 }
 
-/// Reiniciar para usar la versión nueva corta lo que esté abierto.
-pub fn update(ctx: &Context, open: &[&Session]) -> Option<Answer> {
-    let agents = open.iter().filter(|session| session.claude().is_some());
-    let agents = agents.count();
-    let terminals = open.len() - agents;
-    let agents_text = i18n::count("update.confirm.agents", agents);
-    let terminals_text = i18n::count("update.confirm.terminals", terminals);
-    let modal = style::modal(ctx, "actualizar", 440.0, |ui| {
+/// Reiniciar para usar la versión nueva corta lo que esté abierto, de todos los workspaces.
+pub fn update(ctx: &Context, desks: &[Desk]) -> Option<Answer> {
+    let open = |desks| interrupted(desks, Closing::Update);
+    let modal = style::modal(ctx, "actualizar", 480.0, |ui| {
         heading(ui, t!("update.confirm.title").into_owned());
-        ui.label(match (agents, terminals) {
-            (0, _) => t!("update.confirm.cuts", open = terminals_text),
-            (_, 0) => t!("update.confirm.cuts", open = agents_text),
-            _ => t!(
-                "update.confirm.cuts_both",
-                agents = agents_text,
-                terminals = terminals_text
-            ),
+        let all = open(desks);
+        ui.label(match all.len() {
+            1 => t!("update.confirm.cuts_one", open = count(&all)),
+            _ => t!("update.confirm.cuts_many", open = count(&all)),
         });
+        ui.add_space(4.0);
+        for desk in desks {
+            let sessions = open(std::slice::from_ref(desk));
+            if sessions.is_empty() {
+                continue;
+            }
+            let has = |icon: Icon| sessions.iter().any(|session| session.icon() == icon);
+            let icons = [Icon::Waiting, Icon::Working];
+            let icon = icons.into_iter().find(|icon| has(*icon));
+            ui.horizontal(|ui| {
+                icon.unwrap_or_else(|| sessions[0].icon()).show(ui);
+                ui.label(style::strong(desk.workspace.name()));
+                style::trailing(ui, |ui| ui.label(count(&sessions)));
+            });
+        }
+        ui.add_space(4.0);
         ui.label(t!("update.confirm.body"));
         ui.add_space(4.0);
         style::trailing(ui, |ui| {
@@ -160,4 +168,23 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
 fn heading(ui: &mut Ui, text: String) {
     ui.label(RichText::new(text).size(22.0).color(colors().strong));
     ui.add_space(2.0);
+}
+
+/// «4 agentes y 1 terminal».
+fn count(open: &[&Session]) -> String {
+    let agents = open.iter().filter(|session| session.claude().is_some());
+    let agents = agents.count();
+    let terminals = open.len() - agents;
+    let agents_text = i18n::count("update.confirm.agents", agents);
+    let terminals_text = i18n::count("update.confirm.terminals", terminals);
+    match (agents, terminals) {
+        (0, _) => terminals_text,
+        (_, 0) => agents_text,
+        _ => t!(
+            "update.confirm.both",
+            agents = agents_text,
+            terminals = terminals_text
+        )
+        .into_owned(),
+    }
 }

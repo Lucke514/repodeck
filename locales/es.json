@@ -315,8 +315,6 @@
     },
     "confirm": {
       "title": "¿Reiniciar RepoDeck ahora?",
-      "cuts": "Esto corta %{open}.",
-      "cuts_both": "Esto corta %{agents} y %{terminals}.",
       "agents": {
         "one": "%{count} agente",
         "other": "%{count} agentes"
@@ -327,7 +325,10 @@
       },
       "body": "Las conversaciones se pueden retomar después. Si prefieres esperar, se actualiza cuando cierres RepoDeck.",
       "restart": "Reiniciar y actualizar",
-      "stay": "Seguir trabajando"
+      "stay": "Seguir trabajando",
+      "both": "%{agents} y %{terminals}",
+      "cuts_one": "Se corta %{open}.",
+      "cuts_many": "Se cortan %{open}."
     },
     "found": "Hay una versión nueva"
   },
@@ -642,7 +643,13 @@
     "choose_whole_version": "El archivo cambió mientras lo editabas. Elige cuál queda.",
     "see_changes": "Ver qué cambia",
     "suggestions": "Sugerencias",
-    "more": "Más opciones de %{name}"
+    "more": "Más opciones de %{name}",
+    "cannot_read_settings": "No pudimos leer los ajustes",
+    "missing_comma": "tiene un error en la línea %{line}: falta una coma.",
+    "error_at_line": "tiene un error en la línea %{line}.",
+    "settings_untouched": "No guardamos nada encima para no perder lo que tiene. Las instrucciones, las skills y los scripts siguen funcionando.",
+    "open_file": "Abrir el archivo",
+    "read_again": "Volver a leer"
   },
   "sdd": {
     "title": "Escribir la spec antes del código (SDD)",
