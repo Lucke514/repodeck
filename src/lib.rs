@@ -11,6 +11,7 @@ pub mod git;
 pub mod github;
 pub mod i18n;
 pub mod launch;
+pub mod panel;
 pub mod profile;
 pub mod repo_picker;
 pub mod scripts;

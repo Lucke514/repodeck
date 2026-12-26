@@ -78,6 +78,121 @@ pub fn changes(before: &str, after: &str, context: usize) -> Vec<Line> {
         .collect()
 }
 
+/// Una parte de la unión de dos versiones.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    Merged(String),
+    /// Las dos cambiaron las mismas líneas.
+    Conflict {
+        mine: String,
+        theirs: String,
+    },
+}
+
+/// Une dos versiones que partieron de `base`.
+pub fn merge(base: &str, mine: &str, theirs: &str) -> Vec<Piece> {
+    let base: Vec<_> = base.split_inclusive('\n').collect();
+    let mine = replaced(&base, mine);
+    let theirs = replaced(&base, theirs);
+    let mut pieces = Vec::new();
+    let mut add = |piece: Piece| match (pieces.last_mut(), piece) {
+        (Some(Piece::Merged(text)), Piece::Merged(more)) => text.push_str(&more),
+        (_, Piece::Merged(more)) if more.is_empty() => {}
+        (_, piece) => pieces.push(piece),
+    };
+    let (mut at, mut a, mut b) = (0, 0, 0);
+    loop {
+        let next = |hunks: &[Hunk], index: usize| hunks.get(index).map(|hunk| hunk.from);
+        let Some(from) = [next(&mine, a), next(&theirs, b)]
+            .into_iter()
+            .flatten()
+            .min()
+        else {
+            add(Piece::Merged(base[at..].concat()));
+            return pieces;
+        };
+        add(Piece::Merged(base[at..from].concat()));
+        // Junta los cambios de ambos lados que se tocan.
+        let (first_a, first_b, mut to) = (a, b, from);
+        loop {
+            let touches = |hunk: &&Hunk| hunk.from <= to;
+            if let Some(hunk) = mine.get(a).filter(touches) {
+                to = to.max(hunk.to);
+                a += 1;
+            } else if let Some(hunk) = theirs.get(b).filter(touches) {
+                to = to.max(hunk.to);
+                b += 1;
+            } else {
+                break;
+            }
+        }
+        let side = |hunks: &[Hunk]| {
+            let (mut text, mut at) = (String::new(), from);
+            for hunk in hunks {
+                text.push_str(&base[at..hunk.from].concat());
+                text.push_str(&hunk.text);
+                at = hunk.to;
+            }
+            text + &base[at..to].concat()
+        };
+        let (ours, other) = (side(&mine[first_a..a]), side(&theirs[first_b..b]));
+        add(if first_b == b || ours == other {
+            Piece::Merged(ours)
+        } else if first_a == a {
+            Piece::Merged(other)
+        } else {
+            Piece::Conflict {
+                mine: ours,
+                theirs: other,
+            }
+        });
+        at = to;
+    }
+}
+
+/// Qué líneas de `base` cambian, y por cuáles.
+struct Hunk {
+    from: usize,
+    to: usize,
+    text: String,
+}
+
+fn replaced(base: &[&str], new: &str) -> Vec<Hunk> {
+    let after: Vec<_> = new.split_inclusive('\n').collect();
+    let mut hunks: Vec<Hunk> = Vec::new();
+    let mut at = 0;
+    let mut is_open = false;
+    // Los finales de línea se comparan aparte: solo importan en la última.
+    for line in lines(&base.concat(), new) {
+        let index = line.number - 1;
+        let same_end = line.change == Change::Same && base[at] == after[index];
+        if same_end {
+            at += 1;
+            is_open = false;
+            continue;
+        }
+        if !is_open {
+            hunks.push(Hunk {
+                from: at,
+                to: at,
+                text: String::new(),
+            });
+            is_open = true;
+        }
+        let Some(hunk) = hunks.last_mut() else {
+            continue;
+        };
+        if line.change != Change::Added {
+            at += 1;
+            hunk.to = at;
+        }
+        if line.change != Change::Removed {
+            hunk.text.push_str(after[index]);
+        }
+    }
+    hunks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,5 +224,37 @@ mod tests {
         let after = before.replace('4', "x");
         assert_eq!(shown(&changes(before, &after, 1)), " 33|-44|+4x| 55");
         assert!(changes(before, before, 3).is_empty());
+    }
+
+    #[test]
+    fn joins_changes_in_different_places() {
+        let base = "1\n2\n3\n4\n5\n";
+        let mine = "1\nx\n3\n4\n5\n";
+        let theirs = "1\n2\n3\n4\n5\n6";
+        assert_eq!(
+            merge(base, mine, theirs),
+            [Piece::Merged("1\nx\n3\n4\n5\n6".into())]
+        );
+        assert_eq!(merge(base, base, theirs), [Piece::Merged(theirs.into())]);
+        assert_eq!(merge(base, mine, mine), [Piece::Merged(mine.into())]);
+        assert_eq!(merge("", "a", ""), [Piece::Merged("a".into())]);
+    }
+
+    #[test]
+    fn both_versions_are_kept_when_they_touch_the_same_lines() {
+        let merged = merge("1\n2\n3\n", "1\nmía\n3\n", "1\nsuya\n3\n4\n");
+        assert_eq!(
+            merged,
+            [
+                Piece::Merged("1\n".into()),
+                Piece::Conflict {
+                    mine: "mía\n".into(),
+                    theirs: "suya\n".into()
+                },
+                Piece::Merged("3\n4\n".into()),
+            ]
+        );
+        // Quitar el final del archivo en un lado y cambiarlo en el otro.
+        assert_eq!(merge("1\n2", "1", "1\n3").len(), 1);
     }
 }
