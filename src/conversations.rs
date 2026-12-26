@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use eframe::Storage;
 use serde::{Deserialize, Serialize};
 
-const KEY: &str = "conversations";
+pub const KEY: &str = "conversations";
 /// Claude Code borra las suyas a los 30 días; con esto alcanza de sobra.
 const MAX: usize = 500;
 
@@ -36,7 +36,11 @@ impl Conversations {
     }
 
     pub fn save(&self, storage: &mut dyn Storage) {
-        eframe::set_value(storage, KEY, &self.0);
+        if self.0.is_empty() {
+            storage.remove_string(KEY);
+        } else {
+            eframe::set_value(storage, KEY, &self.0);
+        }
     }
 
     /// Suma una conversación, o pone al día la que ya estaba.

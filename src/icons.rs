@@ -9,6 +9,16 @@ use crate::style;
 use crate::theme::colors;
 
 const GRID: f32 = 16.0;
+/// El contorno de una carpeta, cerrado.
+const FOLDER: [(f32, f32); 7] = [
+    (2.0, 13.0),
+    (2.0, 3.5),
+    (6.5, 3.5),
+    (8.0, 5.5),
+    (14.0, 5.5),
+    (14.0, 13.0),
+    (2.0, 13.0),
+];
 const LINE: f32 = 1.5;
 /// Lado de un botón que solo tiene un ícono.
 const BUTTON: f32 = 34.0;
@@ -26,10 +36,16 @@ pub enum Icon {
     Down,
     #[expect(dead_code, reason = "la usará la vista de un repo")]
     History,
-    #[expect(dead_code, reason = "la usará la vista de un repo")]
     Branch,
     Document,
     Terminal,
+    /// Una carpeta, y una por crear.
+    Folder,
+    NewFolder,
+    More,
+    Lock,
+    /// Un repo sin clonar.
+    NotCloned,
     /// Los estados de un agente.
     Waiting,
     Working,
@@ -96,6 +112,38 @@ impl Icon {
             Self::Terminal => &[
                 Line(&[(2.5, 4.0), (6.5, 8.0), (2.5, 12.0)]),
                 Line(&[(8.5, 12.0), (13.5, 12.0)]),
+            ],
+            Self::Folder => &[Line(&FOLDER)],
+            Self::NewFolder => &[
+                Line(&FOLDER),
+                Line(&[(8.0, 7.5), (8.0, 11.0)]),
+                Line(&[(6.25, 9.25), (9.75, 9.25)]),
+            ],
+            Self::More => &[
+                Disc(3.0, 8.0, 1.25),
+                Disc(8.0, 8.0, 1.25),
+                Disc(13.0, 8.0, 1.25),
+            ],
+            Self::Lock => &[
+                Line(&[
+                    (3.0, 7.0),
+                    (13.0, 7.0),
+                    (13.0, 14.0),
+                    (3.0, 14.0),
+                    (3.0, 7.0),
+                ]),
+                Line(&[(5.0, 7.0), (5.0, 5.0)]),
+                Arc(8.0, 5.0, 3.0, 180.0, 360.0),
+                Line(&[(11.0, 5.0), (11.0, 7.0)]),
+            ],
+            Self::NotCloned => &[
+                Arc(8.0, 8.0, 5.5, 0.0, 27.0),
+                Arc(8.0, 8.0, 5.5, 54.0, 81.0),
+                Arc(8.0, 8.0, 5.5, 108.0, 135.0),
+                Arc(8.0, 8.0, 5.5, 162.0, 189.0),
+                Arc(8.0, 8.0, 5.5, 216.0, 243.0),
+                Arc(8.0, 8.0, 5.5, 270.0, 297.0),
+                Arc(8.0, 8.0, 5.5, 324.0, 351.0),
             ],
             Self::Waiting => &[Disc(8.0, 8.0, 6.25)],
             Self::Working => &[Arc(8.0, 8.0, 5.5, 0.0, 260.0)],

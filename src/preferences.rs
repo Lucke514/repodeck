@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use eframe::Storage;
-use eframe::egui::{self, Context, Ui};
+use eframe::egui::{self, Align, Context, Layout, Ui};
 use rust_i18n::t;
 
 use crate::theme::{self, Theme};
@@ -68,8 +68,15 @@ impl Preferences {
         place::problem(self.folder_text())
     }
 
-    /// Muestra el idioma en uso y, al abrirlo, los que trae la app, cada uno con su propio nombre.
-    pub fn language_picker(&mut self, ui: &mut Ui) {
+    /// La carpeta con que se abre una ventana para elegir: la de los workspaces, o la más cercana
+    /// que exista.
+    pub fn start_folder(&self) -> Option<PathBuf> {
+        let folder = self.folder();
+        place::nearest(&folder).map(std::path::Path::to_owned)
+    }
+
+    /// El idioma en una lista, para el inicio y la barra lateral.
+    pub fn language_list(&mut self, ui: &mut Ui) {
         let current = i18n::current();
         let mut chosen_by_keyboard = false;
         let picker = egui::ComboBox::from_id_salt("idioma")
@@ -81,9 +88,7 @@ impl Preferences {
                         .clicked()
                     {
                         chosen_by_keyboard = !ui.input(|i| i.pointer.any_click());
-                        i18n::set(&code);
-                        self.language = Some(code);
-                        ui.ctx().request_repaint();
+                        self.set_language(ui.ctx(), code);
                     }
                 }
             })
@@ -93,6 +98,24 @@ impl Preferences {
             // La opción desaparece con la lista; sin esto, el foco se iría a la terminal.
             picker.request_focus();
         }
+    }
+
+    /// Los idiomas a la vista, cada uno con su propio nombre, para la bienvenida y Ajustes.
+    pub fn language_choices(&mut self, ui: &mut Ui) {
+        let current = i18n::current();
+        let codes = i18n::available();
+        let names: Vec<_> = codes.iter().map(|code| i18n::name(code)).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let on = codes.iter().position(|code| *code == current);
+        if let Some(index) = style::choices(ui, &names, on) {
+            self.set_language(ui.ctx(), codes[index].clone());
+        }
+    }
+
+    fn set_language(&mut self, ctx: &Context, code: String) {
+        i18n::set(&code);
+        self.language = Some(code);
+        ctx.request_repaint();
     }
 
     pub fn theme_picker(&mut self, ui: &mut Ui) {
@@ -107,24 +130,34 @@ impl Preferences {
     /// que abre quien llama cuando esto responde `true`.
     pub fn folder_field(&mut self, ui: &mut Ui) -> bool {
         let mut text = self.folder_text().to_owned();
-        let label = t!("folder.label");
-        let field = style::labeled_field(
-            ui,
-            "carpeta de workspaces",
-            label,
-            &mut text,
-            place::DEFAULT,
-        );
-        if field.changed() {
+        let problem = self.folder_problem();
+        let label = ui.label(style::strong(t!("folder.label")));
+        let field = ui.scope(|ui| {
+            if problem.is_some() {
+                let line = egui::Stroke::new(1.0, theme::colors().error);
+                let widgets = &mut ui.visuals_mut().widgets;
+                widgets.inactive.bg_stroke = line;
+                widgets.hovered.bg_stroke = line;
+            }
+            style::field(ui, "carpeta de workspaces", &mut text, place::DEFAULT)
+        });
+        if field.inner.labelled_by(label.id).changed() {
             self.folder = Some(text);
         }
-        if let Some(problem) = self.folder_problem() {
-            ui.colored_label(theme::colors().error, problem);
-        }
         let mut pick = false;
-        ui.horizontal_wrapped(|ui| {
-            pick = style::secondary(ui, t!("folder.change")).clicked();
-            ui.label(t!("folder.detail"));
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                pick = style::secondary(ui, t!("folder.change")).clicked();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    let text = match &problem {
+                        Some(problem) => egui::RichText::new(problem).color(theme::colors().error),
+                        None => {
+                            egui::RichText::new(t!("folder.detail")).color(theme::colors().muted)
+                        }
+                    };
+                    ui.add(egui::Label::new(text).wrap());
+                });
+            });
         });
         pick
     }

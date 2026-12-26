@@ -26,7 +26,7 @@ pub fn show(
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.horizontal(|ui| {
         ui.set_height(HEIGHT);
-        let home = brand(ui);
+        let home = brand(ui, front.is_none() && !all);
         if home.on_hover_text(t!("tabs.home")).clicked() {
             actions.push(Action::Home);
         }
@@ -96,14 +96,19 @@ fn all_agents(ui: &mut Ui, waiting: usize, on: bool) -> Response {
     response
 }
 
-fn brand(ui: &mut Ui) -> Response {
+fn brand(ui: &mut Ui, on: bool) -> Response {
     let font = FontId::proportional(16.0);
     let name = ui
         .painter()
         .layout_no_wrap("RepoDeck".into(), font, colors().brand);
     let size = vec2(name.size().x + 32.0, HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "RepoDeck"));
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, "RepoDeck"));
+    if on {
+        ui.painter().rect_filled(rect, 0.0, colors().card);
+        let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
+        ui.painter().rect_filled(line, 0.0, colors().accent);
+    }
     style::focus_ring(ui, rect, &response);
     let at = rect.center() - name.size() / 2.0;
     ui.painter().galley(at, name, colors().brand);

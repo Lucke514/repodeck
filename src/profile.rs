@@ -7,6 +7,7 @@ use crate::github::Account;
 
 const PROFILE_KEY: &str = "profile";
 const WELCOMED_KEY: &str = "welcomed";
+pub const KEYS: [&str; 2] = [PROFILE_KEY, WELCOMED_KEY];
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -28,7 +29,11 @@ impl Profile {
     }
 
     pub fn save(&self, storage: &mut dyn Storage) {
-        eframe::set_value(storage, PROFILE_KEY, self);
+        if *self == Self::default() {
+            storage.remove_string(PROFILE_KEY);
+        } else {
+            eframe::set_value(storage, PROFILE_KEY, self);
+        }
     }
 
     /// Toma los datos de la cuenta que se acaba de conectar.
@@ -53,7 +58,11 @@ pub fn welcomed(storage: Option<&dyn Storage>) -> bool {
 }
 
 pub fn save_welcomed(storage: &mut dyn Storage, welcomed: bool) {
-    eframe::set_value(storage, WELCOMED_KEY, &welcomed);
+    if welcomed {
+        eframe::set_value(storage, WELCOMED_KEY, &welcomed);
+    } else {
+        storage.remove_string(WELCOMED_KEY);
+    }
 }
 
 #[cfg(test)]

@@ -39,8 +39,16 @@ impl Recents {
             .iter()
             .filter(|(path, _)| is_text(path))
             .collect();
-        eframe::set_value(storage, PATHS_KEY, &paths);
-        eframe::set_value(storage, OPENED_KEY, &opened);
+        if paths.is_empty() {
+            storage.remove_string(PATHS_KEY);
+        } else {
+            eframe::set_value(storage, PATHS_KEY, &paths);
+        }
+        if opened.is_empty() {
+            storage.remove_string(OPENED_KEY);
+        } else {
+            eframe::set_value(storage, OPENED_KEY, &opened);
+        }
     }
 
     pub fn paths(&self) -> &[PathBuf] {

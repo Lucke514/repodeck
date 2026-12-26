@@ -1,8 +1,9 @@
 //! El aviso de una versión nueva y la fila con la versión en uso.
 
-use eframe::egui::{self, Button, Color32, RichText, Ui};
+use eframe::egui::{self, Align, Button, Color32, Layout, RichText, Ui};
 use rust_i18n::t;
 
+use crate::style;
 use crate::theme::colors;
 use crate::update::{Failure, State, Updater};
 
@@ -69,33 +70,49 @@ pub fn notice(ui: &mut Ui, updater: &Updater) -> Option<Press> {
     press
 }
 
-/// La versión en uso, con el botón para buscar otra.
+/// La versión en uso, con el botón para buscar otra a la derecha.
 pub fn version_row(ui: &mut Ui, updater: &Updater) -> Option<Press> {
     let mut press = None;
-    ui.label(format!("RepoDeck {}", updater.current()));
-    let mut search = |ui: &mut Ui, text: &str| {
-        if ui.small_button(text).clicked() {
-            press = Some(Press::Search);
-        }
-    };
-    match updater.state() {
-        State::Idle => search(ui, &t!("update.search")),
-        State::Searching => waiting(ui, &t!("update.searching")),
-        State::UpToDate => {
-            ui.weak(t!("update.up_to_date"));
-            search(ui, &t!("update.search_again"));
-        }
-        State::Failed(reason) if reason.while_searching() => {
-            ui.label(if reason == Failure::Offline {
-                t!("update.offline")
-            } else {
-                t!("update.no_answer")
-            });
-            search(ui, &t!("update.retry"));
-        }
-        // El resto lo cuenta el aviso.
-        _ => {}
-    }
+    ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            ui.label(style::strong(format!("RepoDeck {}", updater.current())));
+            match updater.state() {
+                State::UpToDate => {
+                    ui.label(t!("update.up_to_date"));
+                }
+                State::Available => {
+                    ui.label(t!("update.found"));
+                }
+                State::Failed(reason) if reason.while_searching() => {
+                    ui.label(if reason == Failure::Offline {
+                        t!("update.offline")
+                    } else {
+                        t!("update.no_answer")
+                    });
+                }
+                _ => {}
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let mut search = |ui: &mut Ui, text: &str| {
+                if style::secondary(ui, text).clicked() {
+                    press = Some(Press::Search);
+                }
+            };
+            match updater.state() {
+                State::Idle => search(ui, &t!("update.search")),
+                State::Searching => waiting(ui, &t!("update.searching")),
+                State::UpToDate => search(ui, &t!("update.search_again")),
+                State::Failed(reason) if reason.while_searching() => {
+                    search(ui, &t!("update.retry"));
+                }
+                // El resto lo cuenta el aviso.
+                _ => {}
+            }
+        });
+    });
     press
 }
 

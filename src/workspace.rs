@@ -374,6 +374,13 @@ fn parse_manifest(text: &str) -> Result<Vec<Repo>, String> {
     Ok(repos)
 }
 
+/// En qué línea tiene su error la lista de repos de `root`, si lo tiene.
+pub fn broken_line(root: &Path) -> Option<usize> {
+    let text = fs::read_to_string(root.join(MANIFEST)).ok()?;
+    let lines: Vec<_> = text.lines().collect();
+    (1..=lines.len()).find(|&count| parse_manifest(&lines[..count].join("\n")).is_err())
+}
+
 /// Si un repo nuevo puede usar esta carpeta.
 fn check_folder(name: &str) -> Result<(), String> {
     validate_name(name)?;
@@ -735,5 +742,6 @@ mod tests {
         assert_eq!(Workspace::probe(&root).unwrap().len(), 2);
         fs::write(root.join(MANIFEST), "api u\napi u\n").unwrap();
         assert!(matches!(Workspace::probe(&root), Err(Problem::Broken(_))));
+        assert_eq!(broken_line(&root), Some(2));
     }
 }
