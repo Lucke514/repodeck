@@ -1,0 +1,505 @@
+//! Los subagentes del workspace: qué hace cada uno, cargarlos, editarlos y quitarlos.
+
+use std::path::{Path, PathBuf};
+
+use eframe::egui::{self, Context, Ui};
+use rust_i18n::t;
+
+use super::review::{self, Editor};
+use super::skills::confirm_removal;
+use super::{Cx, Note, Request};
+use crate::agents::{self, Agent, Card};
+use crate::{claude_settings, style};
+
+/// Los juegos de herramientas que se ofrecen. Lo demás se escribe.
+const READ: [&str; 3] = ["Read", "Grep", "Glob"];
+const RUN: [&str; 4] = ["Read", "Grep", "Glob", "Bash"];
+
+#[derive(Default)]
+pub struct Agents {
+    list: Vec<Agent>,
+    /// El que se está mirando, por su archivo.
+    open: Option<PathBuf>,
+    /// En qué otros lugares hay uno con el mismo nombre: entre los de la persona y en qué repos.
+    twins: (bool, Vec<String>),
+    dialog: Option<Dialog>,
+}
+
+enum Dialog {
+    Edit(Box<Form>),
+    /// Un archivo que se va a cargar.
+    Load {
+        agent: Agent,
+        text: String,
+        error: Option<String>,
+    },
+    Remove {
+        file: PathBuf,
+        name: String,
+        is_lost: bool,
+    },
+}
+
+struct Form {
+    agent: Agent,
+    /// Lo escrito en «herramientas» cuando se eligen una por una.
+    tools: String,
+    /// Sin él, es uno nuevo.
+    editor: Option<Editor>,
+    error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Preset {
+    Read,
+    Run,
+    All,
+    Chosen,
+}
+
+impl Preset {
+    const ALL: [Self; 4] = [Self::Read, Self::Run, Self::All, Self::Chosen];
+
+    fn of(agent: &Agent) -> Self {
+        let is = |set: &[&str], tools: &[String]| {
+            tools.len() == set.len() && set.iter().all(|tool| tools.iter().any(|t| t == tool))
+        };
+        match &agent.tools {
+            None => Self::All,
+            Some(tools) if is(&READ, tools) => Self::Read,
+            Some(tools) if is(&RUN, tools) => Self::Run,
+            Some(_) => Self::Chosen,
+        }
+    }
+
+    fn name(self) -> String {
+        match self {
+            Self::Read => t!("agents.only_reads"),
+            Self::Run => t!("agents.reads_and_runs"),
+            Self::All => t!("agents.all_tools"),
+            Self::Chosen => t!("agents.chosen_tools"),
+        }
+        .into_owned()
+    }
+}
+
+impl Agents {
+    pub fn refresh(&mut self, root: &Path) {
+        self.list = agents::list(root);
+        let exists = |file: &PathBuf| self.list.iter().any(|agent| agent.file == *file);
+        if !self.open.as_ref().is_none_or(exists) {
+            self.open = None;
+        }
+    }
+
+    pub fn has_dialog(&self) -> bool {
+        self.dialog.is_some()
+    }
+
+    pub fn is_editing(&self) -> bool {
+        matches!(self.dialog, Some(Dialog::Edit(_)))
+    }
+
+    pub fn picked(&mut self, path: &Path) -> Result<(), String> {
+        let text = crate::config_file::read(path)?.unwrap_or_default();
+        let file = path.file_name().map(PathBuf::from).unwrap_or_default();
+        self.dialog = Some(Dialog::Load {
+            agent: agents::parse(file, &text),
+            text,
+            error: None,
+        });
+        Ok(())
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        let open = self.open.as_ref().and_then(|file| {
+            let agent = self.list.iter().find(|agent| agent.file == *file);
+            agent.cloned()
+        });
+        if let Some(agent) = open {
+            self.card(ui, cx, &agent);
+            return;
+        }
+        if self.list.is_empty() {
+            style::heading(ui, t!("agents.none"));
+            ui.label(t!("agents.none_detail"));
+        } else {
+            style::heading(ui, t!("agents.here"));
+        }
+        ui.add_space(8.0);
+        for agent in self.list.clone() {
+            ui.push_id(&agent.file, |ui| self.row(ui, cx, &agent));
+            ui.separator();
+        }
+        ui.add_space(12.0);
+        ui.horizontal_wrapped(|ui| {
+            if style::secondary(ui, t!("agents.write")).clicked() {
+                let agent = Agent {
+                    tools: Some(READ.map(str::to_owned).into()),
+                    body: agents::body(&Card::default()),
+                    ..Agent::default()
+                };
+                self.edit(agent, None);
+            }
+            if style::secondary(ui, t!("panel.load_file")).clicked() {
+                let title = t!("agents.pick").into_owned();
+                *cx.request = Some(Request::PickFile(title, &["md"]));
+            }
+        });
+    }
+
+    fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
+        ui.label(style::code(&agent.name));
+        if let Some(problem) = &agent.problem {
+            ui.colored_label(style::ERROR, problem);
+        } else {
+            style::brief(ui, &agent.description, 2);
+            let model = model_name(agent);
+            ui.label(format!("{model}, {}", tools_summary(agent)));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if style::secondary(ui, t!("panel.view")).clicked() {
+                self.open = Some(agent.file.clone());
+                self.twins = twins(cx, &agent.name);
+            }
+            if style::secondary(ui, t!("panel.edit")).clicked() {
+                self.edit_file(cx, agent);
+            }
+            if style::secondary(ui, t!("panel.remove")).clicked() {
+                self.dialog = Some(Dialog::Remove {
+                    file: agent.file.clone(),
+                    name: agent.name.clone(),
+                    is_lost: agents::is_unrecoverable(cx.root, &agent.file),
+                });
+            }
+        });
+    }
+
+    fn edit_file(&mut self, cx: &mut Cx<'_>, agent: &Agent) {
+        match Editor::open(cx.root.join(agents::FOLDER).join(&agent.file)) {
+            Ok(editor) => self.edit(agent.clone(), Some(editor)),
+            Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
+        }
+    }
+
+    fn edit(&mut self, agent: Agent, editor: Option<Editor>) {
+        self.dialog = Some(Dialog::Edit(Box::new(Form {
+            tools: agent.tools.clone().unwrap_or_default().join(", "),
+            agent,
+            editor,
+            error: None,
+        })));
+    }
+
+    fn card(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
+        ui.horizontal_wrapped(|ui| {
+            if style::secondary(ui, t!("agents.back")).clicked() {
+                self.open = None;
+            }
+            if style::secondary(ui, t!("panel.edit")).clicked() {
+                self.edit_file(cx, agent);
+            }
+        });
+        ui.add_space(8.0);
+        ui.label(style::code(&agent.name).size(22.0));
+        if let Some(problem) = &agent.problem {
+            style::notice(ui, style::ERROR, problem.clone(), "", &[]);
+        }
+        let (mine, repos) = &self.twins;
+        if *mine {
+            review::mark(ui, style::WARN, t!("agents.mine_wins"), "");
+        }
+        if !repos.is_empty() {
+            review::mark(ui, style::WARN, t!("agents.repo_wins"), &repos.join(", "));
+        }
+        ui.add_space(8.0);
+        details(ui, agent);
+    }
+
+    pub fn dialogs(&mut self, ctx: &Context, cx: &mut Cx<'_>) {
+        let Some(dialog) = self.dialog.take() else {
+            return;
+        };
+        self.dialog = match dialog {
+            Dialog::Edit(form) => self.form(ctx, cx, form),
+            Dialog::Load { agent, text, error } => self.load(ctx, cx, agent, text, error),
+            Dialog::Remove {
+                file,
+                name,
+                is_lost,
+            } => match confirm_removal(ctx, &name, is_lost) {
+                None => Some(Dialog::Remove {
+                    file,
+                    name,
+                    is_lost,
+                }),
+                answer => {
+                    if answer == Some(true) {
+                        cx.saved(agents::remove(cx.root, &file).map(|()| None));
+                        self.refresh(cx.root);
+                    }
+                    None
+                }
+            },
+        };
+    }
+
+    fn form(&mut self, ctx: &Context, cx: &mut Cx<'_>, mut form: Box<Form>) -> Option<Dialog> {
+        let mut close = false;
+        let mut save = false;
+        let height = (ctx.content_rect().height() - 480.0).max(100.0);
+        let modal = style::modal(ctx, "editar subagente", 680.0, |ui| {
+            let title = if form.editor.is_some() {
+                t!("agents.edit", name = form.agent.name)
+            } else {
+                t!("agents.new")
+            };
+            style::title(ui, title);
+            if let Some(editor) = &mut form.editor
+                && editor.theirs.is_some()
+            {
+                match editor.choose(ui, height + 160.0) {
+                    Some(true) => save = true,
+                    Some(false) => {
+                        let file = form.agent.file.clone();
+                        form.agent = agents::parse(file, &editor.text);
+                        form.tools = form.agent.tools.clone().unwrap_or_default().join(", ");
+                        form.error = None;
+                    }
+                    None => {}
+                }
+                return;
+            }
+            form.fields(ui, height);
+            let error = form.error.clone();
+            let error = error.or_else(|| form.editor.as_ref()?.error.clone());
+            if let Some(error) = error {
+                style::notice(ui, style::ERROR, t!("panel.not_saved"), error, &[]);
+            }
+            ui.horizontal(|ui| {
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                let agent = &form.agent;
+                let ready = !agent.name.trim().is_empty() && !agent.description.trim().is_empty();
+                save = style::primary(ui, ready, t!("panel.save")).clicked();
+            });
+        });
+        if save {
+            form.agent.name = form.agent.name.trim().to_owned();
+            form.agent.problem = None;
+            let saved = agents::check_name(&form.agent.name).and_then(|()| {
+                match &mut form.editor {
+                    None => agents::create(cx.root, &form.agent).map(|()| true),
+                    Some(editor) => {
+                        // Parte de lo que hay en disco: los campos que no conoce se conservan.
+                        editor.text = agents::text(&form.agent, editor.file.text());
+                        Ok(editor.save())
+                    }
+                }
+            });
+            match saved {
+                Ok(true) => {
+                    self.refresh(cx.root);
+                    *cx.note = Some(Note::saved(t!("agents.applies_later")));
+                    return None;
+                }
+                Ok(false) => {}
+                Err(err) => form.error = Some(err),
+            }
+        } else if close || modal.should_close() {
+            return None;
+        }
+        Some(Dialog::Edit(form))
+    }
+
+    fn load(
+        &mut self,
+        ctx: &Context,
+        cx: &mut Cx<'_>,
+        mut agent: Agent,
+        text: String,
+        mut error: Option<String>,
+    ) -> Option<Dialog> {
+        let (mut close, mut go) = (false, false);
+        let modal = style::modal(ctx, "cargar subagente", 760.0, |ui| {
+            style::title(ui, t!("agents.review", name = agent.name));
+            if let Some(problem) = &agent.problem {
+                style::notice(ui, style::WARN, problem.clone(), "", &[]);
+            }
+            let label = t!("panel.name");
+            style::labeled_field(ui, "nombre", label, &mut agent.name, "");
+            marks(ui, &agents::marks(&text));
+            let height = (ui.ctx().content_rect().height() - 420.0).max(120.0);
+            style::file_view(ui, "subagente", &text, height);
+            if let Some(error) = &error {
+                style::notice(ui, style::ERROR, t!("panel.not_saved"), error.clone(), &[]);
+            }
+            ui.horizontal(|ui| {
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                go = style::primary(ui, true, t!("agents.load")).clicked();
+            });
+        });
+        if go {
+            match agents::add(cx.root, &agent.name, &text) {
+                Ok(()) => {
+                    self.refresh(cx.root);
+                    *cx.note = Some(Note::saved(t!("agents.applies_later")));
+                    return None;
+                }
+                Err(err) => error = Some(err),
+            }
+        } else if close || modal.should_close() {
+            return None;
+        }
+        Some(Dialog::Load { agent, text, error })
+    }
+}
+
+impl Form {
+    fn fields(&mut self, ui: &mut Ui, height: f32) {
+        let agent = &mut self.agent;
+        ui.columns(2, |columns| {
+            let label = t!("panel.name");
+            style::labeled_field(&mut columns[0], "nombre", label, &mut agent.name, "revisor");
+            let label = t!("panel.model");
+            columns[1].label(style::strong(label.clone()));
+            let same = t!("agents.same_model");
+            let known = ["sonnet", "opus", "haiku", "fable"];
+            let names = [&same[..], "Sonnet", "Opus", "Haiku", "Fable"];
+            let current = match &agent.model {
+                None => &same[..],
+                Some(model) => known
+                    .iter()
+                    .position(|known| known == model)
+                    .map_or(&model[..], |index| names[index + 1]),
+            };
+            let chosen = style::select(&mut columns[1], "modelo", &label, current, &names);
+            if let Some(index) = chosen {
+                agent.model = index.checked_sub(1).map(|index| known[index].to_owned());
+            }
+        });
+        let label = t!("agents.when");
+        let hint = t!("agents.when_hint");
+        style::labeled_field(ui, "cuándo", label, &mut agent.description, &hint);
+        ui.label(style::strong(t!("agents.can_use")));
+        let names = Preset::ALL.map(Preset::name);
+        let names: Vec<_> = names.iter().map(|name| &name[..]).collect();
+        let id = egui::Id::unique("herramientas una por una");
+        let mut by_hand = ui.data(|data| data.get_temp(id)).unwrap_or(false);
+        let current = if by_hand {
+            Preset::Chosen
+        } else {
+            Preset::of(agent)
+        };
+        if let Some(index) = style::choices(ui, &names, Some(current as usize)) {
+            let chosen = Preset::ALL[index];
+            by_hand = chosen == Preset::Chosen;
+            agent.tools = match chosen {
+                Preset::Read => Some(READ.map(str::to_owned).into()),
+                Preset::Run => Some(RUN.map(str::to_owned).into()),
+                Preset::All => None,
+                Preset::Chosen => Some(agent.tools.take().unwrap_or_default()),
+            };
+            self.tools = agent.tools.clone().unwrap_or_default().join(", ");
+        }
+        ui.data_mut(|data| data.insert_temp(id, by_hand));
+        if (by_hand || current == Preset::Chosen)
+            && style::field(ui, "herramientas", &mut self.tools, "Read, Edit").changed()
+        {
+            agent.tools = Some(crate::skills::words(Some(&self.tools.clone().into())));
+        }
+        let label = t!("agents.instructions");
+        ui.label(style::strong(label.clone()));
+        review::code_editor(ui, "texto del subagente", &label, &mut agent.body, height);
+    }
+}
+
+/// En qué otros lugares hay uno con el mismo nombre.
+fn twins(cx: &Cx<'_>, name: &str) -> (bool, Vec<String>) {
+    let mine = claude_settings::personal_dir().is_some_and(|dir| agents::also_in(name, &dir));
+    let repos = cx
+        .repos
+        .iter()
+        .filter(|repo| agents::also_in(name, &cx.root.join(repo).join(".claude")))
+        .cloned()
+        .collect();
+    (mine, repos)
+}
+
+fn model_name(agent: &Agent) -> String {
+    match agent.model.as_deref() {
+        None | Some("inherit") => t!("agents.same_model").into_owned(),
+        Some(model) => {
+            let mut letters = model.chars();
+            let first = letters.next().into_iter().flat_map(char::to_uppercase);
+            first.chain(letters).collect()
+        }
+    }
+}
+
+fn tools_summary(agent: &Agent) -> String {
+    match (Preset::of(agent), &agent.tools) {
+        (Preset::Chosen, Some(tools)) => tools.join(", "),
+        (preset, _) => preset.name().to_lowercase(),
+    }
+}
+
+/// La ficha: qué hace un subagente, con las mismas instrucciones que recibe Claude.
+pub fn details(ui: &mut Ui, agent: &Agent) {
+    let part = |ui: &mut Ui, title: String, text: &str| {
+        ui.label(style::strong(title));
+        ui.label(if text.is_empty() {
+            t!("agents.to_define").into_owned()
+        } else {
+            text.to_owned()
+        });
+        ui.add_space(8.0);
+    };
+    let card = agents::card(&agent.body);
+    if let Some(card) = &card {
+        part(ui, t!("agents.role").into_owned(), &card.role);
+    }
+    part(ui, t!("agents.when").into_owned(), &agent.description);
+    if let Some(card) = &card {
+        part(ui, t!("agents.steps").into_owned(), &card.steps);
+        part(ui, t!("agents.result").into_owned(), &card.result);
+    }
+    let tools = tools_summary(agent);
+    part(ui, t!("agents.tools").into_owned(), &tools);
+    part(ui, t!("panel.model").into_owned(), &model_name(agent));
+    marks(ui, &agents::marks(&agents::text(agent, "")));
+    ui.add_space(8.0);
+    if card.is_none() && !agent.body.is_empty() {
+        ui.label(style::strong(t!("agents.instructions")));
+        style::file_view(ui, "instrucciones", &agent.body, 320.0);
+    } else if !agent.body.is_empty() {
+        egui::CollapsingHeader::new(t!("agents.full_instructions")).show(ui, |ui| {
+            style::file_view(ui, "instrucciones", &agent.body, 320.0);
+        });
+    }
+}
+
+/// Qué podrá hacer, más allá de leer.
+pub fn marks(ui: &mut Ui, marks: &agents::Marks) {
+    if *marks == agents::Marks::default() {
+        review::mark(ui, style::OK, t!("agents.only_looks"), "");
+        return;
+    }
+    for (is_on, text) in [
+        (marks.writes, t!("agents.writes")),
+        (marks.commands, t!("agents.runs_commands")),
+        (marks.mcp, t!("agents.uses_mcp")),
+        (marks.hooks, t!("panel.brings_hooks")),
+    ] {
+        if is_on {
+            review::mark(ui, style::WARN, text, "");
+        }
+    }
+    if let Some(mode) = &marks.permission_mode {
+        review::mark(ui, style::WARN, t!("agents.asks_mode"), mode);
+        ui.label(if mode == "bypassPermissions" {
+            t!("agents.bypass_note")
+        } else {
+            t!("agents.mode_note")
+        });
+    }
+}

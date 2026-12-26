@@ -12,6 +12,15 @@ use crate::git;
 
 pub const FOLDER: &str = ".claude/scripts";
 
+/// Si está instalado el programa que recibe. En macOS, un `python3` que solo ofrece instalar las
+/// herramientas de Apple cuenta como faltante, y no hay que llegar a correrlo.
+pub const CHECK: &str = r#"
+found=$(command -v "$1") || exit 1
+if [ "$found" = /usr/bin/python3 ] && [ "$(uname)" = Darwin ]; then
+    xcode-select -p >/dev/null 2>&1 || exit 1
+fi
+[ "$1" != rustc ] || rustc --version >/dev/null 2>&1"#;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Language {
     Python,
@@ -125,6 +134,33 @@ pub fn described(language: Language, description: &str, code: &str) -> String {
         Some((first, rest)) if first.starts_with("#!") => format!("{first}\n{comment}{rest}"),
         _ => comment + code,
     }
+}
+
+/// Lo que el `CLAUDE.md` dice de los scripts. Es parte de la plantilla de un workspace nuevo.
+const GUIDE: &str = include_str!("../template/scripts.md");
+
+/// Si las instrucciones del workspace ya nombran la carpeta de scripts.
+pub fn is_documented(root: &Path) -> bool {
+    ["CLAUDE.md", ".claude/CLAUDE.md"]
+        .iter()
+        .filter_map(|name| config_file::read(&root.join(name)).ok().flatten())
+        .any(|text| text.contains(FOLDER))
+}
+
+/// Agrega ese texto al final de las instrucciones.
+pub fn document(root: &Path) -> Result<(), String> {
+    let inside = root.join(".claude/CLAUDE.md");
+    let path = if inside.exists() && !root.join("CLAUDE.md").exists() {
+        inside
+    } else {
+        root.join("CLAUDE.md")
+    };
+    let text = config_file::read(&path)?.unwrap_or_default();
+    let text = match text.trim_end() {
+        "" => GUIDE.to_owned(),
+        text => format!("{text}\n\n{GUIDE}"),
+    };
+    config_file::write(&path, &text)
 }
 
 pub fn check_name(name: &str) -> Result<(), String> {
@@ -321,6 +357,18 @@ mod tests {
         assert!(!broken.status.success());
         assert!(String::from_utf8_lossy(&broken.stderr).contains("error"));
         assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn claude_is_told_about_the_scripts_once() {
+        let ws = tempfile::tempdir().unwrap();
+        fs::write(ws.path().join("CLAUDE.md"), "Hola\n").unwrap();
+        assert!(!is_documented(ws.path()));
+        document(ws.path()).unwrap();
+        assert!(is_documented(ws.path()));
+        let text = fs::read_to_string(ws.path().join("CLAUDE.md")).unwrap();
+        assert_eq!(text, format!("Hola\n\n{GUIDE}"));
+        assert!(include_str!("../template/CLAUDE.md").contains(GUIDE.trim()));
     }
 
     #[test]

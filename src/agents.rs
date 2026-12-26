@@ -236,6 +236,22 @@ pub fn create(root: &Path, agent: &Agent) -> Result<(), String> {
     config_file::write(&path, &text(agent, ""))
 }
 
+/// Copia uno que viene de otra parte, con su texto tal cual. Solo cambia el nombre, si se pidió
+/// otro.
+pub fn add(root: &Path, name: &str, text: &str) -> Result<(), String> {
+    check_name(name)?;
+    let path = root.join(FOLDER).join(format!("{name}.md"));
+    if path.exists() || list(root).iter().any(|other| other.name == name) {
+        return Err(t!("agents.taken", name = name).into_owned());
+    }
+    let found = parse(format!("{name}.md").into(), text);
+    let is_same = found.problem.is_none() && found.name == name;
+    if is_same {
+        return config_file::write(&path, text);
+    }
+    config_file::write(&path, &frontmatter::set(text, "name", Some(name)))
+}
+
 /// Guarda los cambios de uno que ya existe, si nadie más lo cambió.
 pub fn save(file: &mut ConfigFile, agent: &Agent) -> Result<(), SaveError> {
     check_name(&agent.name).map_err(SaveError::Failed)?;

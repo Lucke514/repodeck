@@ -3,16 +3,20 @@
 use std::fs;
 use std::path::Path;
 
-use eframe::egui::{Key, Modifiers, accesskit::Role};
+use eframe::egui::{self, Key, Modifiers, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use repodeck::panel::{Panel, Request, Section};
+use repodeck::panel::{Host, Panel, Request, Section};
+use repodeck::scripts::Reviewed;
+use repodeck::tools::Tools;
 use repodeck::workspace::Workspace;
 use tempfile::TempDir;
 
 struct State {
     panel: Panel,
     request: Option<Request>,
+    tools: Tools,
+    reviewed: Reviewed,
 }
 
 type Screen = Harness<'static, State>;
@@ -29,13 +33,23 @@ fn open(dir: &TempDir, section: Section) -> Screen {
     let state = State {
         panel: Panel::open(&dir.path().join("mi-workspace"), section),
         request: None,
+        tools: Tools::default(),
+        reviewed: Reviewed::new(),
     };
     let mut harness = Harness::builder()
         .with_size([1000.0, 760.0])
         .wgpu()
         .build_ui_state(
             |ui, state: &mut State| {
-                if let Some(request) = state.panel.show(ui) {
+                // Un archivo puede traer signos que las fuentes de la app no tienen.
+                ui.ctx()
+                    .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+                let mut host = Host {
+                    tools: &state.tools,
+                    repos: &["api".to_owned()],
+                    reviewed: &mut state.reviewed,
+                };
+                if let Some(request) = state.panel.show(ui, &mut host) {
                     state.request = Some(request);
                 }
             },
@@ -136,4 +150,197 @@ fn instructions_are_saved_as_written() {
     screen.run_steps(3);
     picture(&mut screen, "instrucciones-guardadas");
     assert_eq!(read(&dir, "CLAUDE.md"), before + "@docs/a.md");
+}
+
+/// Espera algo que se hace en otro hilo.
+fn expect(screen: &mut Screen, label: &str) {
+    for _ in 0..200 {
+        screen.run_steps(1);
+        if screen.query_all_by_label(label).next().is_some() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(30));
+    }
+    picture(screen, "falta");
+    panic!("no apareció «{label}»");
+}
+
+fn type_in(screen: &mut Screen, label: &str, text: &str) {
+    screen.get_by_label(label).focus();
+    screen.run_steps(2);
+    screen.get_by_label(label).type_text(text);
+    screen.run_steps(2);
+}
+
+fn write(path: &Path, text: &str) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+const DEPLOY: &str = "---\nname: desplegar\ndescription: Publica una versión.\n\
+    allowed-tools: Bash(ssh *)\n---\nEstado: !`git status --short`\n";
+
+#[test]
+fn a_skill_is_reviewed_loaded_turned_off_and_removed() {
+    let dir = workspace();
+    let source = dir.path().join("desplegar");
+    write(&source.join("SKILL.md"), DEPLOY);
+    write(&source.join("publicar.sh"), "#!/bin/sh\n");
+    let mut screen = open(&dir, Section::Skills);
+    picture(&mut screen, "skills");
+    click(&mut screen, "Desde una carpeta");
+    assert!(matches!(
+        screen.state().request,
+        Some(Request::PickFolder(_))
+    ));
+    screen.state_mut().panel.picked(Some(source));
+    screen.run_steps(3);
+    picture(&mut screen, "skill-revision");
+    let copied = dir.path().join("mi-workspace/.claude/skills/desplegar");
+    assert!(!copied.exists());
+    click(&mut screen, "Cargar skill");
+    assert!(copied.join("publicar.sh").is_file());
+
+    click(&mut screen, "Apagar para mí");
+    assert!(read(&dir, ".claude/settings.local.json").contains("\"desplegar\": \"off\""));
+    expect(&mut screen, "Apagada solo para ti");
+    picture(&mut screen, "skills-lista");
+    click(&mut screen, "Quitar");
+    picture(&mut screen, "skill-quitar");
+    assert!(copied.exists());
+    let quit = screen.get_all_by_label("Quitar").last().unwrap();
+    quit.click();
+    screen.run_steps(4);
+    assert!(!copied.exists());
+}
+
+#[test]
+fn a_skill_comes_from_a_git_repo() {
+    let dir = workspace();
+    let repo = dir.path().join("skills.git");
+    write(&repo.join("a/una/SKILL.md"), DEPLOY);
+    write(&repo.join("a/dos/SKILL.md"), DEPLOY);
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "commit",
+            "-qm",
+            "x",
+        ],
+    ] {
+        let mut git = std::process::Command::new("git");
+        assert!(
+            git.current_dir(&repo)
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let mut screen = open(&dir, Section::Skills);
+    click(&mut screen, "Desde un repo de Git");
+    type_in(
+        &mut screen,
+        "Url del repo",
+        &format!("file://{}", repo.display()),
+    );
+    click(&mut screen, "Ver qué trae");
+    expect(&mut screen, "¿Cuáles quieres cargar?");
+    click(&mut screen, "dos");
+    click(&mut screen, "una");
+    picture(&mut screen, "skills-elegir");
+    click(&mut screen, "Revisar");
+    click(&mut screen, "Cargar skill");
+    click(&mut screen, "Cargar skill");
+    for name in ["una", "dos"] {
+        let path = dir.path().join("mi-workspace/.claude/skills").join(name);
+        assert!(path.join("SKILL.md").is_file(), "{name}");
+    }
+}
+
+#[test]
+fn an_agent_is_written_and_explained() {
+    let dir = workspace();
+    let mut screen = open(&dir, Section::Agents);
+    click(&mut screen, "Escribirlo yo");
+    type_in(&mut screen, "Nombre", "seguridad-api");
+    type_in(
+        &mut screen,
+        "Cuándo lo usa Claude",
+        "Antes de un pull request",
+    );
+    picture(&mut screen, "subagente-editar");
+    click(&mut screen, "Guardar");
+    let text = read(&dir, ".claude/agents/seguridad-api.md");
+    assert!(text.starts_with("---\nname: seguridad-api\n"), "{text}");
+    assert!(text.contains("tools: Read, Grep, Glob"));
+    picture(&mut screen, "subagentes");
+    click(&mut screen, "Ver");
+    picture(&mut screen, "subagente-ficha");
+    assert!(screen.query_by_label("Solo puede leer y buscar").is_some());
+}
+
+#[test]
+fn a_foreign_script_is_seen_before_it_runs() {
+    let dir = workspace();
+    let path = dir.path().join("mi-workspace/.claude/scripts/saluda.sh");
+    write(&path, "# Saluda al equipo.\necho hola\n");
+    let mut screen = open(&dir, Section::Scripts);
+    picture(&mut screen, "scripts");
+    click(&mut screen, "Correr");
+    picture(&mut screen, "script-revision");
+    assert!(
+        screen
+            .query_by_label("Revisa saluda.sh antes de correrlo")
+            .is_some()
+    );
+    type_in(&mut screen, "Argumentos (opcional)", "a 'b c'");
+    screen.get_all_by_label("Correr").last().unwrap().click();
+    screen.run_steps(4);
+    let Some(Request::Run { label, argv }) = screen.state().request.clone() else {
+        panic!("no pidió correrlo");
+    };
+    assert_eq!(label, "saluda.sh");
+    let path = path.canonicalize().unwrap().display().to_string();
+    assert_eq!(argv[0], "sh");
+    assert!(argv[1].ends_with("saluda.sh"), "{argv:?} {path}");
+    assert_eq!(argv[2..], ["a", "b c"]);
+    // Ya lo vio: la segunda vez no vuelve a mostrar el código.
+    click(&mut screen, "Correr");
+    assert!(screen.query_by_label("Correr saluda.sh").is_some());
+}
+
+#[test]
+fn sdd_turns_off_and_another_skill_takes_over() {
+    let dir = workspace();
+    let other = dir.path().join("mi-workspace/.claude/skills/otra/SKILL.md");
+    write(
+        &other,
+        "---\ndescription: x\nmetadata:\n  sdd-backlog: ideas\n---\n",
+    );
+    let mut screen = open(&dir, Section::Sdd);
+    picture(&mut screen, "sdd");
+    let switch = "Desarrollo guiado por specs";
+    screen.get_by_role_and_label(Role::Switch, switch).click();
+    screen.run_steps(4);
+    assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
+    screen.get_by_role_and_label(Role::Switch, switch).click();
+    screen.run_steps(4);
+    assert!(!read(&dir, ".claude/settings.json").contains("spec-driven"));
+
+    screen
+        .get_by_role_and_label(Role::ComboBox, "Skill de SDD")
+        .click();
+    screen.run_steps(4);
+    click(&mut screen, "otra");
+    picture(&mut screen, "sdd-otra");
+    click(&mut screen, "Usar esta skill");
+    let config = read(&dir, ".claude/sdd.json");
+    assert!(config.contains("\"backlog\": \"ideas\""), "{config}");
+    assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
 }

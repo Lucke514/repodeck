@@ -360,7 +360,7 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_url(url: &str) -> Result<(), String> {
+pub fn validate_url(url: &str) -> Result<(), String> {
     if url.is_empty()
         || url.starts_with('-')
         || url.contains(|c: char| c.is_whitespace() || c == '#')

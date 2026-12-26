@@ -3,10 +3,15 @@
 //! El panel no guarda nada por su cuenta: muestra lo que hay en los archivos del workspace, que
 //! también cambian Claude o un editor, y escribe solo lo que la persona guarda.
 
+mod agents;
 mod attribution;
 mod files;
 mod instructions;
 mod permissions;
+mod review;
+mod scripts;
+mod sdd;
+mod skills;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -18,11 +23,19 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use crate::claude_settings::EditError;
+use crate::scripts::{Reviewed, mark_reviewed};
 use crate::style;
+use crate::tools::Tools;
+use agents::Agents;
 use attribution::Attribution;
 use files::Files;
 use instructions::Instructions;
 use permissions::Permissions;
+use scripts::Scripts;
+use sdd::SddSection;
+use skills::Skills;
+
+pub use sdd::state_name;
 
 /// Cada cuánto se miran los archivos, por si cambiaron fuera del panel.
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -33,16 +46,40 @@ pub enum Section {
     Attribution,
     Permissions,
     Instructions,
+    Skills,
+    Agents,
+    Scripts,
+    Sdd,
 }
 
 impl Section {
-    const ALL: [Self; 3] = [Self::Attribution, Self::Permissions, Self::Instructions];
+    const ALL: [Self; 7] = [
+        Self::Attribution,
+        Self::Permissions,
+        Self::Instructions,
+        Self::Skills,
+        Self::Agents,
+        Self::Scripts,
+        Self::Sdd,
+    ];
+
+    /// Se edita y después se guarda. Las demás aplican cada acción al momento.
+    fn has_footer(self) -> bool {
+        matches!(
+            self,
+            Self::Attribution | Self::Permissions | Self::Instructions
+        )
+    }
 
     fn name(self) -> String {
         match self {
             Self::Attribution => t!("panel.attribution"),
             Self::Permissions => t!("panel.permissions"),
             Self::Instructions => t!("panel.instructions"),
+            Self::Skills => t!("panel.skills"),
+            Self::Agents => t!("panel.agents"),
+            Self::Scripts => t!("panel.scripts"),
+            Self::Sdd => t!("panel.sdd"),
         }
         .into_owned()
     }
@@ -52,6 +89,51 @@ impl Section {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Close,
+    /// Elegir una carpeta, con este título. La respuesta llega por `Panel::picked`.
+    PickFolder(String),
+    /// Elegir un archivo de alguno de estos tipos.
+    PickFile(String, &'static [&'static str]),
+    /// Correr algo en una pestaña, en la raíz del workspace.
+    Run {
+        label: String,
+        argv: Vec<String>,
+    },
+}
+
+/// Lo que el panel toma de la app.
+pub struct Host<'a> {
+    pub tools: &'a Tools,
+    /// Los repos del workspace, por su carpeta.
+    pub repos: &'a [String],
+    /// Qué scripts revisó la persona en este computador.
+    pub reviewed: &'a mut Reviewed,
+}
+
+/// Lo que usa cada sección mientras se dibuja.
+struct Cx<'a> {
+    root: &'a Path,
+    tools: &'a Tools,
+    repos: &'a [String],
+    reviewed: &'a mut Reviewed,
+    request: &'a mut Option<Request>,
+    note: &'a mut Option<Note>,
+    go_to: &'a mut Option<Section>,
+}
+
+impl Cx<'_> {
+    /// Cuenta cómo terminó algo que se guardó al momento.
+    fn saved(&mut self, result: Result<Option<String>, String>) {
+        *self.note = Some(match result {
+            Ok(warning) => Note::saved(warning.map_or(t!("panel.applies_later"), Into::into)),
+            Err(err) => Note::error(t!("panel.not_saved"), err),
+        });
+    }
+
+    /// Lo que se escribió aquí ya está revisado.
+    fn wrote(&mut self, script: &Path, code: &str) {
+        mark_reviewed(self.reviewed, script, code);
+        *self.note = Some(Note::saved(""));
+    }
 }
 
 /// Algo que decir después de una acción.
@@ -69,6 +151,20 @@ impl Note {
             detail: detail.into(),
         }
     }
+
+    fn warning(title: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            color: style::WARN,
+            ..Self::error(title, detail)
+        }
+    }
+
+    fn saved(detail: impl Into<String>) -> Self {
+        Self {
+            color: style::OK,
+            ..Self::error(t!("panel.saved"), detail)
+        }
+    }
 }
 
 pub struct Panel {
@@ -80,6 +176,10 @@ pub struct Panel {
     attribution: Attribution,
     permissions: Permissions,
     instructions: Instructions,
+    skills: Skills,
+    agents: Agents,
+    scripts: Scripts,
+    sdd: SddSection,
     note: Option<Note>,
     /// Lo que un ajuste tiene ahora en disco, cuando cambió lo mismo que se editó.
     conflict: Option<Option<Value>>,
@@ -87,6 +187,9 @@ pub struct Panel {
     leaving: bool,
     /// Deja el foco en la sección abierta.
     focus: bool,
+    /// Lo último que tuvo el foco fuera de una ventana.
+    focused: Option<egui::Id>,
+    had_dialog: bool,
 }
 
 impl Panel {
@@ -104,14 +207,33 @@ impl Panel {
             attribution: Attribution::default(),
             permissions: Permissions::default(),
             instructions: Instructions::default(),
+            skills: Skills::default(),
+            agents: Agents::default(),
+            scripts: Scripts::default(),
+            sdd: SddSection::default(),
             note: None,
             conflict: None,
             leaving: false,
             focus: true,
+            focused: None,
+            had_dialog: false,
         };
         panel.reload_settings();
-        panel.instructions.refresh(root);
+        panel.refresh();
         panel
+    }
+
+    /// Lo que la persona eligió después de pedir una carpeta o un archivo.
+    pub fn picked(&mut self, path: Option<PathBuf>) {
+        let Some(path) = path else { return };
+        let done = match self.section {
+            Section::Agents => self.agents.picked(&path),
+            Section::Scripts => self.scripts.picked(&path),
+            _ => self.skills.picked(&self.root, &path),
+        };
+        self.note = done
+            .err()
+            .map(|err| Note::error(t!("panel.cannot_load"), err));
     }
 
     /// Descarta lo editado en los ajustes y muestra lo que hay en disco.
@@ -136,6 +258,10 @@ impl Panel {
             }
         }
         self.instructions.refresh(&self.root);
+        self.skills.refresh(&self.root);
+        self.agents.refresh(&self.root);
+        self.scripts.refresh(&self.root);
+        self.sdd.refresh(&self.root);
     }
 
     /// Los archivos con cambios sin guardar.
@@ -151,7 +277,18 @@ impl Panel {
             Section::Attribution => self.attribution.is_dirty(),
             Section::Permissions => self.permissions.is_dirty(),
             Section::Instructions => self.instructions.is_dirty(),
+            Section::Agents => self.agents.is_editing(),
+            Section::Scripts => self.scripts.is_editing(),
+            Section::Skills | Section::Sdd => false,
         }
+    }
+
+    fn has_dialog(&self) -> bool {
+        self.leaving
+            || self.skills.has_dialog()
+            || self.agents.has_dialog()
+            || self.scripts.has_dialog()
+            || self.sdd.has_dialog()
     }
 
     /// Pregunta antes de cerrar si hay cambios. Devuelve si ya se puede.
@@ -160,11 +297,17 @@ impl Panel {
         !self.leaving
     }
 
+    /// Está preguntando qué hacer con los cambios sin guardar.
+    pub fn is_leaving(&self) -> bool {
+        self.leaving
+    }
+
     fn discard(&mut self) {
         match self.section {
             Section::Attribution => self.attribution.load(&self.files),
             Section::Permissions => self.permissions.load(&self.files),
             Section::Instructions => self.instructions.discard(),
+            _ => {}
         }
         self.note = None;
         self.conflict = None;
@@ -182,6 +325,8 @@ impl Panel {
                 Ok(false) => return false,
                 Err(err) => Err(EditError::Failed(err)),
             },
+            // Se guardan en su propia ventana.
+            _ => Ok(None),
         };
         match result {
             Ok(warning) => {
@@ -189,7 +334,7 @@ impl Panel {
                 match section {
                     Section::Attribution => self.attribution.load(&self.files),
                     Section::Permissions => self.permissions.load(&self.files),
-                    Section::Instructions => {}
+                    _ => {}
                 }
                 self.note = Some(Note {
                     color: style::OK,
@@ -211,7 +356,7 @@ impl Panel {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui) -> Option<Request> {
+    pub fn show(&mut self, ui: &mut Ui, host: &mut Host<'_>) -> Option<Request> {
         if self.read_at.elapsed() >= REFRESH_EVERY {
             self.refresh();
         }
@@ -228,12 +373,27 @@ impl Panel {
                 }
                 ui.separator();
                 ui.add_space(8.0);
-                self.body(ui);
+                self.body(ui, host, &mut request);
             });
         if self.leaving_dialog(ui.ctx()) {
             request = Some(Request::Close);
         }
+        self.keep_focus(ui.ctx());
         request
+    }
+
+    /// Al cerrar una ventana, el foco vuelve adonde estaba al abrirla.
+    fn keep_focus(&mut self, ctx: &Context) {
+        let is_open = self.has_dialog();
+        let focused = ctx.memory(|memory| memory.focused());
+        if !is_open && self.had_dialog {
+            if let Some(id) = self.focused.take() {
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
+        } else if !is_open {
+            self.focused = focused;
+        }
+        self.had_dialog = is_open;
     }
 
     /// Devuelve si pidió volver.
@@ -268,14 +428,14 @@ impl Panel {
             }
         });
         let typing = ui.ctx().egui_wants_keyboard_input();
-        let escape = !typing && !self.leaving && ui.input(|input| input.key_pressed(Key::Escape));
+        let escape =
+            !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
         back || escape
     }
 
-    fn body(&mut self, ui: &mut Ui) {
+    fn body(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
         self.notes(ui);
-        let has_footer = true;
-        if has_footer {
+        if self.section.has_footer() {
             egui::Panel::bottom("guardar")
                 .show_separator_line(false)
                 .frame(Frame::new().inner_margin(Margin {
@@ -295,17 +455,43 @@ impl Panel {
                     Err(err) => self.note = Some(Note::error(t!("panel.not_saved"), err)),
                 }
             }
+            Section::Attribution => {
+                scroll(ui, |ui| {
+                    ui.set_max_width(640.0);
+                    self.attribution(ui);
+                });
+            }
+            Section::Permissions => scroll(ui, |ui| self.permissions.show(ui)),
             section => {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| match section {
-                        Section::Attribution => {
-                            ui.set_max_width(640.0);
-                            self.attribution(ui);
-                        }
-                        Section::Permissions => self.permissions.show(ui),
-                        Section::Instructions => {}
-                    });
+                let mut go_to = None;
+                let mut cx = Cx {
+                    root: &self.root,
+                    tools: host.tools,
+                    repos: host.repos,
+                    reviewed: host.reviewed,
+                    request,
+                    note: &mut self.note,
+                    go_to: &mut go_to,
+                };
+                let ctx = ui.ctx().clone();
+                scroll(ui, |ui| {
+                    ui.set_max_width(760.0);
+                    match section {
+                        Section::Skills => self.skills.show(ui, &mut cx),
+                        Section::Agents => self.agents.show(ui, &mut cx),
+                        Section::Scripts => self.scripts.show(ui, &mut cx),
+                        _ => self.sdd.show(ui, &mut cx),
+                    }
+                });
+                match section {
+                    Section::Skills => self.skills.dialogs(&ctx, &mut cx),
+                    Section::Agents => self.agents.dialogs(&ctx, &mut cx),
+                    Section::Scripts => self.scripts.dialogs(&ctx, &mut cx),
+                    _ => self.sdd.dialogs(&ctx, &mut cx),
+                }
+                if let Some(section) = go_to {
+                    self.section = section;
+                }
             }
         }
     }
@@ -412,4 +598,10 @@ impl Panel {
         }
         leave
     }
+}
+
+fn scroll(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, content);
 }

@@ -82,8 +82,8 @@ pub struct Spec {
     pub title: Option<String>,
     pub status: Option<String>,
     pub changed: Option<SystemTime>,
-    /// El archivo que se abre. Sin él, falta el `spec.md`.
-    pub file: Option<PathBuf>,
+    pub folder: PathBuf,
+    pub has_spec: bool,
     /// Un `scope.md` sin `spec.md`: algo grande dividido en partes.
     pub is_scope: bool,
     /// El mismo slug está en más de una carpeta.
@@ -354,7 +354,8 @@ fn spec(slug: String, folder: &Path) -> Spec {
         status: status(&text),
         changed: last_change(folder),
         is_scope: file.as_ref().is_some_and(|file| file.ends_with("scope.md")),
-        file,
+        has_spec: file.is_some_and(|file| file.ends_with("spec.md")),
+        folder: folder.to_owned(),
         repeated: false,
     }
 }
@@ -497,7 +498,7 @@ mod tests {
         assert_eq!(pagos.title.as_deref(), Some("Pagos"));
         assert_eq!(pagos.status.as_deref(), Some("approved"));
         assert_eq!(found.unsorted.len(), 1);
-        assert_eq!(found.unsorted[0].file, None);
+        assert!(!found.unsorted[0].has_spec && !found.unsorted[0].is_scope);
         assert_eq!(found.missing, [PathBuf::from("specs/archive")]);
     }
 

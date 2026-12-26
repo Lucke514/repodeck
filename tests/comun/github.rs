@@ -162,6 +162,8 @@ impl Computer {
                 let mut picks = picks.lock().unwrap();
                 (!picks.is_empty()).then(|| picks.remove(0))
             }),
+            pick_file: Box::new(|_, _| None),
+            open_file: Box::new(|_| Ok(())),
         }
     }
 
