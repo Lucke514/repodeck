@@ -476,6 +476,7 @@ impl Picker {
                                 height: ROW,
                                 on: marked || there,
                                 enabled: !there,
+                                highlight: !there,
                                 prefix: &format!("{owner}/"),
                                 text: name,
                                 note: &note(repo, there),

@@ -24,6 +24,27 @@ pub struct Computer {
     pub picks: Arc<Mutex<Vec<PathBuf>>>,
 }
 
+/// Aísla a git de la configuración de quien corre las pruebas. La primera llamada decide si hay un
+/// nombre para firmar.
+pub fn git_settings(signed: bool) {
+    static SETTINGS: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    SETTINGS.get_or_init(|| {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("gitconfig");
+        let text = "[user]\nname = Prueba\nemail = prueba@example.com\n";
+        fs::write(&path, if signed { text } else { "" }).unwrap();
+        // SAFETY: es lo primero que hace cada prueba, antes de abrir otros hilos o procesos.
+        unsafe {
+            std::env::set_var("GIT_CONFIG_GLOBAL", path);
+            std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+            for name in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"] {
+                std::env::remove_var(name);
+            }
+        }
+        dir
+    });
+}
+
 /// Sin sesión de GitHub.
 pub fn nobody() -> &'static Computer {
     static NOBODY: std::sync::OnceLock<Computer> = std::sync::OnceLock::new();
@@ -33,6 +54,7 @@ pub fn nobody() -> &'static Computer {
 impl Computer {
     /// Con todo instalado y sin sesión de GitHub.
     pub fn new() -> Self {
+        git_settings(true);
         let computer = Self {
             dir: tempfile::tempdir().unwrap(),
             silence: Duration::from_secs(20),
@@ -44,6 +66,7 @@ impl Computer {
         fs::create_dir_all(computer.path("remotes")).unwrap();
         fs::write(computer.path("account"), ACCOUNT).unwrap();
         fs::write(computer.path("repos"), "").unwrap();
+        fs::write(computer.path("orgs"), "acme\nequipo-datos\n").unwrap();
         // Como el de una persona: suma su carpeta al PATH y saluda.
         computer.program(
             "../bash",
@@ -93,7 +116,7 @@ impl Computer {
         }
     }
 
-    /// Una marca que miran los programas: `signed-in`, `git-ready`, `offline` o `stuck`.
+    /// Una marca que miran los programas, como `signed-in`, `git-ready` u `offline`.
     pub fn set(&self, mark: &str, on: bool) {
         if on {
             fs::write(self.path(mark), "").unwrap();
@@ -168,6 +191,27 @@ esac
 [ -e ROOT/offline ] && { echo "error connecting to api.github.com" >&2; exit 1; }
 [ -e ROOT/signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
 case "$*" in
+*"--method POST"*)
+    owner=ana
+    for part in "$@"; do case $part in
+    orgs/*) owner=${part#orgs/}; owner=${owner%/repos} ;;
+    name=*) name=${part#name=} ;;
+    private=*) private=${part#private=} ;;
+    esac; done
+    remote=ROOT/remotes/$owner/$name.git
+    if [ -e "$remote" ]; then
+        echo '{"message":"Repository creation failed.","errors":[{"message":"name already exists on this account"}]}'
+        echo "gh: Repository creation failed. (HTTP 422)" >&2; exit 1
+    fi
+    if [ -e ROOT/no-public ] && [ $owner != ana ] && [ $private = false ]; then
+        echo "gh: Members can't create public repositories. (HTTP 403)" >&2; exit 1
+    fi
+    [ -e ROOT/wrong-visibility ] && private=false
+    /usr/bin/env PATH=/usr/bin:/bin git init -q --bare -b main "$remote"
+    echo $private > "$remote/private"
+    echo "{\"clone_url\":\"https://github.com/$owner/$name.git\",\"private\":$private}" ;;
+*user/orgs*) cat ROOT/orgs ;;
+*" repos/"*" --jq .private") cat "ROOT/remotes/${4#repos/}.git/private" ;;
 *user/repos*) [ -e ROOT/slow ] && { head -n 300 ROOT/repos; while [ -e ROOT/slow ]; do sleep 0.05; done; tail -n +301 ROOT/repos; exit; }
     cat ROOT/repos ;;
 *" user --jq"*) cat ROOT/account ;;
@@ -180,6 +224,9 @@ echo "git $*" >> ROOT/calls
 case "$1" in
 ls-remote)
     [ -e ROOT/git-ready ] || { echo "fatal: could not read Username for 'https://github.com': terminal prompts disabled" >&2; exit 128; } ;;
+esac
+case " $* " in
+*" push "*) [ -e ROOT/push-fails ] && { echo "fatal: unable to access 'https://github.com/'" >&2; exit 128; } ;;
 esac
 PATH=${PATH#ROOT/bin:}
 exec git -c "url.ROOT/remotes/.insteadOf=https://github.com/" "$@"

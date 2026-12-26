@@ -15,6 +15,8 @@ pub mod launch;
 mod markdown;
 pub mod panel;
 pub mod profile;
+pub mod publish;
+mod publish_dialog;
 pub mod repo_picker;
 pub mod scripts;
 pub mod sdd;

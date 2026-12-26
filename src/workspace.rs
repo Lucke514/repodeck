@@ -1,6 +1,7 @@
 //! Un workspace es una carpeta con un manifiesto `workspace.repos`: una línea
 //! `<carpeta> <url>` por repo. Los repos se clonan adentro y el workspace los ignora en git.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,9 @@ const SCRIPTS: [&str; 2] = ["repos.sh", "workspace.sh"];
 /// al .gitignore, y git dejaría de ver las specs nuevas.
 pub const SPECS: &str = "specs";
 pub const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
+
+/// Lo de Claude Code. Parte de lo que se escribe ahí sale de otras funciones.
+const CLAUDE: &str = ".claude";
 
 /// Lo que se escribe al crear un workspace.
 const TEMPLATE: [(&str, &str); 5] = [
@@ -94,9 +98,22 @@ impl Workspace {
 
     /// Prepara `root` como workspace. Los archivos que ya existan se conservan tal cual.
     pub fn create(root: &Path) -> Result<Self, String> {
+        Ok(Self::create_listing(root)?.0)
+    }
+
+    /// Lo mismo, y dice qué archivos escribió, con su ruta desde `root`.
+    pub fn create_listing(root: &Path) -> Result<(Self, Vec<String>), String> {
         let is_new = !root.join(MANIFEST).exists();
+        let before = files_under(root, CLAUDE);
+        let mut created = Vec::new();
+        let mut write = |name: String, content: &str| {
+            if create_file(&root.join(&name), content)? && !name.starts_with(CLAUDE) {
+                created.push(name);
+            }
+            Ok::<_, String>(())
+        };
         for (name, content) in TEMPLATE {
-            create_file(&root.join(name), content)?;
+            write(name.to_owned(), content)?;
         }
         let mut workspace = Self::open(root)?;
         let specs = root.join(SPECS);
@@ -105,14 +122,15 @@ impl Workspace {
         if !is_repo && !specs.is_file() {
             for state in SPEC_STATES {
                 // Git no guarda carpetas vacías.
-                create_file(&specs.join(state).join(".gitkeep"), "")?;
+                write(format!("{SPECS}/{state}/.gitkeep"), "")?;
             }
         }
         if is_new {
             // Si falla solo esto, el workspace sirve igual: queda con SDD apagado.
             workspace.warning = sdd::turn_on(root, sdd::DEFAULT, None).err();
         }
-        Ok(workspace)
+        created.extend(files_under(root, CLAUDE).difference(&before).cloned());
+        Ok((workspace, created))
     }
 
     /// Los repos de `root` si ya es un workspace, sin crear nada.
@@ -250,8 +268,26 @@ fn identity(url: &str) -> String {
     format!("{host}/{path}").to_lowercase()
 }
 
-/// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está.
-fn create_file(path: &Path, content: &str) -> Result<(), String> {
+/// Los archivos de una carpeta y las que tenga adentro, con su ruta desde `root`.
+fn files_under(root: &Path, folder: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for entry in fs::read_dir(root.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(files_under(root, &name));
+        } else {
+            found.insert(name);
+        }
+    }
+    found
+}
+
+/// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está y responde `false`.
+fn create_file(path: &Path, content: &str) -> Result<bool, String> {
     let create = || {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -266,7 +302,7 @@ fn create_file(path: &Path, content: &str) -> Result<(), String> {
         Err(err) if err.kind() != io::ErrorKind::AlreadyExists => {
             Err(t!("error.create", path = path.display(), err = err).into_owned())
         }
-        _ => Ok(()),
+        result => Ok(result.is_ok()),
     }
 }
 
@@ -353,7 +389,7 @@ fn name_from_url(url: &str) -> &str {
     last.strip_suffix(".git").unwrap_or(last)
 }
 
-fn append_line(path: &Path, line: &str) -> Result<(), String> {
+pub fn append_line(path: &Path, line: &str) -> Result<(), String> {
     let fail = |err: io::Error| t!("error.write", path = path.display(), err = err).into_owned();
     let mut text = match fs::read_to_string(path) {
         Ok(text) => text,
