@@ -3,6 +3,46 @@
     "name": "English",
     "label": "Language"
   },
+  "theme": {
+    "label": "Theme"
+  },
+  "dates": {
+    "today": "today, %{time}",
+    "yesterday": "yesterday",
+    "day": "%{month} %{day}",
+    "old": "%{month} %{day}, %{year}",
+    "weekday": {
+      "0": "Sunday",
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday"
+    },
+    "month": {
+      "1": "Jan",
+      "2": "Feb",
+      "3": "Mar",
+      "4": "Apr",
+      "5": "May",
+      "6": "Jun",
+      "7": "Jul",
+      "8": "Aug",
+      "9": "Sep",
+      "10": "Oct",
+      "11": "Nov",
+      "12": "Dec"
+    }
+  },
+  "folder": {
+    "label": "Folder for your workspaces",
+    "detail": "New ones are created here. You can pick another one each time.",
+    "change": "Change folder",
+    "not_absolute": "Type the full path, like ~/workspaces.",
+    "is_a_file": "%{path} is a file, not a folder.",
+    "no_write": "Can't write to %{path}. Pick another folder."
+  },
   "home": {
     "tagline": "Claude Code across several repositories at once",
     "open": "Open workspace",

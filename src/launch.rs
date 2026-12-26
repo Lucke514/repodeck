@@ -6,9 +6,10 @@ use serde_json::{Map, Value};
 
 use crate::bridge;
 use crate::claude_settings::{self, Settings};
+use crate::theme;
 
-/// Lo que una sesión recibe del workspace. En la raíz no hace falta nada: Claude Code lee ahí los
-/// archivos por su cuenta.
+/// Lo que una sesión recibe de RepoDeck y del workspace. En la raíz solo el tema: Claude Code lee
+/// ahí los archivos por su cuenta.
 #[derive(Debug, Default)]
 pub struct Launch {
     /// Para `--settings`.
@@ -37,10 +38,17 @@ impl Launch {
 
 /// Para abrir Claude en `cwd`, dentro del workspace `root`.
 pub fn claude(root: &Path, cwd: &Path) -> Launch {
-    if root == cwd {
-        return Launch::default();
-    }
     let mut launch = Launch::default();
+    if root != cwd {
+        from_workspace(&mut launch, root, cwd);
+    }
+    // Solo en esta sesión: el tema que la persona eligió en Claude Code queda como estaba.
+    let theme = theme::current().for_claude();
+    launch.settings.insert("theme".into(), theme.into());
+    launch
+}
+
+fn from_workspace(launch: &mut Launch, root: &Path, cwd: &Path) {
     let personal = claude_settings::personal_dir();
     match Settings::read(root) {
         Ok(shared) => {
@@ -57,7 +65,6 @@ pub fn claude(root: &Path, cwd: &Path) -> Launch {
             Err(err) => launch.warning = Some(err),
         }
     }
-    launch
 }
 
 /// Donde RepoDeck guarda lo suyo en este computador.

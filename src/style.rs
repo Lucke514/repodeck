@@ -13,7 +13,7 @@ use crate::theme::colors;
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;
 
-/// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::apply`.
+/// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::select`.
 pub fn apply(ui: &mut Ui) {
     let spacing = ui.spacing_mut();
     spacing.item_spacing = vec2(8.0, 8.0);
@@ -505,7 +505,7 @@ pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
     response
 }
 
-fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
+pub fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
     if response.has_focus() {
         let ring = Stroke::new(1.5, colors().accent);
         ui.painter()
@@ -513,7 +513,7 @@ fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
     }
 }
 
-fn check(painter: &egui::Painter, rect: Rect, color: Color32) {
+pub fn check(painter: &egui::Painter, rect: Rect, color: Color32) {
     let at = |x: f32, y: f32| rect.lerp_inside(vec2(x, y));
     let points = vec![at(0.2, 0.52), at(0.42, 0.75), at(0.82, 0.28)];
     painter.line(points, Stroke::new(1.8, color));

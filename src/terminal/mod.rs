@@ -20,6 +20,8 @@ use alacritty_terminal::tty::{self, Shell};
 use alacritty_terminal::vte::ansi::Rgb;
 use eframe::egui;
 
+use crate::theme::Theme;
+
 const INITIAL_SIZE: WindowSize = WindowSize {
     num_lines: 24,
     num_cols: 80,
@@ -32,6 +34,8 @@ const INITIAL_SIZE: WindowSize = WindowSize {
 pub struct Command {
     program: String,
     args: Vec<String>,
+    /// El tema para el que el programa elige sus colores al partir. Sin uno, no le importa.
+    drawn_for: Option<Theme>,
 }
 
 impl Command {
@@ -40,6 +44,7 @@ impl Command {
         Self {
             program: user_shell(),
             args: vec!["-l".into()],
+            drawn_for: None,
         }
     }
 
@@ -52,7 +57,18 @@ impl Command {
     /// Lo mismo, con un shell determinado.
     pub fn with_shell(shell: &str, argv: &[&str]) -> Self {
         let (program, args) = login_shell(shell, "exec \"$@\"", argv);
-        Self { program, args }
+        Self {
+            program,
+            args,
+            drawn_for: None,
+        }
+    }
+
+    /// Para un programa que parte sabiendo si el fondo es claro u oscuro, y no lo vuelve a mirar.
+    /// Si el tema cambia, su terminal lo compensa.
+    pub fn drawn_for(mut self, theme: Theme) -> Self {
+        self.drawn_for = Some(theme);
+        self
     }
 
     /// Un programa tal cual, sin shell de por medio.
@@ -60,6 +76,7 @@ impl Command {
         Self {
             program: program.to_owned(),
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            drawn_for: None,
         }
     }
 }
@@ -163,6 +180,7 @@ pub struct Terminal {
     scroll: f32,
     /// Composición en curso del teclado (tildes muertas, IME).
     preedit: String,
+    drawn_for: Option<Theme>,
 }
 
 impl Terminal {
@@ -213,6 +231,7 @@ impl Terminal {
             clipboard: None,
             scroll: 0.0,
             preedit: String::new(),
+            drawn_for: command.drawn_for,
         })
     }
 

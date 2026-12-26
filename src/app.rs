@@ -21,7 +21,7 @@ use crate::publish_dialog::{self, Publish, StateRequest, WorkspaceState};
 use crate::repo_picker::{Picker, Request, UrlForm};
 use crate::style;
 use crate::terminal::{Command, Status, Terminal};
-use crate::theme::{self, colors};
+use crate::theme::{self, Theme, colors};
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
 use crate::workspace::{NewRepo, Repo, Workspace, check_folders};
@@ -30,6 +30,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(15);
 const MAX_RECENTS: usize = 8;
 const RECENTS_KEY: &str = "recents";
 const LANGUAGE_KEY: &str = "language";
+const THEME_KEY: &str = "theme";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -82,6 +83,7 @@ enum Action {
     /// Claude en la raíz, con un pedido ya escrito.
     AskClaude(String),
     SetLanguage(String),
+    SetTheme(Theme),
     Refresh,
     Select(usize),
     Close(Closing),
@@ -158,6 +160,8 @@ pub struct App {
     recents: Vec<PathBuf>,
     /// El que eligió la persona. Sin elección, la app sigue al sistema.
     language: Option<String>,
+    /// El que eligió la persona. Sin elección, Darcula.
+    theme: Option<Theme>,
 }
 
 impl App {
@@ -175,7 +179,10 @@ impl App {
         initial: Option<PathBuf>,
         environment: Environment,
     ) -> Self {
-        theme::apply(ctx);
+        let theme = storage
+            .and_then(|storage| eframe::get_value(storage, THEME_KEY))
+            .and_then(|name: String| Theme::named(&name));
+        theme::select(ctx, theme.unwrap_or_default());
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
             .unwrap_or_default();
@@ -213,6 +220,7 @@ impl App {
             quitting: false,
             recents,
             language,
+            theme,
         };
         if let Some(path) = initial {
             app.open(ctx, Workspace::open(&path));
@@ -286,8 +294,8 @@ impl App {
         }
     }
 
-    /// Claude Code en `cwd`, con lo que recibe del workspace.
-    fn claude(&mut self, cwd: &Path) -> Command {
+    /// Claude Code en `cwd`, con lo que recibe del workspace y, si hay, un pedido.
+    fn claude(&mut self, cwd: &Path, prompt: Option<&str>) -> Command {
         let launch = self
             .workspace
             .as_ref()
@@ -299,7 +307,13 @@ impl App {
         let arguments = launch.arguments();
         let mut argv = vec!["claude"];
         argv.extend(arguments.iter().map(String::as_str));
-        self.environment.tools.command(&argv)
+        if let Some(prompt) = prompt {
+            argv.extend(["--", prompt]);
+        }
+        self.environment
+            .tools
+            .command(&argv)
+            .drawn_for(theme::current())
     }
 
     fn apply(&mut self, ctx: &Context, action: Action) {
@@ -335,7 +349,7 @@ impl App {
                     return;
                 };
                 let (root, name) = (workspace.root.clone(), workspace.name());
-                let command = self.environment.tools.command(&["claude", &prompt]);
+                let command = self.claude(&root, Some(&prompt));
                 self.start(
                     ctx,
                     Kind::Claude,
@@ -348,7 +362,7 @@ impl App {
             Action::Forget(path) => self.recents.retain(|recent| *recent != path),
             Action::Start(kind, place, cwd) => {
                 let (name, command) = match kind {
-                    Kind::Claude => ("claude", self.claude(&cwd)),
+                    Kind::Claude => ("claude", self.claude(&cwd, None)),
                     _ => ("terminal", Command::shell()),
                 };
                 self.start(ctx, kind, format!("{name} · {place}"), command, &cwd);
@@ -394,6 +408,10 @@ impl App {
             Action::SetLanguage(code) => {
                 i18n::set(&code);
                 self.language = Some(code);
+            }
+            Action::SetTheme(theme) => {
+                theme::select(ctx, theme);
+                self.theme = Some(theme);
             }
             Action::Refresh => self.refresh(ctx),
             Action::Select(index) if index < self.sessions.len() => self.active = index,
@@ -1118,6 +1136,9 @@ impl eframe::App for App {
         eframe::set_value(storage, RECENTS_KEY, &self.recents);
         if let Some(language) = &self.language {
             eframe::set_value(storage, LANGUAGE_KEY, language);
+        }
+        if let Some(theme) = self.theme {
+            eframe::set_value(storage, THEME_KEY, &theme.name());
         }
         self.profile.save(storage);
         profile::save_welcomed(storage, self.welcome.is_none());
