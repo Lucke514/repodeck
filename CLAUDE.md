@@ -19,3 +19,15 @@ Un cambio visual o de UX parte ahí y después pasa al código:
 3. Si el código termina distinto, deja «App hoy» igual a lo que quedó en la app.
 
 Si no puedes abrir el diseño, dilo antes de tocar la interfaz.
+
+## Commits
+
+- **Tamaño**: máximo 20 archivos modificados por commit. Si el cambio toca más, divídelo en commits
+  que se entiendan por separado.
+- **Autoría**: sin coautoría de IA. Ningún commit lleva `Co-Authored-By` por haberse hecho con IA,
+  aunque tu herramienta lo agregue por defecto.
+- **Mensaje**: `tipo: descripción breve`, según Conventional Commits. Los tipos son `feat`, `fix`,
+  `docs`, `refactor`, `test` y `chore`. Por ejemplo, `feat: agrega el tema Dárcula`.
+
+Con la skill spec-driven, el slug de la función va en el nombre de la rama y no como prefijo del
+mensaje: usa `feat: …`, no `<slug>: …`.
