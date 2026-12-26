@@ -133,7 +133,7 @@ fn chose_instruction_files(personal: &Path) -> bool {
     })
 }
 
-fn read_object(path: &Path) -> Result<Object, String> {
+pub fn read_object(path: &Path) -> Result<Object, String> {
     config_file::read(path)?.map_or_else(|| Ok(Object::new()), |text| parse_object(path, &text))
 }
 

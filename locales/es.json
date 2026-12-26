@@ -61,6 +61,27 @@
     "cancel": "Cancelar",
     "close": "Cerrar igual"
   },
+  "skills": {
+    "not_a_skill": "Esa carpeta no es una skill: le falta el archivo %{file}",
+    "bad_header": "El encabezado está mal escrito, así que Claude no sabrá cuándo usarla: %{err}",
+    "no_description": "Le falta la descripción, así que Claude no sabrá cuándo elegirla",
+    "bad_name": "«%{name}» no sirve como nombre: usa minúsculas, números y guiones",
+    "none_in_repo": "Ese repo no tiene skills: ninguna carpeta trae un SKILL.md"
+  },
+  "agents": {
+    "role": "Rol",
+    "steps": "Qué hace",
+    "result": "Qué entrega",
+    "bad_header": "Claude lo ignora, porque su encabezado está mal escrito: %{err}",
+    "no_name": "Claude lo ignora, porque le falta el nombre",
+    "no_description": "Claude lo ignora, porque no dice cuándo usarlo",
+    "bad_name": "«%{name}» no sirve como nombre: no puede empezar con «-» ni llevar «:» o «/»",
+    "taken": "Ya hay un subagente «%{name}»"
+  },
+  "scripts": {
+    "bad_name": "«%{name}» no sirve como nombre: usa letras, números, «-» o «_», y termina en .py, .sh o .rs",
+    "taken": "Ya existe %{name}: elige otro nombre"
+  },
   "error": {
     "terminal": "No se pudo abrir la terminal: %{err}",
     "no_script": "Al workspace le falta repos.sh",
@@ -77,6 +98,7 @@
     "folder_invalid": "carpeta «%{name}» no válida: usa letras, números, «-», «_» o «.», sin empezar con «-» ni «.»",
     "url_invalid": "La url del repo no es válida",
     "url_credentials": "La url trae credenciales y el manifiesto se versiona: quítalas",
-    "run_git": "no se pudo ejecutar git: %{err}"
+    "run_git": "no se pudo ejecutar git: %{err}",
+    "remove": "No se pudo quitar %{path}: %{err}"
   }
 }

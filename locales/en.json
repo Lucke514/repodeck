@@ -61,6 +61,27 @@
     "cancel": "Cancel",
     "close": "Close anyway"
   },
+  "skills": {
+    "not_a_skill": "That folder isn't a skill: it has no %{file} file",
+    "bad_header": "Its header is malformed, so Claude won't know when to use it: %{err}",
+    "no_description": "It has no description, so Claude won't know when to pick it",
+    "bad_name": "“%{name}” can't be the name: use lowercase letters, numbers and hyphens",
+    "none_in_repo": "That repo has no skills: no folder has a SKILL.md"
+  },
+  "agents": {
+    "role": "Role",
+    "steps": "What it does",
+    "result": "What it delivers",
+    "bad_header": "Claude ignores it, because its header is malformed: %{err}",
+    "no_name": "Claude ignores it, because it has no name",
+    "no_description": "Claude ignores it, because it doesn't say when to use it",
+    "bad_name": "“%{name}” can't be the name: it can't start with “-” or contain “:” or “/”",
+    "taken": "There is already a “%{name}” subagent"
+  },
+  "scripts": {
+    "bad_name": "“%{name}” can't be the name: use letters, numbers, “-” or “_”, and end in .py, .sh or .rs",
+    "taken": "%{name} already exists: choose another name"
+  },
   "error": {
     "terminal": "Couldn't open the terminal: %{err}",
     "no_script": "The workspace is missing repos.sh",
@@ -77,6 +98,7 @@
     "folder_invalid": "invalid folder “%{name}”: use letters, numbers, “-”, “_” or “.”, and don't start with “-” or “.”",
     "url_invalid": "The repo URL isn't valid",
     "url_credentials": "The URL contains credentials and the manifest is versioned: remove them",
-    "run_git": "couldn't run git: %{err}"
+    "run_git": "couldn't run git: %{err}",
+    "remove": "Couldn't remove %{path}: %{err}"
   }
 }
