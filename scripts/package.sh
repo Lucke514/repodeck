@@ -38,7 +38,8 @@ Darwin)
     lipo -create -output "$app/Contents/MacOS/repodeck" \
         target/aarch64-apple-darwin/release/repodeck target/x86_64-apple-darwin/release/repodeck
     sed "s/VERSION/$version/" packaging/Info.plist >"$app/Contents/Info.plist"
-    cp LICENSE "$work/LICENSES-THIRD-PARTY.txt" packaging/repodeck.icns "$app/Contents/Resources/"
+    cp LICENSE "$work/LICENSES-THIRD-PARTY.txt" packaging/temas.txt packaging/repodeck.icns \
+        "$app/Contents/Resources/"
     # Una firma local, sin cuenta de Apple: sin ninguna, macOS no la abre en Apple Silicon.
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
@@ -57,7 +58,7 @@ Linux)
     name="repodeck-$version-linux-$(uname -m)"
     mkdir "$work/$name" "$work/check"
     cp target/release/repodeck packaging/repodeck.desktop packaging/repodeck.png LICENSE \
-        "$work/LICENSES-THIRD-PARTY.txt" "$work/$name/"
+        "$work/LICENSES-THIRD-PARTY.txt" packaging/temas.txt "$work/$name/"
     tar -czf "dist/$name.tar.gz" -C "$work" "$name"
     tar -xzf "dist/$name.tar.gz" -C "$work/check"
     starts "$work/check/$name/repodeck"
