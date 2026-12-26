@@ -193,6 +193,7 @@ fn a_subagent_shows_its_card_and_can_be_edited_by_hand() {
 fn changing_a_script_shows_what_changes_and_keeps_the_rest() {
     let before = "# Saluda a todos.\nprint(\"hola\")\n";
     let mut case = open("Scripts", &[(".claude/scripts/saludar.py", before)]);
+    click(&mut case.screen, "Más opciones de saludar.py");
     click(&mut case.screen, "Cambiar con Claude");
     case.ask(
         "¿Qué quieres cambiar?",

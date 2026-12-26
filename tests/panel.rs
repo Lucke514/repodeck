@@ -325,7 +325,7 @@ fn sdd_turns_off_and_another_skill_takes_over() {
     );
     let mut screen = open(&dir, Section::Sdd);
     picture(&mut screen, "sdd");
-    let switch = "Desarrollo guiado por specs";
+    let switch = "Usar SDD en este workspace";
     screen.get_by_role_and_label(Role::Switch, switch).click();
     screen.run_steps(4);
     assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
@@ -333,13 +333,14 @@ fn sdd_turns_off_and_another_skill_takes_over() {
     screen.run_steps(4);
     assert!(!read(&dir, ".claude/settings.json").contains("spec-driven"));
 
+    click(&mut screen, "Otra skill");
     screen
-        .get_by_role_and_label(Role::ComboBox, "Skill de SDD")
+        .get_by_role_and_label(Role::ComboBox, "Skill")
         .click();
     screen.run_steps(4);
     click(&mut screen, "otra");
     picture(&mut screen, "sdd-otra");
-    click(&mut screen, "Usar esta skill");
+    click(&mut screen, "Guardar");
     let config = read(&dir, ".claude/sdd.json");
     assert!(config.contains("\"backlog\": \"ideas\""), "{config}");
     assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));

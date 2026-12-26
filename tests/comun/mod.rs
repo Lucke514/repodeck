@@ -127,13 +127,12 @@ pub fn app_with(
     size: [f32; 2],
     environment: Environment,
 ) -> Harness<'static, App> {
-    Harness::builder().with_size(size).build_eframe(|cc| {
-        // Las flechas las dibuja una fuente del sistema, que las pruebas no cargan. Se avisa
-        // antes del primer cuadro, que ya puede traer el estado de un repo.
-        let policy = eframe::egui::MissingGlyphPolicy::Tofu;
-        cc.egui_ctx.set_missing_glyph_policy(policy);
-        App::with_environment(&cc.egui_ctx, Some(saved), root, environment)
-    })
+    // Las flechas las dibuja una fuente del sistema, que las pruebas no cargan. Se avisa al armar
+    // el arnés: después, el primer cuadro ya puede traer el estado de un repo.
+    Harness::builder()
+        .with_size(size)
+        .allow_missing_glyphs()
+        .build_eframe(|cc| App::with_environment(&cc.egui_ctx, Some(saved), root, environment))
 }
 
 pub fn has(harness: &Harness<'_, App>, label: &str) -> bool {
@@ -146,84 +145,3 @@ pub fn expect(harness: &mut Harness<'_, App>, label: &str) {
         harness.step();
         has(harness, label)
     });
-    assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
-}
-
-pub fn click(harness: &mut Harness<'_, App>, label: &str) {
-    expect(harness, label);
-    // Lo que llega de otro hilo puede mover el botón: el clic espera a que se quede quieto.
-    let mut quiet = (None, 0);
-    let settled = wait(|| {
-        harness.run_steps(2);
-        let place = harness.query_all_by_label(label).next().map(|it| it.rect());
-        quiet = (place, if place == quiet.0 { quiet.1 + 1 } else { 0 });
-        place.is_some() && quiet.1 >= 4
-    });
-    assert!(settled, "«{label}» no se queda quieto");
-    harness.get_all_by_label(label).next().unwrap().click();
-    harness.run_steps(3);
-}
-
-pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
-    harness
-        .root()
-        .children_recursive()
-        .flat_map(|node| {
-            let node = node.accesskit_node();
-            [node.label(), node.value()]
-        })
-        .flatten()
-        .collect()
-}
-
-/// Empieza un agente desde la ventana, con este pedido, en un repo o en todo el workspace.
-pub fn start_agent(harness: &mut Harness<'_, App>, prompt: &str, repo: Option<&str>) {
-    click(harness, "Nuevo agente");
-    expect(harness, "¿Qué quieres que haga?");
-    harness.run_steps(3);
-    if !prompt.is_empty() {
-        harness
-            .get_all_by_role(Role::MultilineTextInput)
-            .last()
-            .unwrap()
-            .type_text(prompt);
-        harness.run_steps(2);
-    }
-    if let Some(repo) = repo {
-        choose(harness, "Dónde trabaja", repo);
-    }
-    let start = harness.get_all_by_label("Empezar").last().unwrap();
-    start.click();
-    harness.run_steps(3);
-}
-
-/// Elige una opción de una lista de la ventana.
-pub fn choose(harness: &mut Harness<'_, App>, list: &str, option: &str) {
-    harness
-        .get_all_by_label(list)
-        // La pantalla de atrás tiene las mismas listas.
-        .rfind(|node| node.accesskit_node().role() == Role::ComboBox)
-        .unwrap()
-        .click();
-    harness.run_steps(3);
-    harness.get_all_by_label(option).last().unwrap().click();
-    harness.run_steps(3);
-}
-
-/// Todos los archivos de una carpeta, con su contenido.
-pub fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(contents(&path));
-        } else if path
-            .file_name()
-            .is_some_and(|name| name != "maintenance.lock")
-        {
-            // Ese lo crea y lo borra git por su cuenta, en segundo plano, después de un commit.
-            files.insert(path.clone(), fs::read(path).unwrap());
-        }
-    }
-    files
-}
