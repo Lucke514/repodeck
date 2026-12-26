@@ -5,6 +5,7 @@ pub mod claude_settings;
 pub mod git;
 pub mod i18n;
 pub mod terminal;
+pub mod tools;
 pub mod workspace;
 
 // Un texto que falte en un idioma sale en español.

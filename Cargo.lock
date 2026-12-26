@@ -1784,6 +1784,8 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+ "zune-core",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3004,8 +3006,10 @@ dependencies = [
  "egui_kittest",
  "egui_system_font_provider",
  "image",
+ "libc",
  "rfd",
  "rust-i18n",
+ "serde",
  "serde_json",
  "sys-locale",
  "tempfile",
