@@ -86,11 +86,11 @@ enum Action {
         clone: bool,
     },
     SetLanguage(String),
-    Update(Press),
     Configure(Section),
     ShowSpecs,
     /// Claude en la raíz, con este pedido escrito y sin enviar.
     AskClaude(String),
+    Update(Press),
     Refresh,
     Select(usize),
     Close(Closing),
@@ -173,12 +173,12 @@ pub struct App {
     recents: Vec<PathBuf>,
     /// El que eligió la persona. Sin elección, la app sigue al sistema.
     language: Option<String>,
-    updater: Updater,
-    reopen: Reopen,
     view: Option<View>,
     /// Lo que se quería cerrar cuando el panel preguntó por los cambios sin guardar.
     after_panel: Option<Closing>,
     reviewed: Reviewed,
+    updater: Updater,
+    reopen: Reopen,
 }
 
 impl App {
@@ -228,13 +228,13 @@ impl App {
             quitting: false,
             recents,
             language,
-            updater: Updater::new(ctx),
-            reopen: Reopen::default(),
             view: None,
             after_panel: None,
             reviewed: storage
                 .and_then(|storage| eframe::get_value(storage, REVIEWED_KEY))
                 .unwrap_or_default(),
+            updater: Updater::new(ctx),
+            reopen: Reopen::default(),
         };
         if let Some(path) = initial {
             app.open(ctx, Workspace::open(&path));
@@ -401,9 +401,6 @@ impl App {
                 i18n::set(&code);
                 self.language = Some(code);
             }
-            Action::Update(Press::Search) => self.updater.search(),
-            Action::Update(Press::Install) => self.updater.install(),
-            Action::Update(Press::Restart) => self.restart_to_update(ctx),
             Action::Configure(section) => {
                 if self.leave_view(None)
                     && let Some(workspace) = &self.workspace
@@ -439,6 +436,9 @@ impl App {
                 }
                 self.view = None;
             }
+            Action::Update(Press::Search) => self.updater.search(),
+            Action::Update(Press::Install) => self.updater.install(),
+            Action::Update(Press::Restart) => self.restart_to_update(ctx),
             Action::Refresh => self.refresh(ctx),
             Action::Select(index) if index < self.sessions.len() => {
                 if self.leave_view(None) {
@@ -462,15 +462,6 @@ impl App {
                 }
             }
         }
-    }
-
-    /// A diferencia de `is_busy`, cuenta las terminales: ahí puede haber un servidor corriendo.
-    fn has_open_sessions(&self) -> bool {
-        self.sessions.iter().any(|s| s.terminal.is_running())
-    }
-
-    fn restart_to_update(&mut self, ctx: &Context) {
-        self.apply(ctx, Action::Close(Closing::Update));
     }
 
     /// Si se puede dejar lo que está abierto. Con cambios sin guardar, el panel pregunta, y al
@@ -549,6 +540,19 @@ impl App {
             },
             None => {}
         }
+    }
+
+    /// A diferencia de `is_busy`, cuenta las terminales: ahí puede haber un servidor corriendo.
+    fn has_open_sessions(&self) -> bool {
+        self.sessions.iter().any(|s| s.terminal.is_running())
+    }
+
+    fn has_unsaved(&self) -> bool {
+        matches!(&self.view, Some(View::Panel(panel)) if panel.is_unsaved())
+    }
+
+    fn restart_to_update(&mut self, ctx: &Context) {
+        self.apply(ctx, Action::Close(Closing::Update));
     }
 
     /// Agrega los repos marcados al workspace abierto o, si no hay uno, a uno que crea.
@@ -1018,9 +1022,9 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.receive(ctx);
-        if self.updater.poll() && !self.has_open_sessions() {
+        if self.updater.poll() && !self.has_open_sessions() && !self.has_unsaved() {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
-            self.restart_to_update(ctx);
+            self.close(ctx, Closing::Update);
         }
 
         let mut script_finished = false;

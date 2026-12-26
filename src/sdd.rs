@@ -28,7 +28,7 @@ macro_rules! bundled {
 }
 
 /// Es la misma copia con que se programa RepoDeck.
-const BUNDLED: [(&str, &str); 15] = [
+const BUNDLED: [(&str, &str); 19] = [
     bundled!("LICENSE"),
     bundled!("SKILL.md"),
     bundled!("assets/doc-template.md"),
@@ -39,11 +39,15 @@ const BUNDLED: [(&str, &str); 15] = [
     bundled!("references/clean-code.md"),
     bundled!("references/data-and-delivery.md"),
     bundled!("references/dependencies.md"),
+    bundled!("references/implement.md"),
+    bundled!("references/lifecycle.md"),
+    bundled!("references/sign-off.md"),
     bundled!("references/spec-folders.md"),
     bundled!("references/team-and-review.md"),
     bundled!("references/verification.md"),
     bundled!("references/writing-specs.md"),
     bundled!("scripts/organize.py"),
+    bundled!("scripts/validate.py"),
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -465,6 +469,15 @@ mod tests {
         turn_on(root, DEFAULT, None).unwrap();
         assert_eq!(read(root).folders, default_folders());
         assert_eq!(skills::list(root, None)[0].power, Power::OffForAll);
+    }
+
+    #[test]
+    fn the_whole_skill_is_bundled() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(skills::FOLDER);
+        let review = skills::review(&folder.join(DEFAULT)).unwrap();
+        let mut files: Vec<_> = review.files.into_iter().map(|file| file.path).collect();
+        files.sort();
+        assert_eq!(files, BUNDLED.map(|(path, _)| PathBuf::from(path)));
     }
 
     #[test]
