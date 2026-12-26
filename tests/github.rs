@@ -297,6 +297,38 @@ fn a_folder_that_already_is_a_workspace_keeps_its_files() {
 }
 
 #[test]
+fn a_workspace_without_git_gets_neither_a_commit_nor_an_error() {
+    let computer = Computer::signed_in();
+    computer.repo("ana/web", false, false);
+    let root = workspace(&computer);
+    // Con un archivo de la plantilla borrado, RepoDeck lo repone: tampoco es motivo para un commit.
+    for missing in [false, true] {
+        if missing {
+            fs::remove_file(root.join("repos.sh")).unwrap();
+        }
+        computer.will_pick(&root);
+        let mut harness = open(&computer, &spanish(), None);
+        click(&mut harness, "Elegir repos de GitHub");
+        if !missing {
+            click(&mut harness, "ana/web");
+        }
+        click(&mut harness, "Elegir carpeta y crear");
+        // El commit iría en otro hilo: se le da tiempo de fallar.
+        for _ in 0..50 {
+            harness.step();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let said = on_screen(&harness);
+        assert!(
+            !said.iter().any(|text| text.contains("commit:")),
+            "{said:#?}"
+        );
+        // Iniciar Git lo decide la persona.
+        assert!(!root.join(".git").exists());
+    }
+}
+
+#[test]
 fn repos_that_need_another_folder_ask_for_it_first() {
     let computer = Computer::signed_in();
     for name in ["orga/api", "orgb/api", "orga/.github", "orga/specs"] {

@@ -101,7 +101,8 @@ impl Workspace {
         Ok(Self::create_listing(root)?.0)
     }
 
-    /// Lo mismo, y dice qué archivos escribió, con su ruta desde `root`.
+    /// Lo mismo, y dice qué archivos escribió, con su ruta desde `root`, si el workspace es nuevo. En
+    /// uno que ya existía no dice ninguno: lo que se le repone no es motivo para iniciar Git.
     pub fn create_listing(root: &Path) -> Result<(Self, Vec<String>), String> {
         let is_new = !root.join(MANIFEST).exists();
         let before = files_under(root, CLAUDE);
@@ -130,6 +131,9 @@ impl Workspace {
             workspace.warning = sdd::turn_on(root, sdd::DEFAULT, None).err();
         }
         created.extend(files_under(root, CLAUDE).difference(&before).cloned());
+        if !is_new {
+            created.clear();
+        }
         Ok((workspace, created))
     }
 

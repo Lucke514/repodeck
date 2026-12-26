@@ -175,8 +175,11 @@ impl From<String> for Trouble {
 }
 
 /// Deja un workspace recién creado en Git, con un commit de los archivos que escribió RepoDeck. Si
-/// la carpeta ya era un repo, no toca nada.
+/// la carpeta ya era un repo, o no se escribió ningún archivo, no toca nada.
 pub fn first_commit(tools: &Tools, root: &Path, created: &[String]) -> Result<(), Trouble> {
+    if created.is_empty() {
+        return Ok(());
+    }
     if !root.join(".git").exists() {
         init(root)?;
         // Marca que este repo lo inició RepoDeck: si falta la firma, el commit se hace después.
