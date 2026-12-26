@@ -331,6 +331,8 @@ fn updating_never_drops_unsaved_changes() {
     window.click("Configurar");
     window.click("No incluir");
     window.click("Actualizar a 0.2.0");
+    // La deja instalada sin interrumpir, y pregunta recién cuando le piden reiniciar.
+    window.click("Reiniciar para actualizar");
     window.expect("Seguir editando");
     assert_eq!(window.reopen.requested(), None);
     window.click("Guardar y cerrar");
