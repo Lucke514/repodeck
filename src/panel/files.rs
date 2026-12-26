@@ -149,6 +149,8 @@ mod tests {
             assert!(done.unwrap().success());
         };
         git(&["init", "-q"]);
+        // Sin la lista global de quien corre la prueba, que puede traer ya este archivo.
+        git(&["config", "core.excludesFile", "/dev/null"]);
         fs::write(root.join(".gitignore"), "/api/").unwrap();
         let edit = |value: &str| {
             let edit = Edit::Set {

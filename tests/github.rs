@@ -277,7 +277,8 @@ fn a_folder_that_already_is_a_workspace_keeps_its_files() {
     let root = workspace(&computer);
     fs::write(root.join("CLAUDE.md"), "mío").unwrap();
     let mut ws = Workspace::open(&root).unwrap();
-    ws.add_repo("https://gitlab.com/otro/api.git", "").unwrap();
+    // Un origen que falla al instante: con red, GitLab pediría la clave y la terminal esperaría.
+    ws.add_repo("https://127.0.0.1:1/otro/api.git", "").unwrap();
 
     computer.will_pick(&root);
     let mut harness = open(&computer, &spanish(), None);
@@ -433,7 +434,6 @@ fn the_list_says_what_is_there_and_what_is_not() {
 #[test]
 fn github_down_or_silent_changes_nothing_and_can_be_retried() {
     let mut computer = Computer::signed_in();
-    computer.silence = Duration::from_millis(900);
     computer.repo("ana/api", false, false);
     let root = workspace(&computer);
     let before = contents(&root);
@@ -441,6 +441,9 @@ fn github_down_or_silent_changes_nothing_and_can_be_retried() {
         ("offline", "No hay conexión con GitHub."),
         ("stuck", "GitHub no respondió en 20 segundos."),
     ] {
+        // Solo el que se queda mudo corre con un límite corto: a un programa sin conexión, un
+        // computador ocupado podría tomarlo por mudo.
+        computer.silence = Duration::from_secs(if mark == "stuck" { 3 } else { 20 });
         computer.set(mark, true);
         let mut harness = open(&computer, &spanish(), Some(root.clone()));
         click(&mut harness, "Agregar repo");

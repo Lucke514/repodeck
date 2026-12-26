@@ -399,8 +399,8 @@ fn publishing_works_with_the_keyboard_alone() {
     let root = folder(&computer, "ws");
     let mut harness = create(&computer, &root);
     fs::write(root.join("zfuera.md"), "x").unwrap();
-    click(&mut harness, "Terminal");
-    expect(&mut harness, "×");
+    click(&mut harness, "Abrir una terminal en el workspace");
+    expect(&mut harness, "Cerrar");
     let press = |harness: &mut Harness<'_, App>, key| {
         harness.key_press(key);
         harness.run_steps(3);

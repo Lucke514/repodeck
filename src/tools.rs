@@ -298,7 +298,9 @@ mod tests {
                 bin.display()
             ),
         );
-        Tools::new(shell.display().to_string(), Duration::from_millis(700))
+        // Con el límite de siempre: macOS revisa cada programa nuevo la primera vez que se corre, y
+        // con varias pruebas a la vez eso solo ya toma más que un límite corto.
+        Tools::new(shell.display().to_string(), SILENCE)
     }
 
     #[test]
@@ -319,7 +321,10 @@ mod tests {
     #[test]
     fn a_program_that_goes_silent_is_cut_with_its_children() {
         let dir = tempfile::tempdir().unwrap();
-        let tools = tools(dir.path());
+        let tools = Tools {
+            silence: Duration::from_millis(700),
+            ..tools(dir.path())
+        };
         let alive = dir.path().join("vivo");
         script(
             &dir.path().join("bin/lento"),

@@ -309,7 +309,7 @@ fn one_click_updates_and_reopens_the_same_workspace() {
 #[test]
 fn an_open_terminal_is_never_cut_without_asking() {
     let mut window = window(true, true);
-    window.click("Terminal");
+    window.click("Abrir una terminal en el workspace");
     window.click("Actualizar a 0.2.0");
     window.expect("Reiniciar para actualizar");
     assert_eq!(version(&window.program), "RepoDeck 0.2.0");
