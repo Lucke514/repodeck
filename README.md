@@ -11,6 +11,8 @@ historial; el workspace los ignora en git.
 ## Qué hace hoy
 
 - Abre un workspace existente o crea uno desde la plantilla de `template/`.
+- Muestra tus workspaces en tarjetas, con las líneas sin commit de cada uno, y se deja a tu gusto: nombre, idioma,
+  carpeta y seis temas de color. Más en [Bienvenida, inicio y Ajustes](docs/inicio.md).
 - Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
@@ -120,8 +122,8 @@ que ya hayas elegido otra cosa en tu configuración personal.
 
 ## Idiomas
 
-La app parte en el idioma del sistema, o en inglés si no lo trae. Se cambia arriba a la derecha en el
-inicio, o al pie de la barra lateral con un workspace abierto. La elección queda en tu computador.
+La app parte en el idioma del sistema, o en inglés si no lo trae. Se cambia en la bienvenida, en Ajustes, arriba a
+la derecha en el inicio o al pie de la barra lateral. La elección queda en tu computador.
 
 Cada idioma es un archivo de `locales/`. Para agregar uno:
 
