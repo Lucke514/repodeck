@@ -17,6 +17,18 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// El nombre que se escribió en Ajustes. Vacío deja el de GitHub.
+    pub fn rename(&mut self, name: String, account: Option<&Account>) {
+        if name == self.name {
+            return;
+        }
+        self.typed = !name.trim().is_empty();
+        self.name = match account {
+            Some(account) if !self.typed => account.display_name().to_owned(),
+            _ => name,
+        };
+    }
+
     /// Toma los datos de la cuenta que se acaba de conectar.
     pub fn adopt(&mut self, account: &Account) {
         if !self.typed || self.name.trim().is_empty() {
