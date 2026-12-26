@@ -441,7 +441,8 @@
     "copy": "Copy code",
     "privacy": "RepoDeck never sees or stores your password or token.",
     "failed": "We couldn't connect your GitHub",
-    "failed_detail": "Check your connection and try again. What you typed is still saved.",
+    "failed_detail": "Check your connection and try again.",
+    "kept": "What you typed is still saved.",
     "back": "Back"
   },
   "welcome": {
