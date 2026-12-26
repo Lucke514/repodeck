@@ -103,7 +103,9 @@ impl Preferences {
     /// Los idiomas a la vista, cada uno con su propio nombre, para la bienvenida y Ajustes.
     pub fn language_choices(&mut self, ui: &mut Ui) {
         let current = i18n::current();
-        let codes = i18n::available();
+        let mut codes = i18n::available();
+        // El español primero, como en el diseño.
+        codes.sort_by_key(|code| code != "es");
         let names: Vec<_> = codes.iter().map(|code| i18n::name(code)).collect();
         let names: Vec<_> = names.iter().map(String::as_str).collect();
         let on = codes.iter().position(|code| *code == current);

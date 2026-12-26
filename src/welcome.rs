@@ -249,9 +249,11 @@ impl Welcome {
 
     fn requirements(&self, ui: &mut Ui) {
         ui.label(style::strong(t!("welcome.needs")));
+        // Filas más bajas que los botones del resto de la pantalla.
+        let height = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 24.0);
         for tool in Tool::ALL {
             ui.horizontal(|ui| {
-                ui.set_min_height(30.0);
+                ui.set_min_height(24.0);
                 let missing = match &self.missing {
                     Some(Ok(missing)) => Some(missing.contains(&tool)),
                     _ => None,
@@ -284,6 +286,7 @@ impl Welcome {
                 }
             });
         }
+        ui.spacing_mut().interact_size.y = height;
     }
 
     fn finish(&mut self, ui: &mut Ui, tools: &Tools, fields: &Fields<'_>) -> bool {

@@ -77,6 +77,7 @@ impl Settings {
             ui.spacing_mut().interact_size.y = 34.0;
             ScrollArea::vertical()
                 .max_height(ctx.content_rect().height() - 80.0)
+                .min_scrolled_height(ctx.content_rect().height() - 80.0)
                 .show(ui, |ui| self.content(ui, shown))
                 .inner
         });

@@ -472,6 +472,8 @@ impl App {
             Ok(_) => {
                 self.banner = None;
                 self.error = None;
+                // Como la guarda `open`, para que no quede dos veces.
+                let to = to.canonicalize().unwrap_or(to);
                 self.recents.relocate(&from, &to);
                 self.home.retry(&to);
             }

@@ -100,6 +100,7 @@ pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Re
             .hint_text(hint)
             .text_color(colors().strong)
             .margin(Margin::symmetric(10, 7))
+            .align(eframe::egui::Align2::LEFT_CENTER)
             .desired_width(f32::INFINITY),
     )
 }
