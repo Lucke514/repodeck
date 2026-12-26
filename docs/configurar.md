@@ -21,8 +21,10 @@
 | SDD | Activar el desarrollo guiado por specs, con la skill `spec-driven` que trae RepoDeck u otra cargada |
 | Sugerencias | Pedir a Claude cambios al `CLAUDE.md` y a los ajustes, y revisarlos antes de aplicarlos |
 
-Las skills, los subagentes y los scripts también se pueden crear conversando con Claude: escribe en un borrador aparte
-y nada llega al workspace hasta que lo guardas. Esas conversaciones gastan de tu plan, o se cobran a tu clave de API
+Las skills, los subagentes y los scripts también se pueden crear conversando con Claude: a un lado está el chat, con
+sus preguntas en botones, y al otro el borrador. Nada llega al workspace hasta que lo guardas. Si Claude cambia algo
+que ya existe, antes de guardar ves qué se agrega y qué se quita. En **Sugerencias**, cada cambio dice para qué sirve
+y eliges cuáles incluir. Esas conversaciones gastan de tu plan, o se cobran a tu clave de API
 si tu terminal define `ANTHROPIC_API_KEY`.
 
 Si cierras con cambios sin guardar, RepoDeck pregunta antes. Lo que cambias rige en las sesiones que abras después.
