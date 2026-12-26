@@ -13,6 +13,8 @@ const NESTED_SESSION_VARS: [&str; 4] = [
     "CLAUDE_CODE_SSE_PORT",
 ];
 
+const ICON: &[u8] = include_bytes!("../packaging/repodeck.png");
+
 fn main() -> eframe::Result {
     for name in NESTED_SESSION_VARS {
         // SAFETY: todavía no se ha creado ningún otro hilo.
@@ -34,6 +36,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("RepoDeck")
+            .with_icon(eframe::icon_data::from_png_bytes(ICON).unwrap_or_default())
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([760.0, 460.0]),
         ..Default::default()

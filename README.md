@@ -31,6 +31,7 @@ comprobar la app, porque no lleva la firma pagada de Apple: ve a **Ajustes del S
 tar -xzf repodeck-*-linux-x86_64.tar.gz
 cd repodeck-*-linux-x86_64
 install -Dm755 repodeck ~/.local/bin/repodeck
+install -Dm644 repodeck.png ~/.local/share/icons/hicolor/512x512/apps/repodeck.png
 install -Dm644 repodeck.desktop ~/.local/share/applications/repodeck.desktop
 sed -i "s|^Exec=.*|Exec=$HOME/.local/bin/repodeck|" ~/.local/share/applications/repodeck.desktop
 ```
