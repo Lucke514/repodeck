@@ -326,6 +326,20 @@ fn an_open_terminal_is_never_cut_without_asking() {
 }
 
 #[test]
+fn updating_never_drops_unsaved_changes() {
+    let mut window = window(true, true);
+    window.click("Configurar");
+    window.click("No incluir");
+    window.click("Actualizar a 0.2.0");
+    window.expect("Seguir editando");
+    assert_eq!(window.reopen.requested(), None);
+    window.click("Guardar y cerrar");
+    assert!(window.reopen.requested().is_some());
+    let settings = fs::read_to_string(window.root.join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("\"sessionUrl\": false"), "{settings}");
+}
+
+#[test]
 fn a_build_from_source_points_to_git() {
     let mut window = window(false, false);
     window.expect("Compilaste RepoDeck desde el código");

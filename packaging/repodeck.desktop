@@ -4,5 +4,7 @@ Name=RepoDeck
 Comment=Claude Code sobre varios repositorios a la vez
 Comment[en]=Claude Code across several repositories at once
 Exec=repodeck
+Icon=repodeck
+StartupWMClass=repodeck
 Terminal=false
 Categories=Development;

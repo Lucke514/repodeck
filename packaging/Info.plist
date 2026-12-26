@@ -6,6 +6,8 @@
     <string>en</string>
     <key>CFBundleExecutable</key>
     <string>repodeck</string>
+    <key>CFBundleIconFile</key>
+    <string>repodeck</string>
     <key>CFBundleIdentifier</key>
     <string>cl.lucke.repodeck</string>
     <key>CFBundleInfoDictionaryVersion</key>

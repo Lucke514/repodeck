@@ -1230,7 +1230,7 @@ impl eframe::App for App {
         self.receive(ctx);
         if self.updater.poll() && !self.has_open_sessions() && !self.has_unsaved() {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
-            self.close(ctx, Closing::Update);
+            self.restart_to_update(ctx);
         }
 
         let mut script_finished = false;
