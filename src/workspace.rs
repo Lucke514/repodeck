@@ -223,7 +223,7 @@ pub fn check_folders(
             let repeated = repos[..index]
                 .iter()
                 .any(|other| same(other.folder(), name));
-            repeated.then(|| t!("error.folder_repeated", name = name).into_owned())
+            repeated.then(|| t!("error.folder_twice", name = name).into_owned())
         })
         .collect()
 }

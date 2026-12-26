@@ -9,6 +9,8 @@ use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
 use crate::agents::{self, Agent, Card};
+use crate::draft::Goal;
+use crate::theme::colors;
 use crate::{claude_settings, style};
 
 /// Los juegos de herramientas que se ofrecen. Lo demás se escribe.
@@ -133,6 +135,9 @@ impl Agents {
         }
         ui.add_space(12.0);
         ui.horizontal_wrapped(|ui| {
+            if style::primary(ui, true, t!("studio.create")).clicked() {
+                cx.talk(Goal::Agent, None);
+            }
             if style::secondary(ui, t!("agents.write")).clicked() {
                 let agent = Agent {
                     tools: Some(READ.map(str::to_owned).into()),
@@ -151,7 +156,7 @@ impl Agents {
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
         ui.label(style::code(&agent.name));
         if let Some(problem) = &agent.problem {
-            ui.colored_label(style::ERROR, problem);
+            ui.colored_label(colors().error, problem);
         } else {
             style::brief(ui, &agent.description, 2);
             let model = model_name(agent);
@@ -196,6 +201,9 @@ impl Agents {
             if style::secondary(ui, t!("agents.back")).clicked() {
                 self.open = None;
             }
+            if style::primary(ui, true, t!("studio.change_with_claude")).clicked() {
+                cx.talk(Goal::Agent, Some(&agent.file.to_string_lossy()));
+            }
             if style::secondary(ui, t!("panel.edit")).clicked() {
                 self.edit_file(cx, agent);
             }
@@ -203,14 +211,14 @@ impl Agents {
         ui.add_space(8.0);
         ui.label(style::code(&agent.name).size(22.0));
         if let Some(problem) = &agent.problem {
-            style::notice(ui, style::ERROR, problem.clone(), "", &[]);
+            style::notice(ui, colors().error, problem.clone(), "", &[]);
         }
         let (mine, repos) = &self.twins;
         if *mine {
-            review::mark(ui, style::WARN, t!("agents.mine_wins"), "");
+            review::mark(ui, colors().warn, t!("agents.mine_wins"), "");
         }
         if !repos.is_empty() {
-            review::mark(ui, style::WARN, t!("agents.repo_wins"), &repos.join(", "));
+            review::mark(ui, colors().warn, t!("agents.repo_wins"), &repos.join(", "));
         }
         ui.add_space(8.0);
         details(ui, agent);
@@ -274,7 +282,7 @@ impl Agents {
             let error = form.error.clone();
             let error = error.or_else(|| form.editor.as_ref()?.error.clone());
             if let Some(error) = error {
-                style::notice(ui, style::ERROR, t!("panel.not_saved"), error, &[]);
+                style::notice(ui, colors().error, t!("panel.not_saved"), error, &[]);
             }
             ui.horizontal(|ui| {
                 close = style::secondary(ui, t!("confirm.cancel")).clicked();
@@ -323,7 +331,7 @@ impl Agents {
         let modal = style::modal(ctx, "cargar subagente", 760.0, |ui| {
             style::title(ui, t!("agents.review", name = agent.name));
             if let Some(problem) = &agent.problem {
-                style::notice(ui, style::WARN, problem.clone(), "", &[]);
+                style::notice(ui, colors().warn, problem.clone(), "", &[]);
             }
             let label = t!("panel.name");
             style::labeled_field(ui, "nombre", label, &mut agent.name, "");
@@ -331,7 +339,13 @@ impl Agents {
             let height = (ui.ctx().content_rect().height() - 420.0).max(120.0);
             style::file_view(ui, "subagente", &text, height);
             if let Some(error) = &error {
-                style::notice(ui, style::ERROR, t!("panel.not_saved"), error.clone(), &[]);
+                style::notice(
+                    ui,
+                    colors().error,
+                    t!("panel.not_saved"),
+                    error.clone(),
+                    &[],
+                );
             }
             ui.horizontal(|ui| {
                 close = style::secondary(ui, t!("confirm.cancel")).clicked();
@@ -481,7 +495,7 @@ pub fn details(ui: &mut Ui, agent: &Agent) {
 /// Qué podrá hacer, más allá de leer.
 pub fn marks(ui: &mut Ui, marks: &agents::Marks) {
     if *marks == agents::Marks::default() {
-        review::mark(ui, style::OK, t!("agents.only_looks"), "");
+        review::mark(ui, colors().ok, t!("agents.only_looks"), "");
         return;
     }
     for (is_on, text) in [
@@ -491,11 +505,11 @@ pub fn marks(ui: &mut Ui, marks: &agents::Marks) {
         (marks.hooks, t!("panel.brings_hooks")),
     ] {
         if is_on {
-            review::mark(ui, style::WARN, text, "");
+            review::mark(ui, colors().warn, text, "");
         }
     }
     if let Some(mode) = &marks.permission_mode {
-        review::mark(ui, style::WARN, t!("agents.asks_mode"), mode);
+        review::mark(ui, colors().warn, t!("agents.asks_mode"), mode);
         ui.label(if mode == "bypassPermissions" {
             t!("agents.bypass_note")
         } else {

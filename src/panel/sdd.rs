@@ -8,6 +8,7 @@ use rust_i18n::t;
 use super::{Cx, Section};
 use crate::sdd::{self, DEFAULT, Sdd, State};
 use crate::skills::{self, File, Skill};
+use crate::theme::colors;
 use crate::{claude_settings, style};
 
 #[derive(Default)]
@@ -53,7 +54,7 @@ impl SddSection {
         ui.add_space(8.0);
         if let Some(problem) = &self.now.problem {
             let title = t!("panel.bad_settings", file = ".claude/sdd.json");
-            style::notice(ui, style::ERROR, title, problem.clone(), &[]);
+            style::notice(ui, colors().error, title, problem.clone(), &[]);
             return;
         }
         self.switch(ui, cx);
@@ -100,7 +101,7 @@ impl SddSection {
             let buttons = if is_ours { &buttons[..] } else { &[] };
             let title = t!("sdd.missing", name = self.now.skill);
             let detail = t!("sdd.missing_detail");
-            if style::notice(ui, style::ERROR, title, detail, buttons).is_some() {
+            if style::notice(ui, colors().error, title, detail, buttons).is_some() {
                 cx.saved(sdd::install_bundled(cx.root).map(|()| None));
                 self.refresh(cx.root);
             }
@@ -119,14 +120,14 @@ impl SddSection {
                 .unwrap_or_default();
             let detail = t!("sdd.versions", mine = mine, theirs = version(&skill.path));
             let title = t!("sdd.mine_wins", name = skill.name);
-            style::notice(ui, style::WARN, title, detail, &[]);
+            style::notice(ui, colors().warn, title, detail, &[]);
             ui.add_space(8.0);
         }
         if !self.update.is_empty() {
             let look = t!("panel.see_changes");
             let title = t!("sdd.newer", version = sdd::bundled_version());
             let detail = t!("sdd.newer_detail");
-            if style::notice(ui, style::WARN, title, detail, &[&look]).is_some() {
+            if style::notice(ui, colors().warn, title, detail, &[&look]).is_some() {
                 let files = sdd::bundled()
                     .into_iter()
                     .filter(|file| self.update.contains(&file.path))
@@ -186,7 +187,7 @@ impl SddSection {
                 style::labeled_field(ui, id, label, folder, &t!("sdd.no_folder"));
                 let path = Path::new(folder.trim());
                 if !folder.trim().is_empty() && !sdd::is_inside(cx.root, path) {
-                    ui.colored_label(style::ERROR, t!("sdd.outside"));
+                    ui.colored_label(colors().error, t!("sdd.outside"));
                 }
             }
         }

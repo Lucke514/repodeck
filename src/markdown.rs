@@ -5,6 +5,7 @@ use eframe::egui::text::LayoutJob;
 use eframe::egui::{self, FontFamily, FontId, TextFormat, Ui};
 
 use crate::style;
+use crate::theme::colors;
 
 #[derive(Debug, PartialEq)]
 enum Block<'a> {
@@ -31,22 +32,22 @@ pub fn show(ui: &mut Ui, text: &str) {
                 if index > 0 {
                     ui.add_space(8.0);
                 }
-                let job = inline(text, size, style::STRONG, ui.available_width());
+                let job = inline(text, size, colors().strong, ui.available_width());
                 ui.label(job);
             }
             Block::Text(text) => {
-                ui.label(inline(&text, 14.0, style::TEXT, ui.available_width()));
+                ui.label(inline(&text, 14.0, colors().text, ui.available_width()));
             }
             Block::Item(level, mark, text) => {
                 ui.horizontal_top(|ui| {
                     ui.add_space(16.0 * level as f32);
                     ui.label(style::strong(mark));
-                    let job = inline(&text, 14.0, style::TEXT, ui.available_width());
+                    let job = inline(&text, 14.0, colors().text, ui.available_width());
                     ui.label(job);
                 });
             }
             Block::Quote(text) => {
-                let job = inline(&text, 14.0, style::TEXT, ui.available_width() - 14.0);
+                let job = inline(&text, 14.0, colors().text, ui.available_width() - 14.0);
                 ui.indent(index, |ui| ui.label(job));
             }
             Block::Code(text) => {
@@ -73,7 +74,11 @@ fn table(ui: &mut Ui, index: usize, rows: &[Vec<&str>]) {
                 .spacing([16.0, 6.0])
                 .show(ui, |ui| {
                     for (row, cells) in rows.iter().enumerate() {
-                        let color = if row == 0 { style::STRONG } else { style::TEXT };
+                        let color = if row == 0 {
+                            colors().strong
+                        } else {
+                            colors().text
+                        };
                         for cell in cells {
                             ui.vertical(|ui| {
                                 ui.set_max_width(width);
@@ -185,8 +190,8 @@ fn inline(text: &str, size: f32, color: egui::Color32, width: f32) -> LayoutJob 
     for (kind, part) in spans(text) {
         let (family, color) = match kind {
             Span::Plain => (FontFamily::Proportional, color),
-            Span::Strong => (FontFamily::Proportional, style::STRONG),
-            Span::Code => (FontFamily::Monospace, style::WARN),
+            Span::Strong => (FontFamily::Proportional, colors().strong),
+            Span::Code => (FontFamily::Monospace, colors().warn),
         };
         let size = if kind == Span::Code { size - 1.0 } else { size };
         let format = TextFormat::simple(FontId::new(size, family), color);

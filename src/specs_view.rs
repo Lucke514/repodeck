@@ -13,6 +13,7 @@ use rust_i18n::t;
 
 use crate::panel::state_name;
 use crate::sdd::{self, DEFAULT, Sdd, Spec, Specs};
+use crate::theme::colors;
 use crate::{i18n, markdown, style};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
@@ -92,7 +93,7 @@ impl SpecsView {
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
         Frame::new()
-            .fill(style::PANEL)
+            .fill(colors().panel)
             .inner_margin(Margin::symmetric(24, 20))
             .show(ui, |ui| {
                 style::apply(ui);
@@ -131,19 +132,19 @@ impl SpecsView {
         ui.add_space(4.0);
         if let Some(problem) = &self.sdd.problem {
             let title = t!("panel.bad_settings", file = ".claude/sdd.json");
-            style::notice(ui, style::ERROR, title, problem.clone(), &[]);
+            style::notice(ui, colors().error, title, problem.clone(), &[]);
             ui.add_space(8.0);
         } else if !self.sdd.on {
             let turn_on = t!("specs.turn_on");
             let title = t!("specs.sdd_off");
-            if style::notice(ui, style::WARN, title, "", &[&turn_on]).is_some() {
+            if style::notice(ui, colors().warn, title, "", &[&turn_on]).is_some() {
                 *request = Some(Request::Sdd);
             }
             ui.add_space(8.0);
         }
         for folder in &self.specs.missing {
             let text = t!("specs.missing_folder", folder = folder.display());
-            ui.colored_label(style::WARN, text);
+            ui.colored_label(colors().warn, text);
         }
         let mut chosen = None;
         ScrollArea::vertical()
@@ -324,12 +325,12 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
         .scope_builder(sense, |ui| {
             let response = ui.response();
             let line = if response.hovered() || response.has_focus() {
-                style::ACCENT
+                colors().accent
             } else {
-                style::LINE
+                colors().line
             };
             Frame::new()
-                .fill(style::CARD)
+                .fill(colors().card)
                 .stroke(Stroke::new(1.0, line))
                 .corner_radius(CornerRadius::same(6))
                 .inner_margin(Margin::symmetric(12, 10))
@@ -351,10 +352,10 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
                         }
                     });
                     if !spec.is_scope && !spec.has_spec {
-                        ui.colored_label(style::WARN, t!("specs.no_spec_file"));
+                        ui.colored_label(colors().warn, t!("specs.no_spec_file"));
                     }
                     if spec.repeated {
-                        ui.colored_label(style::WARN, t!("specs.repeated"));
+                        ui.colored_label(colors().warn, t!("specs.repeated"));
                     }
                     if !reason.is_empty() {
                         ui.label(reason);
@@ -374,9 +375,9 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
 /// El estado escrito en la spec. Si no es uno conocido, sin color.
 fn status_color(status: &str) -> egui::Color32 {
     match status.split_whitespace().next().unwrap_or_default() {
-        "approved" | "implemented" => style::OK,
-        "in-review" | "pending" => style::WARN,
-        _ => style::TEXT,
+        "approved" | "implemented" => colors().ok,
+        "in-review" | "pending" => colors().warn,
+        _ => colors().text,
     }
 }
 

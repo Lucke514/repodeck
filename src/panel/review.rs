@@ -1,5 +1,6 @@
 //! Lo que comparten las ventanas que muestran un archivo ajeno antes de guardarlo o correrlo.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -9,9 +10,21 @@ use rust_i18n::t;
 use crate::config_file::{ConfigFile, SaveError};
 use crate::skills::{File, Marks};
 use crate::style;
+use crate::theme::colors;
 
 /// Los archivos de una skill, uno a la vez.
 pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {
+    files_with(ui, files, selected, height, &|_| None);
+}
+
+/// Lo mismo, con las líneas que se marcan en cada archivo.
+pub fn files_with(
+    ui: &mut Ui,
+    files: &[File],
+    selected: &mut usize,
+    height: f32,
+    marked: &dyn Fn(&File) -> Option<BTreeSet<usize>>,
+) {
     let names: Vec<_> = files
         .iter()
         .map(|file| file.path.display().to_string())
@@ -32,7 +45,10 @@ pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {
     };
     let name = &names[*selected];
     match &file.text {
-        Some(text) => style::file_view(ui, name, text, height),
+        Some(text) => {
+            let marked = marked(file).unwrap_or_default();
+            style::marked_file(ui, name, text, &marked, height);
+        }
         None => {
             ui.label(t!("panel.not_text", file = name));
         }
@@ -43,7 +59,7 @@ pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {
 pub fn marks(ui: &mut Ui, marks: &Marks) {
     ui.label(style::strong(t!("panel.can_run")));
     if marks.is_harmless() {
-        mark(ui, style::OK, t!("panel.runs_nothing"), "");
+        mark(ui, colors().ok, t!("panel.runs_nothing"), "");
         return;
     }
     for (found, text) in [
@@ -52,24 +68,24 @@ pub fn marks(ui: &mut Ui, marks: &Marks) {
         (&marks.scripts, t!("panel.brings_scripts")),
     ] {
         if !found.is_empty() {
-            mark(ui, style::WARN, text, &found.join(", "));
+            mark(ui, colors().warn, text, &found.join(", "));
         }
     }
     if marks.hooks {
-        mark(ui, style::WARN, t!("panel.brings_hooks"), "");
+        mark(ui, colors().warn, t!("panel.brings_hooks"), "");
     }
     if marks.plugin {
-        mark(ui, style::WARN, t!("panel.brings_plugin"), "");
+        mark(ui, colors().warn, t!("panel.brings_plugin"), "");
     }
     if !marks.hooks && !marks.plugin {
-        mark(ui, style::OK, t!("panel.no_hooks_or_plugin"), "");
+        mark(ui, colors().ok, t!("panel.no_hooks_or_plugin"), "");
     }
 }
 
 /// Una línea con su marca. El signo dice lo mismo que el color.
 pub fn mark(ui: &mut Ui, color: Color32, text: impl Into<String>, detail: &str) {
     ui.horizontal_wrapped(|ui| {
-        if color == style::OK {
+        if color == colors().ok {
             style::check_icon(ui);
         } else {
             style::warning_icon(ui);
@@ -189,7 +205,7 @@ pub fn code_editor(ui: &mut Ui, id: &'static str, label: &str, text: &mut String
                 .id(egui::Id::unique(id))
                 .code_editor()
                 .lock_focus(false)
-                .text_color(style::STRONG)
+                .text_color(colors().strong)
                 .margin(egui::Margin::same(10))
                 .desired_width(f32::INFINITY)
                 .min_size(egui::vec2(0.0, height));
