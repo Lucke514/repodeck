@@ -15,6 +15,7 @@ pub(crate) mod place;
 pub(crate) mod preferences;
 pub mod profile;
 pub(crate) mod recents;
+pub mod review;
 pub mod scripts;
 pub mod sdd;
 pub(crate) mod settings_files;

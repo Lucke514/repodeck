@@ -74,7 +74,7 @@ fn answers(root: &Path, args: &[&str], path: &Path) -> Option<String> {
     output.status.success().then_some(text)
 }
 
-fn parse(output: &str) -> Status {
+pub(crate) fn parse(output: &str) -> Status {
     let mut status = Status::default();
     for line in output.lines() {
         if let Some(head) = line.strip_prefix("# branch.head ") {
@@ -168,7 +168,11 @@ pub fn read_changes(path: &Path, limit: Duration) -> Result<Option<(Status, Chan
 }
 
 /// Corre git hasta `deadline` y entrega su salida.
-fn run(path: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, Failure> {
+pub(crate) fn run<S: AsRef<OsStr>>(
+    path: &Path,
+    args: &[S],
+    deadline: Instant,
+) -> Result<Vec<u8>, Failure> {
     let failed = |err: io::Error| Failure::Git(t!("error.run_git", err = err).into_owned());
     // --no-optional-locks: no compite por index.lock con el git de una sesión de Claude.
     let mut child = Command::new("git")
@@ -176,6 +180,8 @@ fn run(path: &Path, args: &[&str], deadline: Instant) -> Result<Vec<u8>, Failure
         .arg("-C")
         .arg(path)
         .args(args)
+        // Los nombres de archivo van tal cual: un `*` no es un comodín.
+        .env("GIT_LITERAL_PATHSPECS", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

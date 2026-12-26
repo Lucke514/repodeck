@@ -3,6 +3,7 @@
 
 pub mod github;
 pub mod inicio;
+pub mod repos;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
