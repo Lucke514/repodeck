@@ -1,6 +1,6 @@
 //! El pedido, antes de enviarlo, y lo que dice la pantalla según lo que se va a definir.
 
-use eframe::egui::{self, Key, KeyboardShortcut, Margin, Modifiers, Ui};
+use eframe::egui::{self, Align, Key, KeyboardShortcut, Layout, Margin, Modifiers, Ui};
 use rust_i18n::t;
 
 use super::super::Cx;
@@ -19,8 +19,30 @@ pub struct Ask {
 }
 
 impl Ask {
-    /// El campo con sus ejemplos. Devuelve si la persona lo envió.
+    /// El pedido completo, con su botón. Devuelve si la persona lo envió.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, words: &Words, focus: bool) -> bool {
+        let by_key = self.field(ui, cx, words, 26.0, focus);
+        ui.add_space(16.0);
+        let ready = !self.text().is_empty();
+        let by_button = style::trailing(ui, |ui| {
+            let sent = style::primary(ui, ready, &words.send).clicked();
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.label(t!("studio.cost"));
+            });
+            sent
+        });
+        by_button || by_key
+    }
+
+    /// El campo con sus ejemplos. Devuelve si la persona lo envió con el teclado.
+    pub(super) fn field(
+        &mut self,
+        ui: &mut Ui,
+        cx: &Cx<'_>,
+        words: &Words,
+        size: f32,
+        focus: bool,
+    ) -> bool {
         if self.has_key.is_none() && !self.checking.is_running() {
             let tools = cx.tools.clone();
             self.checking = Task::spawn(ui.ctx(), move || {
@@ -32,15 +54,15 @@ impl Ask {
         if let Some(found) = self.checking.poll() {
             self.has_key = Some(found);
         }
-        ui.label(style::strong(&words.question).size(18.0));
-        ui.add_space(4.0);
+        ui.label(style::strong(&words.question).size(size));
+        ui.add_space((size - 14.0).max(8.0));
         let field = ui.add(
             egui::TextEdit::multiline(&mut self.text)
                 .id(egui::Id::unique("pedido"))
                 .hint_text(&words.hint)
                 .lock_focus(false)
                 .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter))
-                .margin(Margin::same(10))
+                .margin(Margin::symmetric(12, 10))
                 .desired_rows(4)
                 .desired_width(f32::INFINITY),
         );
@@ -52,7 +74,7 @@ impl Ask {
         }
         let by_key = field.has_focus() && ui.input(|input| input.key_pressed(Key::Enter));
         if !words.examples.is_empty() {
-            ui.add_space(4.0);
+            ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
                 for example in &words.examples {
                     if style::secondary(ui, example).clicked() {
@@ -62,21 +84,12 @@ impl Ask {
                 }
             });
         }
-        ui.add_space(8.0);
         if self.has_key == Some(true) {
+            ui.add_space(12.0);
             let detail = t!("studio.api_key_detail");
             style::notice(ui, colors().warn, t!("studio.api_key"), detail, &[]);
-            ui.add_space(8.0);
         }
-        let ready = !self.text.trim().is_empty();
-        let by_button = ui
-            .horizontal_wrapped(|ui| {
-                let sent = style::primary(ui, ready, &words.send).clicked();
-                ui.label(t!("studio.cost"));
-                sent
-            })
-            .inner;
-        ready && (by_button || by_key)
+        by_key && !self.text().is_empty()
     }
 
     pub fn text(&self) -> &str {
@@ -90,7 +103,7 @@ pub struct Words {
     question: String,
     hint: String,
     examples: Vec<String>,
-    send: String,
+    pub(super) send: String,
 }
 
 impl Words {

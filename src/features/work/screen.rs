@@ -227,6 +227,9 @@ fn show_panel(
             desk.show_last();
             actions.push(desk.ask(prompt));
         }
+        Some(panel::Request::Edit(path)) => {
+            actions.push(Action::View(ViewAction::EditFile(path)));
+        }
         Some(panel::Request::Run { label, argv }) => {
             actions.push(Action::Agent(AgentAction::Run { label, argv }));
         }

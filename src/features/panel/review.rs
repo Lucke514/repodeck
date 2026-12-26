@@ -8,7 +8,7 @@ use eframe::egui::{self, Color32, Ui};
 use rust_i18n::t;
 
 use crate::core::config_file::{ConfigFile, SaveError};
-use crate::core::skills::{File, Marks};
+use crate::core::skills::{File, Marks, Review};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -34,10 +34,14 @@ pub fn files_with(
             .id_salt("archivos")
             .max_height(80.0)
             .show(ui, |ui| {
-                let names: Vec<_> = names.iter().map(|name| &name[..]).collect();
-                if let Some(index) = style::choices(ui, &names, Some(*selected)) {
-                    *selected = index;
-                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    for (index, name) in names.iter().enumerate() {
+                        if style::tab(ui, index == *selected, name.clone()).clicked() {
+                            *selected = index;
+                        }
+                    }
+                });
             });
     }
     let Some(file) = files.get(*selected) else {
@@ -55,31 +59,83 @@ pub fn files_with(
     }
 }
 
+/// Una skill: qué puede ejecutar y, al lado, sus archivos. Si no caben, uno bajo el otro.
+pub fn beside(ui: &mut Ui, review: &Review, selected: &mut usize, height: f32) {
+    const MARKS: f32 = 0.43;
+    const GAP: f32 = 24.0;
+    let width = ui.available_width();
+    if width < 640.0 || review.marks.is_harmless() {
+        marks(ui, &review.marks);
+        files(ui, &review.files, selected, height);
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        for (width, is_first) in [(width * MARKS, true), (width * (1.0 - MARKS) - GAP, false)] {
+            ui.allocate_ui(egui::vec2(width, height + 80.0), |ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(width);
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if is_first {
+                        marks(ui, &review.marks);
+                    } else {
+                        files(ui, &review.files, selected, height);
+                    }
+                });
+            });
+        }
+    });
+}
+
 /// Qué puede ejecutar una skill.
 pub fn marks(ui: &mut Ui, marks: &Marks) {
-    ui.label(style::strong(t!("panel.can_run")));
     if marks.is_harmless() {
         mark(ui, colors().ok, t!("panel.runs_nothing"), "");
         return;
     }
+    ui.label(style::strong(t!("panel.can_run")));
     for (found, text) in [
         (&marks.tools, t!("panel.uses_without_asking")),
         (&marks.commands, t!("panel.runs_when_used")),
         (&marks.scripts, t!("panel.brings_scripts")),
     ] {
         if !found.is_empty() {
-            mark(ui, colors().warn, text, &found.join(", "));
+            row(ui, colors().warn, text, &found.join(", "));
         }
     }
     if marks.hooks {
-        mark(ui, colors().warn, t!("panel.brings_hooks"), "");
+        row(ui, colors().warn, t!("panel.brings_hooks"), "");
     }
     if marks.plugin {
-        mark(ui, colors().warn, t!("panel.brings_plugin"), "");
+        row(ui, colors().warn, t!("panel.brings_plugin"), "");
     }
     if !marks.hooks && !marks.plugin {
-        mark(ui, colors().ok, t!("panel.no_hooks_or_plugin"), "");
+        row(ui, colors().ok, t!("panel.no_hooks_or_plugin"), "");
     }
+}
+
+/// Una marca con su detalle debajo, separada de la siguiente.
+fn row(ui: &mut Ui, color: Color32, text: impl Into<String>, detail: &str) {
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        if color == colors().ok {
+            style::check_icon(ui);
+        } else {
+            let size = egui::vec2(16.0, 18.0);
+            let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+            ui.painter().circle_filled(rect.center(), 4.0, color);
+        }
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 4.0;
+            ui.label(style::strong(text.into()));
+            if !detail.is_empty() {
+                let detail = egui::RichText::new(detail).monospace().size(13.0);
+                ui.add(egui::Label::new(detail).wrap());
+            }
+        });
+    });
+    ui.add_space(4.0);
+    style::rule(ui);
 }
 
 /// Una línea con su marca. El signo dice lo mismo que el color.

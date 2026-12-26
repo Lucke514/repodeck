@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Align, Button, Context, Layout, RichText, Ui, vec2};
+use eframe::egui::{self, Align, Context, Layout, RichText, Ui, accesskit::Role, vec2};
 use rust_i18n::t;
 
 use crate::core::git::Status;
@@ -10,6 +10,8 @@ use crate::core::i18n;
 use crate::services::publish::{self, Overview, Place};
 use crate::services::task::Task;
 use crate::services::tools::Tools;
+use crate::ui::icons::Icon;
+use crate::ui::style;
 use crate::ui::theme::colors;
 
 /// Dónde está el workspace abierto, leído en otro hilo.
@@ -97,11 +99,12 @@ impl WorkspaceState {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some((label, what)) = action
-                    && ui.add(Button::new(label).small()).clicked()
+                    && style::compact(ui, label).clicked()
                 {
                     request = Some(what);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add_space(10.0);
                     let label = egui::Label::new(RichText::new(text).weak()).truncate();
                     let hover = match &overview.place {
                         Place::Remote { name, .. } => name.as_str(),
@@ -135,12 +138,21 @@ pub fn changes(ui: &mut Ui, status: &Status) {
             ui.colored_label(colors().warn, text);
         }
         if status.ahead > 0 {
-            ui.label(format!("↑{}", status.ahead))
-                .on_hover_text(t!("repo.ahead_hint"));
+            commits(ui, Icon::Up, status.ahead, &t!("repo.ahead_hint"));
         }
         if status.behind > 0 {
-            ui.label(format!("↓{}", status.behind))
-                .on_hover_text(t!("repo.behind_hint"));
+            commits(ui, Icon::Down, status.behind, &t!("repo.behind_hint"));
         }
     });
+}
+
+fn commits(ui: &mut Ui, icon: Icon, count: u32, hint: &str) {
+    let row = ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        icon.show(ui);
+        ui.label(count.to_string());
+    });
+    let arrow = if icon == Icon::Up { '↑' } else { '↓' };
+    style::name(&row.response, Role::Label, &format!("{arrow}{count}"));
+    row.response.on_hover_text(hint);
 }

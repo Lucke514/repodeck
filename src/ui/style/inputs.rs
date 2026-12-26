@@ -1,11 +1,12 @@
 //! Campos, listas, interruptores y opciones para elegir.
 
 use eframe::egui::{
-    self, Align2, Button, Color32, Id, Margin, Response, Sense, Stroke, StrokeKind, TextEdit, Ui,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Align2, Button, Color32, ComboBox, Frame, Id, Layout, Margin, PopupCloseBehavior,
+    Response, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{RADIUS, focus_ring, font_of, line, strong};
+use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
 pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Response {
@@ -14,8 +15,8 @@ pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Re
             .id(Id::unique(id))
             .hint_text(hint)
             .text_color(colors().strong)
-            .margin(Margin::symmetric(10, 7))
-            .align(eframe::egui::Align2::LEFT_CENTER)
+            .margin(Margin::symmetric(12, 11))
+            .align(Align2::LEFT_CENTER)
             .desired_width(f32::INFINITY),
     )
 }
@@ -34,6 +35,20 @@ pub fn labeled_field(
 
 /// Unas pocas opciones a la vista, con una marcada. Devuelve la que la persona elige.
 pub fn choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<usize> {
+    choices_of(ui, options, current, 34.0)
+}
+
+/// Lo mismo que `choices`, para acompañar a un campo sin competir con él.
+pub fn small_choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<usize> {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = vec2(9.0, 0.0);
+        ui.spacing_mut().interact_size.y = 26.0;
+        choices_of(ui, options, current, 26.0)
+    })
+    .inner
+}
+
+fn choices_of(ui: &mut Ui, options: &[&str], current: Option<usize>, height: f32) -> Option<usize> {
     let mut chosen = None;
     // En una fila que parte por la derecha, el orden que se lee sigue siendo el mismo.
     let backwards = ui.layout().prefer_right_to_left();
@@ -55,7 +70,8 @@ pub fn choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<
             let button = Button::new(strong(*text))
                 .fill(fill)
                 .stroke(Stroke::new(1.0, line))
-                .corner_radius(RADIUS);
+                .corner_radius(RADIUS)
+                .min_size(vec2(0.0, height));
             let response = ui.add(button);
             response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *text));
             if response.clicked() && !on {
@@ -66,9 +82,54 @@ pub fn choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<
     chosen
 }
 
+/// Pocas opciones dentro de un mismo borde, con una marcada. Devuelve la que la persona elige.
+pub fn segmented(
+    ui: &mut Ui,
+    options: &[&str],
+    current: Option<usize>,
+    height: f32,
+) -> Option<usize> {
+    const PADDING: f32 = 12.0;
+    let mut chosen = None;
+    let font = font_of(ui);
+    let width = |text: &&str| {
+        line(ui, text, font.clone(), colors().strong, f32::INFINITY)
+            .size()
+            .x
+    };
+    let texts: f32 = options.iter().map(width).map(f32::ceil).sum();
+    let gaps = 2.0 * options.len().saturating_sub(1) as f32;
+    let size = vec2(texts + gaps + 2.0 * PADDING * options.len() as f32, height);
+    Frame::new()
+        .stroke(Stroke::new(1.0, colors().control_line))
+        .corner_radius(8)
+        .inner_margin(Margin::same(2))
+        .show(ui, |ui| {
+            // El orden no depende de hacia dónde se llena la fila que lo contiene.
+            let row = Layout::left_to_right(Align::Center);
+            ui.allocate_ui_with_layout(size, row, |ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.spacing_mut().interact_size.y = 0.0;
+                ui.spacing_mut().button_padding = vec2(PADDING, 0.0);
+                for (index, text) in options.iter().enumerate() {
+                    let on = current == Some(index);
+                    let button = Button::selectable(on, strong(*text));
+                    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, height));
+                    let response = ui.add(button);
+                    response
+                        .widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *text));
+                    if response.clicked() && !on {
+                        chosen = Some(index);
+                    }
+                }
+            });
+        });
+    chosen
+}
+
 /// Un interruptor. Cambia `on` cuando la persona lo pulsa.
 pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
-    let (rect, mut response) = ui.allocate_exact_size(vec2(40.0, 22.0), Sense::click());
+    let (rect, mut response) = ui.allocate_exact_size(vec2(44.0, 24.0), Sense::click());
     if response.clicked() {
         *on = !*on;
         response.mark_changed();
@@ -89,12 +150,69 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
         rect.left() + radius
     };
     ui.painter()
-        .circle_filled(pos2(x, rect.center().y), radius - 5.0, dot);
+        .circle_filled(pos2(x, rect.center().y), radius - 4.0, dot);
     focus_ring(ui, rect.expand(3.0), &response);
     response
 }
 
-/// Una lista que se abre. `current` es lo que muestra cerrada.
+/// Cómo se ve una lista cerrada.
+#[derive(Clone, Copy)]
+pub enum Closed {
+    /// Un campo de este ancho.
+    Field(f32),
+    /// Un campo con varias cosas para elegir: sigue abierto hasta que se pulse afuera.
+    Several(f32),
+    /// Un botón, para un ajuste de toda la app.
+    Button,
+}
+
+/// Una lista que se abre, con `options` adentro. `current` es lo que muestra cerrada.
+pub fn list(
+    ui: &mut Ui,
+    id: &str,
+    look: Closed,
+    current: impl Into<String>,
+    options: impl FnOnce(&mut Ui),
+) -> Response {
+    let before = ui.style().clone();
+    let style = ui.style_mut();
+    let closed = &mut style.visuals.widgets.inactive;
+    let height = match look {
+        Closed::Field(_) | Closed::Several(_) => {
+            closed.weak_bg_fill = colors().field;
+            closed.bg_fill = colors().field;
+            36.0
+        }
+        Closed::Button => {
+            closed.bg_stroke = Stroke::NONE;
+            34.0
+        }
+    };
+    style.spacing.interact_size.y = height;
+    style.spacing.button_padding.x = 12.0;
+    let mut list = ComboBox::from_id_salt(id)
+        .selected_text(strong(current))
+        .icon(|ui, rect, _, _| Icon::Expand.paint(ui.painter(), rect, colors().text));
+    if let Closed::Field(width) | Closed::Several(width) = look {
+        list = list.width(width).truncate();
+    }
+    if matches!(look, Closed::Several(_)) {
+        list = list
+            .height(520.0)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
+    }
+    let inside = before.clone();
+    let response = list
+        .show_ui(ui, |ui| {
+            ui.set_style(inside);
+            options(ui);
+        })
+        .response;
+    ui.set_style(before);
+    response
+}
+
+/// Una lista de textos del ancho que haya. Devuelve cuál elige la persona.
 pub fn select(
     ui: &mut Ui,
     id: &'static str,
@@ -104,18 +222,15 @@ pub fn select(
 ) -> Option<usize> {
     let mut chosen = None;
     let mut by_keyboard = false;
-    let list = egui::ComboBox::from_id_salt(id)
-        .width(ui.available_width())
-        .selected_text(strong(current))
-        .show_ui(ui, |ui| {
-            for (index, text) in options.iter().enumerate() {
-                if ui.selectable_label(*text == current, *text).clicked() {
-                    by_keyboard = !ui.input(|input| input.pointer.any_click());
-                    chosen = Some(index);
-                }
+    let closed = Closed::Field(ui.available_width());
+    let list = list(ui, id, closed, current, |ui| {
+        for (index, text) in options.iter().enumerate() {
+            if ui.selectable_label(*text == current, *text).clicked() {
+                by_keyboard = !ui.input(|input| input.pointer.any_click());
+                chosen = Some(index);
             }
-        })
-        .response;
+        }
+    });
     list.widget_info(|| {
         let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
         info.current_text_value = Some(current.to_owned());
@@ -159,7 +274,14 @@ pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) 
 
 /// Una opción entre varias, con su explicación.
 pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
-    let size = vec2(ui.available_width(), 52.0);
+    const LEFT: f32 = 36.0;
+    let width = ui.available_width();
+    let room = width - LEFT - 12.0;
+    let detail = detail.to_owned();
+    let detail = ui
+        .painter()
+        .layout(detail, font_of(ui), colors().text, room);
+    let size = vec2(width, 27.0 + detail.size().y + 9.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
     let painter = ui.painter_at(rect);
@@ -175,16 +297,10 @@ pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
     if on {
         painter.circle_filled(dot, 3.5, colors().accent);
     }
-    let left = rect.left() + 36.0;
+    let left = rect.left() + LEFT;
+    let title = pos2(left, rect.top() + 18.0);
     let font = font_of(ui);
-    let at = |y| pos2(left, rect.top() + y);
-    painter.text(
-        at(18.0),
-        Align2::LEFT_CENTER,
-        text,
-        font.clone(),
-        colors().strong,
-    );
-    painter.text(at(36.0), Align2::LEFT_CENTER, detail, font, colors().text);
+    painter.text(title, Align2::LEFT_CENTER, text, font, colors().strong);
+    painter.galley(pos2(left, rect.top() + 27.0), detail, colors().text);
     response
 }

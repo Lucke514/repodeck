@@ -6,18 +6,20 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Align, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Sense, Stroke, Ui,
-    UiBuilder,
+    self, Align, CornerRadius, Frame, Key, Label, Layout, Margin, RichText, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder,
 };
 use rust_i18n::t;
 
-use crate::core::i18n;
+use crate::core::dates;
 use crate::core::sdd::{self, DEFAULT, Sdd, Spec, Specs};
 use crate::features::panel::state_name;
 use crate::ui::markdown;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
+/// Entre las partes de la pantalla.
+const GAP: f32 = 14.0;
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 /// Lo que la skill incluida entiende para ordenar las specs sueltas.
 const ORGANIZE: &str = "/spec-driven organize";
@@ -115,36 +117,53 @@ impl SpecsView {
     }
 
     fn board(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
-        ui.horizontal(|ui| {
-            ui.label(style::strong(t!("specs.title")).size(22.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if style::secondary(ui, t!("panel.back")).clicked() {
-                    *request = Some(Request::Close);
-                }
-                let new = style::primary(ui, self.sdd.on, t!("specs.new"));
-                if std::mem::take(&mut self.focus) {
-                    new.request_focus();
-                }
-                if new.clicked() {
-                    *request = Some(Request::Claude(format!("/{} ", self.sdd.skill)));
-                }
-            });
+        let mut all = self.specs.by_state.iter().map(|(_, specs)| specs.len());
+        let is_empty = self.specs.unsorted.is_empty() && all.all(|count| count == 0);
+        let new = t!("specs.new");
+        let room = style::width_of(ui, &[&new]);
+        let title = |ui: &mut Ui| {
+            ui.label(style::strong(t!("specs.title")).size(26.0));
+            if is_empty {
+                ui.label(t!("specs.none"));
+            }
+        };
+        style::entry(ui, room, title, |ui| {
+            let new = style::primary(ui, true, &*new);
+            if std::mem::take(&mut self.focus) {
+                new.request_focus();
+            }
+            if new.clicked() {
+                *request = Some(match self.sdd.on {
+                    true => Request::Claude(format!("/{} ", self.sdd.skill)),
+                    false => Request::Sdd,
+                });
+            }
         });
-        ui.separator();
-        ui.add_space(4.0);
+        ui.add_space(GAP);
         if let Some(problem) = &self.sdd.problem {
             let title = t!("panel.bad_settings", file = ".claude/sdd.json");
             style::notice(ui, colors().error, title, problem.clone(), &[]);
-            ui.add_space(8.0);
+            ui.add_space(GAP);
         } else if !self.sdd.on {
-            let turn_on = t!("specs.turn_on");
-            let title = t!("specs.sdd_off");
-            if style::notice(ui, colors().warn, title, "", &[&turn_on]).is_some() {
-                *request = Some(Request::Sdd);
-            }
-            ui.add_space(8.0);
+            let border = Frame::new()
+                .stroke(Stroke::new(1.0, colors().control_line))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::symmetric(16, 12));
+            border.show(ui, |ui| {
+                let turn_on = t!("specs.turn_on");
+                let room = style::width_of(ui, &[&turn_on]);
+                let title = |ui: &mut Ui| {
+                    ui.label(style::strong(t!("specs.sdd_off")));
+                };
+                if style::entry(ui, room, title, |ui| style::secondary(ui, &*turn_on)).clicked() {
+                    *request = Some(Request::Sdd);
+                }
+            });
+            ui.add_space(GAP);
         }
-        for folder in &self.specs.missing {
+        // Con SDD apagado, que falten es lo normal.
+        let missing = self.specs.missing.iter().filter(|_| self.sdd.on);
+        for folder in missing {
             let text = t!("specs.missing_folder", folder = folder.display());
             ui.colored_label(colors().warn, text);
         }
@@ -153,41 +172,42 @@ impl SpecsView {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 self.unsorted(ui, request, &mut chosen);
-                let has_specs = self
-                    .specs
-                    .by_state
-                    .iter()
-                    .any(|(_, specs)| !specs.is_empty());
-                if !has_specs && self.specs.unsorted.is_empty() {
-                    ui.label(t!("specs.none"));
-                    ui.add_space(8.0);
-                }
                 let columns = if ui.available_width() > 720.0 { 3 } else { 1 };
+                ui.spacing_mut().item_spacing.x = 20.0;
                 ui.columns(columns, |uis| {
                     for (index, (state, specs)) in self.specs.by_state.iter().enumerate() {
                         let ui = &mut uis[index % columns];
+                        ui.spacing_mut().item_spacing.x = 8.0;
+                        let folder = self.sdd.folders.iter().find(|(other, _)| other == state);
+                        let folder = folder.map(|(_, path)| path.display().to_string());
                         ui.horizontal(|ui| {
                             style::heading(ui, state_name(*state));
                             ui.label(specs.len().to_string());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let folder = match folder {
+                                    Some(folder) => RichText::new(folder).monospace().size(13.0),
+                                    None => RichText::new(t!("sdd.no_folder")),
+                                };
+                                ui.add(Label::new(folder).truncate());
+                            });
                         });
-                        let folder = self.sdd.folders.iter().find(|(other, _)| other == state);
-                        let folder = folder.map(|(_, path)| path.display().to_string());
-                        ui.label(folder.unwrap_or_else(|| t!("sdd.no_folder").into_owned()));
                         ui.add_space(6.0);
                         for spec in specs {
                             if tile(ui, spec, "").clicked() {
                                 chosen = Some(spec.clone());
                             }
-                            ui.add_space(4.0);
+                            ui.add_space(6.0);
                         }
                         if specs.is_empty() {
-                            ui.label(match state {
-                                sdd::State::Backlog => t!("specs.empty_backlog"),
-                                sdd::State::InProgress => t!("specs.empty_in_progress"),
-                                sdd::State::Archive => t!("specs.empty_archive"),
+                            style::blank(ui, |ui| {
+                                ui.label(match state {
+                                    sdd::State::Backlog => t!("specs.empty_backlog"),
+                                    sdd::State::InProgress => t!("specs.empty_in_progress"),
+                                    sdd::State::Archive => t!("specs.empty_archive"),
+                                });
                             });
                         }
-                        ui.add_space(12.0);
+                        ui.add_space(20.0);
                     }
                 });
             });
@@ -202,74 +222,108 @@ impl SpecsView {
         if self.specs.unsorted.is_empty() {
             return;
         }
-        style::card(ui, |ui| {
-            style::heading(ui, t!("specs.unsorted"));
+        let border = Frame::new()
+            .stroke(Stroke::new(1.0, colors().warn))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::same(16));
+        border.show(ui, |ui| {
+            ui.set_width(ui.available_width());
             if self.sdd.skill == DEFAULT {
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(t!("specs.ask_to_organize"));
-                    ui.label(style::code(ORGANIZE));
+                style::trailing(ui, |ui| {
+                    if style::primary(ui, true, t!("specs.open_claude")).clicked() {
+                        *request = Some(Request::Claude(ORGANIZE.to_owned()));
+                    }
                     if style::secondary(ui, t!("specs.copy")).clicked() {
                         ui.ctx().copy_text(ORGANIZE.to_owned());
                     }
-                    let open = style::secondary(ui, t!("specs.open_claude"));
-                    if open.clicked() {
-                        *request = Some(Request::Claude(ORGANIZE.to_owned()));
-                    }
+                    let code = Frame::new()
+                        .fill(colors().card)
+                        .corner_radius(CornerRadius::same(6))
+                        .inner_margin(Margin::symmetric(10, 7));
+                    code.show(ui, |ui| {
+                        ui.label(RichText::new(ORGANIZE).monospace().size(13.0));
+                    });
+                    ui.label(t!("specs.ask_to_organize"));
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        style::heading(ui, t!("specs.unsorted"));
+                    });
                 });
+            } else {
+                style::heading(ui, t!("specs.unsorted"));
             }
-            ui.add_space(4.0);
-            for spec in &self.specs.unsorted {
-                let reason = if self.sdd.problem.is_some() {
-                    t!("specs.unknown_folders")
-                } else {
-                    t!("specs.loose")
-                };
-                if tile(ui, spec, &reason).clicked() {
-                    *chosen = Some(spec.clone());
+            ui.add_space(6.0);
+            let count = self.specs.unsorted.len();
+            let columns = ((ui.available_width() + 10.0) / 250.0) as usize;
+            let columns = columns.clamp(1, count.max(1));
+            ui.spacing_mut().item_spacing.x = 10.0;
+            ui.columns(columns, |uis| {
+                for (index, spec) in self.specs.unsorted.iter().enumerate() {
+                    let ui = &mut uis[index % columns];
+                    let reason = if self.sdd.problem.is_some() {
+                        t!("specs.unknown_folders")
+                    } else {
+                        t!("specs.loose")
+                    };
+                    if tile(ui, spec, &reason).clicked() {
+                        *chosen = Some(spec.clone());
+                    }
+                    ui.add_space(4.0);
                 }
-                ui.add_space(4.0);
-            }
+            });
         });
-        ui.add_space(16.0);
+        ui.add_space(GAP);
     }
 
     fn detail(&mut self, ui: &mut Ui, escape: bool, request: &mut Option<Request>) {
         let Some(open) = &mut self.open else { return };
         let mut back = escape;
+        let folder = open.folder.strip_prefix(&self.root).unwrap_or(&open.folder);
+        let (edit, next) = (t!("specs.edit"), t!("specs.continue"));
         ui.horizontal(|ui| {
-            let button = style::secondary(ui, t!("specs.back"));
+            ui.spacing_mut().item_spacing.x = 12.0;
+            let button = style::back(ui, &t!("specs.back"));
             if std::mem::take(&mut self.focus) {
                 button.request_focus();
             }
             back |= button.clicked();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let folder = open.folder.strip_prefix(&self.root).unwrap_or(&open.folder);
-                if style::primary(ui, true, t!("specs.continue")).clicked() {
-                    let ask = t!("specs.continue_prompt", folder = folder.display());
-                    *request = Some(Request::Claude(ask.into_owned()));
-                }
+            let title = |ui: &mut Ui| {
+                ui.label(style::strong(&open.title).size(26.0));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    if let Some(status) = &open.status {
+                        ui.colored_label(status_color(status), status);
+                    }
+                    let place = folder.parent().unwrap_or(folder).display();
+                    ui.label(t!("specs.in_folder", folder = place));
+                });
+            };
+            let room = style::width_of(ui, &[&edit, &next]);
+            style::entry(ui, room, title, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
                 if let Some((path, _)) = open.pages.get(open.page)
-                    && style::secondary(ui, t!("specs.edit")).clicked()
+                    && style::secondary(ui, &*edit).clicked()
                 {
                     *request = Some(Request::Edit(path.clone()));
                 }
+                if style::primary(ui, true, &*next).clicked() {
+                    let ask = t!("specs.continue_prompt", folder = folder.display());
+                    *request = Some(Request::Claude(ask.into_owned()));
+                }
             });
         });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(style::strong(&open.title).size(22.0));
-            if let Some(status) = &open.status {
-                ui.colored_label(status_color(status), status);
-            }
-        });
-        let names: Vec<_> = open.pages.iter().map(|(path, _)| page_name(path)).collect();
-        let names: Vec<_> = names.iter().map(|name| &name[..]).collect();
-        if names.len() > 1
-            && let Some(index) = style::choices(ui, &names, Some(open.page))
-        {
-            open.page = index;
+        ui.add_space(8.0);
+        if open.pages.len() > 1 {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (index, (path, _)) in open.pages.iter().enumerate() {
+                    if style::tab(ui, index == open.page, page_name(path)).clicked() {
+                        open.page = index;
+                    }
+                }
+            });
         }
-        ui.separator();
+        style::rule_across(ui);
+        ui.add_space(12.0);
         match open.pages.get(open.page) {
             Some((path, text)) => {
                 ScrollArea::vertical()
@@ -334,14 +388,14 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
             Frame::new()
                 .fill(colors().card)
                 .stroke(Stroke::new(1.0, line))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::symmetric(12, 10))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.style_mut().interaction.selectable_labels = false;
                     ui.label(style::strong(name.clone()).size(16.0));
-                    ui.label(RichText::new(&spec.slug).monospace().size(12.0));
-                    ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&spec.slug).monospace().size(13.0));
+                    ui.horizontal(|ui| {
                         if spec.is_scope {
                             ui.label(t!("specs.divided"));
                         } else if let Some(status) = &spec.status {
@@ -350,7 +404,9 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
                             ui.label(t!("specs.no_status"));
                         }
                         if let Some(changed) = spec.changed {
-                            ui.label(ago(changed));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(day(changed));
+                            });
                         }
                     });
                     if !spec.is_scope && !spec.has_spec {
@@ -383,10 +439,7 @@ fn status_color(status: &str) -> egui::Color32 {
     }
 }
 
-fn ago(time: SystemTime) -> String {
-    let days = time.elapsed().unwrap_or_default().as_secs() / (24 * 60 * 60);
-    match usize::try_from(days).unwrap_or(usize::MAX) {
-        0 => t!("specs.today").into_owned(),
-        days => i18n::count("specs.days_ago", days),
-    }
+fn day(time: SystemTime) -> String {
+    let since = time.duration_since(SystemTime::UNIX_EPOCH);
+    dates::day(since.unwrap_or_default().as_secs(), dates::now())
 }

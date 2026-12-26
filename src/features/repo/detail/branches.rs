@@ -294,7 +294,7 @@ fn row(ui: &mut Ui, branch: &Branch, on: bool) -> Response {
     style::focus_ring(ui, rect, &response);
     let middle = rect.center().y;
     let icon = Rect::from_center_size(pos2(rect.left() + 18.0, middle), Vec2::splat(16.0));
-    Icon::Branch.paint(ui.painter(), icon, colors().text);
+    Icon::Branch.paint(ui.painter(), icon, colors().accent);
     let font = egui::TextStyle::Body.resolve(ui.style());
     let put = |x: f32, text: &str, color, width: f32| {
         let line = style::line(ui, text, font.clone(), color, width);

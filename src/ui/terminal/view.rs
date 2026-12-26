@@ -163,6 +163,12 @@ impl Metrics {
 }
 
 impl Terminal {
+    /// Pega un texto, como lo haría la persona.
+    pub fn paste(&self, text: &str) {
+        let mode = *self.term.lock().mode();
+        self.send(encode_paste(text, mode));
+    }
+
     /// Dibuja la terminal en todo el espacio disponible. Con `interactive` en falso (hay un
     /// diálogo encima) no recibe teclado ni mouse.
     pub fn show(&mut self, ui: &mut Ui, id: egui::Id, interactive: bool) {

@@ -127,13 +127,12 @@ pub fn app_with(
     size: [f32; 2],
     environment: Environment,
 ) -> Harness<'static, App> {
-    Harness::builder().with_size(size).build_eframe(|cc| {
-        // Las flechas las dibuja una fuente del sistema, que las pruebas no cargan. Se avisa
-        // antes del primer cuadro, que ya puede traer el estado de un repo.
-        let policy = eframe::egui::MissingGlyphPolicy::Tofu;
-        cc.egui_ctx.set_missing_glyph_policy(policy);
-        App::with_environment(&cc.egui_ctx, Some(saved), root, environment)
-    })
+    // Las flechas las dibuja una fuente del sistema, que las pruebas no cargan. Se avisa al armar
+    // el arnés: después, el primer cuadro ya puede traer el estado de un repo.
+    Harness::builder()
+        .with_size(size)
+        .allow_missing_glyphs()
+        .build_eframe(|cc| App::with_environment(&cc.egui_ctx, Some(saved), root, environment))
 }
 
 pub fn has(harness: &Harness<'_, App>, label: &str) -> bool {

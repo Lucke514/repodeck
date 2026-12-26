@@ -160,6 +160,7 @@ fn row(ui: &mut Ui, known: &Conversation, time: &str, host: &Host<'_>, actions: 
                         start: Start::Resume {
                             id: known.id.clone(),
                             title: known.title.clone(),
+                            prompt: String::new(),
                         },
                     }));
                 }

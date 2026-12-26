@@ -21,7 +21,9 @@ use crate::ui::style;
 use crate::ui::theme::colors;
 
 const MAX_WIDTH: f32 = 1160.0;
-const MARGIN: f32 = 24.0;
+const MARGIN: f32 = 60.0;
+/// Lo mismo, en una ventana angosta.
+const NARROW_MARGIN: f32 = 24.0;
 const GAP: f32 = 20.0;
 /// El ancho mínimo de una tarjeta.
 const NARROWEST: f32 = 300.0;
@@ -111,9 +113,10 @@ impl Home {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 let full = ui.available_width();
-                let width = (full - 2.0 * MARGIN).clamp(0.0, MAX_WIDTH);
+                let margin = if full < 900.0 { NARROW_MARGIN } else { MARGIN };
+                let width = (full - 2.0 * margin).clamp(0.0, MAX_WIDTH);
                 let left = ui.cursor().left() + ((full - width) / 2.0).max(0.0);
-                let top = ui.cursor().top() + 24.0;
+                let top = ui.cursor().top() + 32.0;
                 let column = Rect::from_min_size(pos2(left, top), vec2(width, f32::INFINITY));
                 let mut inside = ui.new_child(
                     UiBuilder::new()
@@ -157,7 +160,11 @@ impl Home {
                 notice(ui);
             });
         });
-        ui.add_space(if empty { 56.0 } else { 20.0 });
+        ui.add_space(if empty && contents.banner.is_none() {
+            94.0
+        } else {
+            22.0
+        });
         if let Some(error) = contents.error {
             ui.add(Label::new(RichText::new(error).color(colors().error)).wrap());
             ui.add_space(8.0);
@@ -330,11 +337,7 @@ fn new_workspace(ui: &mut Ui, rect: Rect, request: &mut Option<Request>) {
         if revealed(style::wide(ui, false, None, t!("home.use_folder"))).clicked() {
             *request = Some(Request::UseFolder);
         }
-        let repos = eframe::egui::Button::new(style::strong(t!("home.pick_repos")))
-            .fill(eframe::egui::Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, colors().accent));
-        let size = vec2(ui.available_width(), 36.0);
-        if revealed(ui.add_sized(size, repos)).clicked() {
+        if revealed(style::github(ui, t!("home.pick_repos"))).clicked() {
             *request = Some(Request::PickRepos);
         }
     });
@@ -410,21 +413,23 @@ fn not_workspace(ui: &mut Ui, path: &Path, request: &mut Option<Request>) {
         |name| name.to_string_lossy().into_owned(),
     );
     banner(ui, colors().error, |ui| {
-        let title = RichText::new(t!("home.not_workspace_title", name = name));
-        ui.add(Label::new(title.size(22.0).color(colors().strong)).wrap());
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.label(format!("{} ", t!("home.not_workspace_before")));
-            ui.label(style::code(crate::core::workspace::MANIFEST));
-            ui.label(t!("home.not_workspace_after"));
-        });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().interact_size.y = 34.0;
-            if style::primary(ui, true, t!("home.convert")).clicked() {
+        let (convert, other) = (t!("home.convert"), t!("home.choose_other"));
+        let room = style::width_of(ui, &[&convert, &other]);
+        let content = |ui: &mut Ui| {
+            let title = RichText::new(t!("home.not_workspace_title", name = name));
+            ui.add(Label::new(title.size(22.0).color(colors().strong)).wrap());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label(format!("{} ", t!("home.not_workspace_before")));
+                ui.label(style::code(crate::core::workspace::MANIFEST));
+                ui.label(t!("home.not_workspace_after"));
+            });
+        };
+        style::entry(ui, room, content, |ui| {
+            if style::primary(ui, true, &*convert).clicked() {
                 *request = Some(Request::Convert(path.to_owned()));
             }
-            if style::secondary(ui, t!("home.choose_other")).clicked() {
+            if style::secondary(ui, &*other).clicked() {
                 *request = Some(Request::ChooseOther);
             }
         });
@@ -443,9 +448,11 @@ fn container(ui: &mut Ui, name: &mut String, folder: &Path, request: &mut Option
         ui.add(Label::new(title.size(22.0).color(colors().strong)).wrap());
         let label = t!("home.container_name", path = place::shorten(folder));
         let label = ui.label(style::strong(label));
+        let (create, other) = (t!("home.create_folder"), t!("home.choose_other"));
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().interact_size.y = 34.0;
-            let width = (ui.available_width() - 260.0).max(200.0);
+            let room = style::width_of(ui, &[&create, &other]);
+            let width = (ui.available_width() - room - 16.0).max(200.0);
             let field = ui.allocate_ui(vec2(width, 34.0), |ui| {
                 style::field(ui, "carpeta nueva", name, "")
             });
@@ -453,11 +460,11 @@ fn container(ui: &mut Ui, name: &mut String, folder: &Path, request: &mut Option
             let ready = is_folder_name(name);
             let entered =
                 field.lost_focus() && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));
-            let create = style::primary(ui, ready, t!("home.create_folder")).clicked();
+            let create = style::primary(ui, ready, &*create).clicked();
             if ready && (create || entered) {
                 *request = Some(Request::CreateInside);
             }
-            if style::secondary(ui, t!("home.choose_other")).clicked() {
+            if style::secondary(ui, &*other).clicked() {
                 *request = Some(Request::ChooseOther);
             }
         });

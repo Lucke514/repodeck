@@ -269,11 +269,7 @@ fn an_agent_is_written_and_explained() {
     let mut screen = open(&dir, Section::Agents);
     click(&mut screen, "Escribirlo yo");
     type_in(&mut screen, "Nombre", "seguridad-api");
-    type_in(
-        &mut screen,
-        "Cuándo lo usa Claude",
-        "Antes de un pull request",
-    );
+    type_in(&mut screen, "Cuándo usarlo", "Antes de un pull request");
     picture(&mut screen, "subagente-editar");
     click(&mut screen, "Guardar");
     let text = read(&dir, ".claude/agents/seguridad-api.md");
@@ -325,7 +321,7 @@ fn sdd_turns_off_and_another_skill_takes_over() {
     );
     let mut screen = open(&dir, Section::Sdd);
     picture(&mut screen, "sdd");
-    let switch = "Desarrollo guiado por specs";
+    let switch = "Usar SDD en este workspace";
     screen.get_by_role_and_label(Role::Switch, switch).click();
     screen.run_steps(4);
     assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
@@ -333,13 +329,14 @@ fn sdd_turns_off_and_another_skill_takes_over() {
     screen.run_steps(4);
     assert!(!read(&dir, ".claude/settings.json").contains("spec-driven"));
 
+    click(&mut screen, "Otra skill");
     screen
-        .get_by_role_and_label(Role::ComboBox, "Skill de SDD")
+        .get_by_role_and_label(Role::ComboBox, "Skill")
         .click();
     screen.run_steps(4);
     click(&mut screen, "otra");
     picture(&mut screen, "sdd-otra");
-    click(&mut screen, "Usar esta skill");
+    click(&mut screen, "Guardar");
     let config = read(&dir, ".claude/sdd.json");
     assert!(config.contains("\"backlog\": \"ideas\""), "{config}");
     assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
@@ -366,7 +363,7 @@ fn saving_and_closing_keeps_the_open_subagent() {
     let mut screen = open(&dir, Section::Agents);
     click(&mut screen, "Escribirlo yo");
     type_in(&mut screen, "Nombre", "seguridad");
-    type_in(&mut screen, "Cuándo lo usa Claude", "Antes de publicar");
+    type_in(&mut screen, "Cuándo usarlo", "Antes de publicar");
     save_and_close(&mut screen);
     assert_eq!(screen.state().request, Some(Request::Close));
     let text = read(&dir, ".claude/agents/seguridad.md");
@@ -381,7 +378,7 @@ fn a_subagent_that_cannot_be_saved_stays_open() {
     type_in(&mut screen, "Nombre", "sin-descripcion");
     save_and_close(&mut screen);
     assert_eq!(screen.state().request, None);
-    assert!(screen.query_by_label("Cuándo lo usa Claude").is_some());
+    assert!(screen.query_by_label("Cuándo usarlo").is_some());
     let file = "mi-workspace/.claude/agents/sin-descripcion.md";
     assert!(!dir.path().join(file).exists());
 }
@@ -415,4 +412,34 @@ fn a_script_changed_on_disk_is_chosen_before_closing() {
         assert_eq!(read(&dir, ".claude/scripts/saluda.sh"), "echo ajeno\n");
         assert!(screen.query_by_label("Tu versión").is_some());
     }
+}
+
+#[test]
+fn broken_settings_show_where_and_are_read_again() {
+    let dir = workspace();
+    let path = dir.path().join("mi-workspace/.claude/settings.json");
+    write(
+        &path,
+        "{\n  \"attribution\": {\n    \"commit\": \"\"\n    \"pr\": \"\"\n  }\n}\n",
+    );
+    let mut screen = open(&dir, Section::Attribution);
+    picture(&mut screen, "ajustes-error");
+    assert!(
+        screen
+            .query_by_label("tiene un error en la línea 3: falta una coma.")
+            .is_some()
+    );
+    assert!(screen.query_by_label("Commits").is_none());
+    click(&mut screen, "Volver a leer");
+    screen.run_steps(3);
+    click(&mut screen, "Abrir el archivo");
+    screen.run_steps(3);
+    let request = screen.state_mut().request.take();
+    assert!(matches!(request, Some(Request::Edit(asked)) if asked == path));
+
+    // Al corregirlo, el aviso se va solo.
+    write(&path, "{}");
+    screen.run_steps(3);
+    assert!(screen.query_by_label("Volver a leer").is_none());
+    assert!(screen.query_by_label("Commits").is_some());
 }

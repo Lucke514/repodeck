@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Context, Ui};
+use eframe::egui::{Context, Label, Ui};
 use rust_i18n::t;
 
 use super::{Cx, Section};
@@ -24,9 +24,26 @@ pub struct SddSection {
     dialog: Option<Dialog>,
 }
 
+/// La skill elegida, vacía si todavía falta decir cuál, y sus carpetas.
+#[derive(Default)]
 struct Choice {
     skill: String,
     folders: [String; 3],
+}
+
+impl Choice {
+    fn is_ours(&self) -> bool {
+        self.skill == DEFAULT
+    }
+
+    /// Las carpetas escritas, con su estado.
+    fn filled(&self) -> Vec<(State, PathBuf)> {
+        let folders = State::ALL.into_iter().zip(&self.folders);
+        folders
+            .filter(|(_, folder)| !folder.trim().is_empty())
+            .map(|(state, folder)| (state, PathBuf::from(folder.trim())))
+            .collect()
+    }
 }
 
 enum Dialog {
@@ -50,9 +67,6 @@ impl SddSection {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
-        style::heading(ui, t!("sdd.title"));
-        ui.label(t!("sdd.detail"));
-        ui.add_space(8.0);
         if let Some(problem) = &self.now.problem {
             let title = t!("panel.bad_settings", file = ".claude/sdd.json");
             style::notice(ui, colors().error, title, problem.clone(), &[]);
@@ -61,30 +75,45 @@ impl SddSection {
         self.switch(ui, cx);
         ui.add_space(12.0);
         self.notices(ui, cx);
-        self.which_skill(ui, cx);
+        if self.now.on {
+            self.which_skill(ui, cx);
+        } else {
+            ui.label(t!("sdd.stay"));
+        }
+        ui.add_space(12.0);
+        self.footer(ui, cx);
     }
 
     fn switch(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
-        ui.horizontal(|ui| {
-            let mut on = self.now.on;
-            let state = if on { t!("sdd.on") } else { t!("sdd.off") };
-            if !style::switch(ui, &mut on, &t!("sdd.title")).clicked() {
+        let was_on = self.now.on;
+        let state = if was_on { t!("sdd.on") } else { t!("sdd.off") };
+        let mut on = was_on;
+        style::card(ui, |ui| {
+            // El estado ocupa siempre lo mismo, para que el interruptor no se mueva.
+            let room = 44.0 + 8.0 + 72.0;
+            let title = |ui: &mut Ui| {
+                style::heading(ui, t!("sdd.title"));
+            };
+            style::entry(ui, room, title, |ui| {
+                style::switch(ui, &mut on, &t!("sdd.use"));
                 ui.label(style::strong(state));
-                return;
-            }
-            ui.label(style::strong(state));
-            if !on {
-                cx.saved(sdd::turn_off(cx.root).map(|()| None));
-                self.refresh(cx.root);
-                return;
-            }
-            let missing = sdd::to_create(cx.root, &self.now.skill);
-            if missing.is_empty() {
-                self.turn_on(cx);
-            } else {
-                self.dialog = Some(Dialog::TurnOn(missing));
-            }
+            });
         });
+        if on == was_on {
+            return;
+        }
+        self.chosen = None;
+        if !on {
+            cx.saved(sdd::turn_off(cx.root).map(|()| None));
+            self.refresh(cx.root);
+            return;
+        }
+        let missing = sdd::to_create(cx.root, &self.now.skill);
+        if missing.is_empty() {
+            self.turn_on(cx);
+        } else {
+            self.dialog = Some(Dialog::TurnOn(missing));
+        }
     }
 
     fn turn_on(&mut self, cx: &mut Cx<'_>) {
@@ -140,50 +169,72 @@ impl SddSection {
     }
 
     fn which_skill(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
-        let others: Vec<_> = self
-            .skills
-            .iter()
-            .filter(|skill| skill.name != DEFAULT)
-            .map(|skill| skill.name.clone())
-            .collect();
         style::heading(ui, t!("sdd.which_skill"));
         ui.add_space(4.0);
-        let mut names = vec![DEFAULT];
-        names.extend(others.iter().map(String::as_str));
-        let shown = self
-            .chosen
-            .as_ref()
-            .map_or(&self.now.skill, |choice| &choice.skill);
-        let shown = shown.clone();
-        let label = t!("sdd.which_skill");
-        if let Some(index) = style::select(ui, "skill de sdd", &label, &shown, &names) {
+        if self.now.skill != DEFAULT && self.chosen.is_none() {
+            let skill = self.now.skill.clone();
+            self.choose(cx.root, &skill);
+        }
+        let is_ours = self.chosen.as_ref().is_none_or(Choice::is_ours);
+        ui.columns(if ui.available_width() > 500.0 { 2 } else { 1 }, |uis| {
+            let last = uis.len() - 1;
+            let detail = t!("sdd.ours_detail");
+            if style::option(&mut uis[0], is_ours, DEFAULT, &detail).clicked() {
+                self.choose(cx.root, DEFAULT);
+            }
+            let (other, detail) = (t!("sdd.other"), t!("sdd.other_detail"));
+            if style::option(&mut uis[last], !is_ours, &other, &detail).clicked() && is_ours {
+                self.chosen = Some(Choice::default());
+            }
+        });
+        if self.chosen.as_ref().is_some_and(|choice| !choice.is_ours()) {
+            ui.add_space(4.0);
+            style::card(ui, |ui| self.another(ui, cx));
+        }
+    }
+
+    /// Cuál es la otra skill, y dónde deja sus specs.
+    fn another(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        let others = self.skills.iter().map(|skill| skill.name.clone());
+        let others: Vec<_> = others.filter(|name| name != DEFAULT).collect();
+        let names: Vec<_> = others.iter().map(String::as_str).collect();
+        let shown = match &self.chosen {
+            Some(choice) if !choice.skill.is_empty() => choice.skill.clone(),
+            _ => t!("sdd.choose_one").into_owned(),
+        };
+        ui.label(style::strong(t!("sdd.which_skill")));
+        let load = t!("sdd.load_another");
+        let room = style::width_of(ui, &[&load]);
+        let mut picked = None;
+        let list = |ui: &mut Ui| {
+            picked = style::select(ui, "skill de sdd", &t!("sdd.which_skill"), &shown, &names);
+        };
+        style::entry(ui, room, list, |ui| {
+            if style::secondary(ui, &*load).clicked() {
+                *cx.go_to = Some(Section::Skills);
+            }
+        });
+        if let Some(index) = picked {
             self.choose(cx.root, names[index]);
-        }
-        if others.is_empty() {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(t!("sdd.no_others"));
-                if style::secondary(ui, t!("sdd.load_another")).clicked() {
-                    *cx.go_to = Some(Section::Skills);
-                }
-            });
-        }
-        if shown == DEFAULT && self.chosen.is_none() {
-            return;
-        }
-        if self.chosen.is_none() {
-            self.choose(cx.root, &shown);
         }
         let Some(choice) = &mut self.chosen else {
             return;
         };
-        if choice.skill != DEFAULT {
-            ui.add_space(8.0);
-            ui.label(t!("sdd.where_specs"));
-            for ((state, id), folder) in State::ALL
+        // Al elegirla se proponen las carpetas que ella declara.
+        if choice.skill.is_empty() {
+            return;
+        }
+        ui.add_space(4.0);
+        ui.label(style::strong(t!("sdd.where_specs")));
+        let columns = if ui.available_width() > 620.0 { 3 } else { 1 };
+        ui.columns(columns, |uis| {
+            for (index, ((state, id), folder)) in State::ALL
                 .into_iter()
                 .zip(["carpeta backlog", "carpeta en proceso", "carpeta archivo"])
                 .zip(&mut choice.folders)
+                .enumerate()
             {
+                let ui = &mut uis[index % columns];
                 let label = state_name(state);
                 style::labeled_field(ui, id, label, folder, &t!("sdd.no_folder"));
                 let path = Path::new(folder.trim());
@@ -191,43 +242,40 @@ impl SddSection {
                     ui.colored_label(colors().error, t!("sdd.outside"));
                 }
             }
-        }
-        let folders: Vec<_> = State::ALL
-            .into_iter()
-            .zip(&choice.folders)
-            .filter(|(_, folder)| !folder.trim().is_empty())
-            .map(|(state, folder)| (state, PathBuf::from(folder.trim())))
-            .collect();
-        let is_ours = choice.skill == DEFAULT;
-        let is_same = choice.skill == self.now.skill && (is_ours || folders == self.now.folders);
-        let is_valid = is_ours
-            || folders
-                .iter()
-                .all(|(_, path)| sdd::is_inside(cx.root, path));
-        if is_same {
-            if is_ours {
-                self.chosen = None;
-            }
-            return;
-        }
-        ui.add_space(4.0);
-        let skill = choice.skill.clone();
-        let (use_it, cancel) = ui
-            .horizontal(|ui| {
-                let use_it = style::primary(ui, is_valid, t!("sdd.use_this")).clicked();
-                (use_it, style::secondary(ui, t!("confirm.cancel")).clicked())
-            })
-            .inner;
-        if use_it {
-            let folders = (!is_ours).then_some(&folders[..]);
-            let done = sdd::turn_on(cx.root, &skill, folders);
+        });
+    }
+
+    /// Para quién vale, y guardar o descartar la skill elegida.
+    fn footer(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        let folders = self.chosen.as_ref().map(Choice::filled).unwrap_or_default();
+        let is_dirty = self.chosen.as_ref().is_some_and(|choice| {
+            choice.skill != self.now.skill || (!choice.is_ours() && folders != self.now.folders)
+        });
+        let (discard, save) = (t!("panel.discard"), t!("panel.save"));
+        let room = style::width_of(ui, &[&discard, &save]);
+        let content = |ui: &mut Ui| {
+            ui.add(Label::new(t!("sdd.for_all")).wrap());
+        };
+        let is_valid = self.chosen.as_ref().is_some_and(|choice| {
+            let mut paths = folders.iter().map(|(_, path)| path);
+            choice.is_ours()
+                || (!choice.skill.is_empty() && paths.all(|path| sdd::is_inside(cx.root, path)))
+        });
+        let (cancel, save) = style::entry(ui, room, content, |ui| {
+            let cancel = ui.add_enabled_ui(is_dirty, |ui| style::secondary(ui, &*discard));
+            let save = style::primary(ui, is_dirty && is_valid, &*save).clicked();
+            (cancel.inner.clicked(), save)
+        });
+        if cancel {
+            self.chosen = None;
+        } else if save && let Some(choice) = &self.chosen {
+            let folders = (!choice.is_ours()).then_some(&folders[..]);
+            let done = sdd::turn_on(cx.root, &choice.skill, folders);
             if done.is_ok() {
                 self.chosen = None;
             }
             cx.saved(done.map(|()| None));
             self.refresh(cx.root);
-        } else if cancel {
-            self.chosen = None;
         }
     }
 
@@ -259,12 +307,14 @@ impl SddSection {
                     style::title(ui, t!("sdd.turn_on_title"));
                     ui.label(t!("sdd.turn_on_detail"));
                     for path in &paths {
+                        ui.add_space(4.0);
                         ui.label(style::code(path.display().to_string()));
+                        style::rule(ui);
                     }
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                    style::buttons(ui, |ui| {
                         go = style::primary(ui, true, t!("sdd.turn_on")).clicked();
+                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
                     });
                 });
                 if go {
@@ -296,9 +346,9 @@ impl SddSection {
                         let lines = crate::core::diff::changes(&old, new, 2);
                         style::diff_view(ui, "versión nueva", &lines, height);
                     }
-                    ui.horizontal(|ui| {
-                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                    style::buttons(ui, |ui| {
                         go = style::primary(ui, true, t!("sdd.update")).clicked();
+                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
                     });
                 });
                 if go {

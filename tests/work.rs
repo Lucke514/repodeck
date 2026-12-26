@@ -30,6 +30,7 @@ printf '%s\n' "$@" > ROOT/args-$here.tmp; echo "clave=${REPODECK_KEY:+si}" >> RO
 mv ROOT/args-$here.tmp ROOT/args-$here
 echo "$here" >> ROOT/opened
 line=$(printf '%s\n' "$@" | sed -n "s/.*\"command\":\"cat > '\([^']*\)'\".*/\1/p")
+url=$(printf '%s\n' "$@" | sed -n 's/.*"url":"\(http[^"]*\)".*/\1/p' | head -1)
 say() { printf '\033]7501;state=%s:app=claude-code%s\033\\' "$1" "$2"; }
 say idle
 echo "claude en $here"
@@ -46,6 +47,11 @@ while :; do
         titulo) printf '\033]0;✳ %s\007' "$rest" ;;
         datos) printf '%s' "$rest" > "$line" ;;
         dice) echo "$rest" ;;
+        menu) clear; printf '%s\n' "$rest" ' ❯ 1. Yes' '   2. No' ;;
+        limpia) clear ;;
+        avisa) { /usr/bin/curl -s -H "authorization: Bearer $REPODECK_KEY" -d "$rest" "$url" > ROOT/respuesta-$here.tmp
+            mv ROOT/respuesta-$here.tmp ROOT/respuesta-$here; } & ;;
+        escucha) read -r heard; printf '%s' "$heard" > ROOT/oido-$here ;;
         sale) exit $rest ;;
         esac
     fi
@@ -543,6 +549,251 @@ fn everything_is_reached_with_the_keyboard() {
     assert!(!harness.get_by_label("Specs").is_focused());
 }
 
+/// Lo que Claude Code avisa cuando pide permiso para usar una herramienta.
+fn asks(tool: &str, input: &serde_json::Value) -> String {
+    let event = serde_json::json!({
+        "hook_event_name": "PermissionRequest",
+        "tool_name": tool,
+        "tool_input": input,
+        "permission_suggestions": [{"type": "setMode", "mode": "acceptEdits", "destination": "localSettings"}],
+    });
+    format!("avisa {event}")
+}
+
+/// Lo que recibió Claude Code como respuesta.
+fn decision(setup: &Setup, harness: &mut Harness<'_, App>) -> serde_json::Value {
+    let path = setup.computer.path("respuesta-api");
+    let answered = wait(|| {
+        harness.step();
+        path.exists()
+    });
+    assert!(answered, "sin respuesta: {:#?}", on_screen(harness));
+    let answer: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    fs::remove_file(path).unwrap();
+    answer["hookSpecificOutput"]["decision"].clone()
+}
+
+/// Guarda lo conversado como Claude Code, y le avisa a la app dónde está.
+fn talk(setup: &Setup, lines: &[serde_json::Value]) {
+    let path = setup.dir.path().join("conversacion.jsonl");
+    let lines: Vec<_> = lines.iter().map(|line| format!("{line}\n")).collect();
+    fs::write(&path, lines.concat()).unwrap();
+    let event = serde_json::json!({"hook_event_name": "Stop", "transcript_path": path});
+    setup.order("api", &format!("avisa {event}"));
+}
+
+fn used(id: &str, name: &str, input: &serde_json::Value, cwd: &Path) -> serde_json::Value {
+    let part = serde_json::json!({"type": "tool_use", "id": id, "name": name, "input": input});
+    serde_json::json!({"type": "assistant", "cwd": cwd, "message": {"content": [part]}})
+}
+
+fn result(id: &str, content: &str, details: serde_json::Value) -> serde_json::Value {
+    let part = serde_json::json!({"type": "tool_result", "tool_use_id": id, "content": content});
+    serde_json::json!({"type": "user", "message": {"content": [part]}, "toolUseResult": details})
+}
+
+/// La conversación del diseño.
+fn sample(root: &Path) -> Vec<serde_json::Value> {
+    let (api, web) = (
+        root.join("api/src/pedidos/pedido.entity.ts"),
+        root.join("web/app/pedidos/page.tsx"),
+    );
+    let patch = serde_json::json!({"structuredPatch": [{"oldStart": 18, "newStart": 18,
+        "lines": ["   total: number;", "+  @Column({ default: 'CLP' })", "+  moneda: string;"]}]});
+    vec![
+        serde_json::json!({"type": "user", "message": {"content": "Agrega el campo «moneda» a los pedidos en api y muéstralo en web"}}),
+        serde_json::json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Reviso primero cómo están los pedidos en los dos repos."}]}}),
+        used("1", "Read", &serde_json::json!({"file_path": api}), root),
+        used("2", "Read", &serde_json::json!({"file_path": web}), root),
+        result("1", "x", serde_json::Value::Null),
+        result("2", "x", serde_json::Value::Null),
+        used(
+            "3",
+            "Edit",
+            &serde_json::json!({"file_path": api, "old_string": "a", "new_string": "b"}),
+            root,
+        ),
+        result("3", "listo", patch),
+        used(
+            "4",
+            "Bash",
+            &serde_json::json!({"command": "npm test"}),
+            &root.join("api"),
+        ),
+        result("4", "", serde_json::Value::Null),
+    ]
+}
+
+#[test]
+fn the_conversation_shows_what_was_done_and_long_outputs_are_cut() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "agrega moneda", Some("api"));
+    // Lo que se pidió se ve antes de que Claude Code lo anote.
+    expect_part(&mut harness, "> agrega moneda");
+    let mut lines = sample(&root);
+    let output: Vec<_> = (1..=140).map(|n| format!("linea {n}.")).collect();
+    let command = serde_json::json!({"command": "npm test -- --verbose"});
+    lines.push(used("5", "Bash", &command, &root.join("api")));
+    lines.push(result("5", &output.join("\n"), serde_json::Value::Null));
+    talk(&setup, &lines);
+    for part in [
+        "muéstralo en web",
+        "Reviso primero",
+        "Leer web/app/pedidos/page.tsx",
+        "@Column({ default: 'CLP' })",
+        "Ejecutar npm test",
+        "sin errores",
+        "linea 12.",
+        "Faltan 128 líneas",
+    ] {
+        expect_part(&mut harness, part);
+    }
+    assert!(
+        !on_screen(&harness)
+            .iter()
+            .any(|text| text.contains("linea 13."))
+    );
+    click(&mut harness, "Ver todo");
+    expect_part(&mut harness, "linea 140.");
+    click(&mut harness, "Ver menos");
+    expect(&mut harness, "Faltan 128 líneas");
+}
+
+#[test]
+fn a_permission_is_answered_in_the_conversation() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    let edit = asks(
+        "Edit",
+        &serde_json::json!({"file_path": root.join("web/page.tsx"), "old_string": "a", "new_string": "b"}),
+    );
+
+    setup.order("api", &edit);
+    expect_part(&mut harness, "¿Edito web/page.tsx?");
+    click(&mut harness, "Sí");
+    assert_eq!(decision(&setup, &mut harness)["behavior"], "allow");
+    harness.run_steps(3);
+    assert!(!has(&harness, "Sí"));
+
+    // Con el teclado, y solo por esta sesión aunque Claude Code proponga guardarlo.
+    setup.order("api", &edit);
+    expect_part(&mut harness, "¿Edito web/page.tsx?");
+    harness.key_press(Key::ArrowDown);
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let answer = decision(&setup, &mut harness);
+    assert_eq!(answer["updatedPermissions"][0]["destination"], "session");
+
+    // Lo que se escribe es un «no» con lo que hay que cambiar.
+    setup.order("api", &edit);
+    expect_part(&mut harness, "¿Edito web/page.tsx?");
+    harness.event(eframe::egui::Event::Text("usa otro nombre".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let answer = decision(&setup, &mut harness);
+    assert_eq!(answer["behavior"], "deny");
+    assert_eq!(answer["message"], "usa otro nombre");
+}
+
+#[test]
+fn several_questions_are_answered_one_by_one() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    let option = |name: &str| serde_json::json!({"label": name, "description": "x"});
+    let input = serde_json::json!({"questions": [
+        {"question": "¿Dónde?", "options": [option("En cada pedido"), option("En la cuenta")]},
+        {"question": "¿Cuáles?", "multiSelect": true, "options": [option("CLP"), option("USD"), option("EUR")]},
+        {"question": "¿Cuándo?", "options": [option("Hoy"), option("Mañana")]},
+    ]});
+    setup.order("api", &asks("AskUserQuestion", &input));
+    expect(&mut harness, "¿Dónde?");
+    // El número de la opción también la elige.
+    harness.event(eframe::egui::Event::Text("2".into()));
+    expect(&mut harness, "¿Cuáles?");
+    click(&mut harness, "EUR");
+    click(&mut harness, "CLP");
+    click(&mut harness, "Responder");
+    expect(&mut harness, "¿Cuándo?");
+    harness.event(eframe::egui::Event::Text("el lunes".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let answers = &decision(&setup, &mut harness)["updatedInput"]["answers"];
+    let expected = serde_json::json!({"¿Dónde?": "En la cuenta", "¿Cuáles?": "CLP, EUR", "¿Cuándo?": "el lunes"});
+    assert_eq!(*answers, expected);
+}
+
+#[test]
+fn what_only_the_terminal_can_answer_takes_the_person_there_and_back() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    let trust = "Responde aquí. Claude Code pide confiar en esta carpeta.";
+    setup.order("api", "menu Do you trust the files in this folder?");
+    expect(&mut harness, trust);
+    setup.order("api", "limpia");
+    let back = wait(|| {
+        harness.step();
+        !has(&harness, trust)
+    });
+    assert!(back);
+    expect_part(&mut harness, "· claude");
+
+    // Quien vuelve sin responder se queda en la conversación.
+    setup.order("api", "menu Do you trust the files in this folder?");
+    expect(&mut harness, trust);
+    click(&mut harness, "Volver a la conversación");
+    expect_part(&mut harness, "· claude");
+    std::thread::sleep(Duration::from_millis(1200));
+    harness.run_steps(5);
+    assert!(!has(&harness, trust));
+}
+
+#[test]
+fn a_request_written_in_the_conversation_reaches_claude() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    setup.order("api", "escucha");
+    harness.event(eframe::egui::Event::Text("sigue con web".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let heard = setup.computer.path("oido-api");
+    let arrived = wait(|| {
+        harness.step();
+        heard.exists()
+    });
+    assert!(arrived);
+    assert!(
+        fs::read_to_string(heard)
+            .unwrap()
+            .ends_with("sigue con web")
+    );
+    expect_part(&mut harness, "> sigue con web");
+    // La misma línea sirve para escribirle a la terminal cuando se elige verla.
+    click(&mut harness, "Terminal");
+    harness.run_steps(3);
+    assert!(
+        !on_screen(&harness)
+            .iter()
+            .any(|text| text.contains("· claude"))
+    );
+    click(&mut harness, "Conversación");
+    expect_part(&mut harness, "· claude");
+}
+
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn screenshots() {
@@ -566,7 +817,7 @@ fn screenshots() {
         .with_pixels_per_point(1.5)
         .wgpu()
         .build_eframe(|cc| {
-            App::with_environment(&cc.egui_ctx, Some(&saved), Some(root), environment)
+            App::with_environment(&cc.egui_ctx, Some(&saved), Some(root.clone()), environment)
         });
     let shot = |harness: &mut Harness<'_, App>, name: &str| {
         let start = Instant::now();
@@ -596,7 +847,11 @@ fn screenshots() {
         "api",
         r#"datos {"model":{"id":"claude-opus-5-6","display_name":"Opus 5.6"},"effort":{"level":"high"},"context_window":{"used_percentage":42}}"#,
     );
+    talk(&setup, &sample(&root));
     setup.order("api", "permiso");
+    let page = root.join("web/app/pedidos/page.tsx");
+    let page = serde_json::json!({"file_path": page, "old_string": "  <Total valor={pedido.total} />", "new_string": "  <Total valor={pedido.total} moneda={pedido.moneda} />"});
+    setup.order("api", &asks("Edit", &page));
     setup.order("mi-workspace", "termina");
     shot(&mut harness, "agente");
     click(&mut harness, "@ana");

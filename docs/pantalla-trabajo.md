@@ -6,8 +6,8 @@
 ## Qué hace
 
 Trabajas en varios workspaces a la vez, cada uno en su pestaña, con varios agentes en cada uno. Un agente es
-Claude Code sin modificar, en su terminal y con tu cuenta. RepoDeck muestra cuál te espera y deja cambiar los
-ajustes de uno sin tocar los demás.
+Claude Code sin modificar, en una terminal y con tu cuenta. RepoDeck muestra lo conversado y cuál te espera, y
+deja cambiar los ajustes de uno sin tocar los demás.
 
 ## Cómo se usa
 
@@ -27,6 +27,7 @@ ajustes de uno sin tocar los demás.
 El encabezado muestra el modelo, el esfuerzo, los permisos y el contexto usado, según lo que informa Claude
 Code. «De siempre» significa que no lo elegiste y Claude Code todavía no lo dice.
 
+- **Conversación** o **Terminal:** son dos vistas del mismo agente. Cambia entre ellas cuando quieras.
 - **Cambiar los ajustes:** pulsa cualquiera de los tres. Valen solo para ese agente. La sesión se cierra y se
   vuelve a abrir con la misma conversación, así que los permisos que diste «en esta sesión» se piden de nuevo.
   Si Claude está trabajando, el cambio espera a que termine y se puede cancelar.
@@ -34,6 +35,14 @@ Code. «De siempre» significa que no lo elegiste y Claude Code todavía no lo d
 - **Detener:** corta la sesión. Después puedes retomarla.
 
 El modo que nunca pregunta (`bypassPermissions`) no se ofrece.
+
+### La conversación
+
+Muestra lo que pediste, lo que Claude respondió y lo que hizo: archivos que leyó, líneas que cambió y comandos.
+
+- Escribe abajo y presiona Enter para enviar (con Shift, agrega una línea). Con Esc interrumpes a Claude.
+- Los permisos y las preguntas se responden ahí mismo: elige una opción o escribe tu respuesta.
+- Lo que solo se responde en Claude Code, como confiar en la carpeta, muestra la terminal. Después puedes volver.
 
 ### La barra lateral
 
@@ -78,18 +87,20 @@ RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
 - el identificador de la conversación (`--session-id` o `--resume`) y el pedido;
 - lo que el workspace entrega a cada repo (ver el [README](../README.md#qué-llega-a-cada-repo));
 - el tema `dark-ansi` (o `light-ansi` con Catppuccin Latte), para que use los colores de la terminal;
-- avisos (hooks) al enviar un pedido y al terminar, a un servidor que solo escucha en tu computador. Su clave
-  va en la variable `REPODECK_KEY`, no en los argumentos;
+- avisos (hooks) al enviar un pedido, al terminar y al pedir permiso o preguntar, a un servidor que solo
+  escucha en tu computador. Su clave va en la variable `REPODECK_KEY`, no en los argumentos;
 - una línea de estado que anota el modelo, el esfuerzo y el contexto en una carpeta temporal solo tuya. Si
   tenías una propia, se sigue ejecutando.
+
+La conversación se lee del archivo que Claude Code guarda en tu computador (en `~/.claude/projects`).
 
 Tus ajustes de Claude Code y los del workspace no cambian.
 
 ## Qué queda guardado
 
 De cada conversación, en los datos de la app en tu computador: identificador, título, workspace, carpeta, rama
-y fecha. Se guardan hasta 500. Si Claude Code no le puso título, es el comienzo de tu primer pedido. Lo
-conversado no se guarda.
+y fecha. Se guardan hasta 500. Si Claude Code no le puso título, es el comienzo de tu primer pedido.
+RepoDeck no guarda lo conversado.
 
 ## Lo que conviene saber
 

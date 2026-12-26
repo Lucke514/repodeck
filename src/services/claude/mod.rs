@@ -4,8 +4,12 @@
 //! No sabe nada de la interfaz. Quien la use la dibuja con `terminal` y la mantiene al día con
 //! `poll`.
 
+mod ask;
+mod dialogue;
 mod hooks;
+mod log;
 mod options;
+mod screen;
 mod status_line;
 
 use std::path::PathBuf;
@@ -16,18 +20,22 @@ use rust_i18n::t;
 
 use crate::core::claude_settings;
 use crate::core::theme;
+use crate::core::transcript::Block;
 use crate::services::launch;
 use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
 
-use hooks::{Event, Hooks};
+use hooks::Event;
 use status_line::StatusLine;
 
+pub use ask::{Ask, Response};
+pub use dialogue::Dialogue;
 pub use options::{Effort, MODELS, Mode, Options, is_model};
+pub use screen::Demand;
 pub use status_line::{Facts, Model};
 
 /// Los pasos de los que Claude Code avisa.
-const EVENTS: [&str; 2] = ["UserPromptSubmit", "Stop"];
+const EVENTS: [&str; 3] = ["UserPromptSubmit", "Stop", "PermissionRequest"];
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
 const CLOSING: Duration = Duration::from_secs(5);
 /// Si termina antes de esto al abrirla con un pedido escrito, no aceptó la opción.
@@ -49,8 +57,13 @@ pub enum Start {
     New(String),
     /// Con un pedido escrito y sin enviar.
     Draft(String),
-    /// Una conversación que Claude Code ya tiene, con su título.
-    Resume { id: String, title: String },
+    /// Una conversación que Claude Code ya tiene, con su título y lo que se le pide al volver, si
+    /// hay algo.
+    Resume {
+        id: String,
+        title: String,
+        prompt: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,7 +92,6 @@ pub struct Session {
     /// Un cambio que espera a que Claude termine.
     pending: Option<Options>,
     reopening: Option<Reopening>,
-    hooks: Option<Hooks>,
     status_line: Option<StatusLine>,
     /// Cuándo se miró por última vez.
     looked_at: Instant,
@@ -93,6 +105,7 @@ pub struct Session {
     /// El pedido con que se abrió, sin enviar.
     draft: Option<String>,
     opened: Instant,
+    dialogue: Dialogue,
 }
 
 struct Reopening {
@@ -116,10 +129,9 @@ impl Session {
         let mut launch = launch::claude(&place.root, &place.cwd);
         let settings = &mut launch.settings;
         // Sin alguno de estos dos la sesión funciona igual, y muestra menos.
-        let waker = ctx.clone();
-        let hooks = Hooks::start(move || waker.request_repaint()).ok();
-        if let Some(hooks) = &hooks {
-            settings.insert("hooks".into(), hooks.setting(&EVENTS));
+        let mut dialogue = Dialogue::new(ctx);
+        if let Some(setting) = dialogue.setting(&EVENTS) {
+            settings.insert("hooks".into(), setting);
         }
         let status_line = hooks::random().and_then(|name| StatusLine::new(&name)).ok();
         if let Some(line) = &status_line {
@@ -132,6 +144,7 @@ impl Session {
         argv.extend(launch.arguments());
         argv.extend(options.arguments());
         let mut draft = None;
+        let mut asked = String::new();
         let (title, talked) = match start {
             Start::Draft(prompt) => {
                 argv.extend(["--session-id".into(), id.clone()]);
@@ -145,20 +158,27 @@ impl Session {
                 let prompt = prompt.trim();
                 if !prompt.is_empty() {
                     argv.extend(["--".into(), prompt.to_owned()]);
+                    asked = prompt.to_owned();
                 }
                 (beginning(prompt), !prompt.is_empty())
             }
-            Start::Resume { id, title } => {
+            Start::Resume { id, title, prompt } => {
+                dialogue.recall(&id);
                 argv.extend(["--resume".into(), id]);
+                if !prompt.is_empty() {
+                    argv.extend(["--".into(), prompt.clone()]);
+                    asked = prompt;
+                }
                 (title, true)
             }
         };
         let argv: Vec<_> = argv.iter().map(String::as_str).collect();
         let mut command = tools.command(&argv).drawn_for(theme::current());
-        if let Some(hooks) = &hooks {
-            command = command.env(hooks::KEY, &hooks.key);
+        if let Some((name, key)) = dialogue.variable() {
+            command = command.env(name, key);
         }
         let terminal = Terminal::spawn(ctx, command, &place.cwd).map_err(|err| failed(&err))?;
+        dialogue.opened_with(&asked);
         Ok(Self {
             terminal,
             warning: launch.warning,
@@ -168,7 +188,6 @@ impl Session {
             options,
             pending: None,
             reopening: None,
-            hooks,
             status_line,
             looked_at: Instant::now(),
             facts: Facts::default(),
@@ -178,6 +197,7 @@ impl Session {
             title,
             draft,
             opened: Instant::now(),
+            dialogue,
         })
     }
 
@@ -185,12 +205,7 @@ impl Session {
     pub fn poll(&mut self, ctx: &Context) {
         self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
-        let events: Vec<_> = self
-            .hooks
-            .iter()
-            .flat_map(|hooks| hooks.events.try_iter())
-            .collect();
-        for event in events {
+        for event in self.dialogue.hear(&self.terminal) {
             self.hear(&event);
         }
         if self.looked_at.elapsed() >= LOOK_EVERY {
@@ -198,6 +213,11 @@ impl Session {
             if let Some(facts) = self.status_line.as_mut().and_then(StatusLine::changed) {
                 self.learn(facts);
             }
+            let activity = self.activity();
+            // Mientras se cierra, lo que muestre la terminal ya no espera a nadie.
+            let is_busy = activity == Activity::Working || self.reopening.is_some();
+            let is_blocked = matches!(activity, Activity::Waiting(_));
+            self.dialogue.look(&self.terminal, is_busy, is_blocked);
         }
         let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
         if !busy
@@ -228,6 +248,57 @@ impl Session {
         None
     }
 
+    /// Lo conversado.
+    pub fn blocks(&self) -> &[Block] {
+        self.dialogue.blocks()
+    }
+
+    /// Lo que se envió y Claude Code todavía no recibe.
+    pub fn sent(&self) -> impl Iterator<Item = &str> {
+        self.dialogue.sent()
+    }
+
+    /// El pedido con que se abrió, todavía sin enviar.
+    pub fn draft(&self) -> Option<&str> {
+        self.draft.as_deref()
+    }
+
+    /// Lo que espera a la persona.
+    pub fn ask(&self) -> Option<&Ask> {
+        self.dialogue.ask()
+    }
+
+    pub fn respond(&mut self, response: Response) {
+        self.dialogue.respond(response);
+    }
+
+    /// Lo que solo se puede responder en la terminal.
+    pub fn demand(&self) -> Option<Demand> {
+        self.dialogue.demand()
+    }
+
+    /// Le envía un pedido, como si la persona lo escribiera en la terminal.
+    pub fn say(&mut self, ctx: &Context, text: &str) {
+        // Borra el pedido con que se abrió, si todavía está escrito.
+        let written = self.draft.take().unwrap_or_default();
+        self.dialogue.say(ctx, &self.terminal, text, &written);
+    }
+
+    /// Sigue una sesión que terminó, con un pedido más.
+    pub fn resume_with(&mut self, prompt: String) {
+        self.pending = None;
+        let start = match self.same() {
+            Start::Resume { id, title, .. } => Start::Resume { id, title, prompt },
+            _ => Start::New(prompt),
+        };
+        self.reopen(self.current(), start);
+    }
+
+    /// Detiene lo que está haciendo, sin cerrarlo.
+    pub fn interrupt(&self) {
+        self.terminal.send(vec![0x1b]);
+    }
+
     fn hear(&mut self, event: &Event) {
         if event.name == "UserPromptSubmit" {
             self.talked = true;
@@ -254,6 +325,7 @@ impl Session {
             self.id.clone_from(id);
             self.title.clear();
             self.talked = false;
+            self.dialogue.recall(id);
         }
         if let Some(name) = &facts.name {
             self.title.clone_from(name);
@@ -386,6 +458,7 @@ impl Session {
             Start::Resume {
                 id: self.id.clone(),
                 title: self.title().to_owned(),
+                prompt: String::new(),
             }
         } else {
             Start::New(String::new())

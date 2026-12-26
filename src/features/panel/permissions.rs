@@ -197,7 +197,7 @@ impl Permissions {
         let is_wide = ui.available_width() > 820.0;
         if is_wide {
             ui.columns(2, |columns| {
-                columns[0].set_max_width(columns[0].available_width() - 12.0);
+                columns[0].set_max_width(columns[0].available_width() - 16.0);
                 self.settings(&mut columns[0]);
                 self.rules(&mut columns[1]);
             });
@@ -245,7 +245,14 @@ impl Permissions {
             ui.horizontal(|ui| {
                 ui.label(style::strong(title.clone()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.push_id(id, |ui| scope_choice(ui, &mut setting.scope));
+                    let names = Scope::ALL.map(scope_name);
+                    let current = Some(setting.scope as usize);
+                    let chosen = ui.push_id(id, |ui| {
+                        style::small_choices(ui, &[&names[0], &names[1]], current)
+                    });
+                    if let Some(index) = chosen.inner {
+                        setting.scope = Scope::ALL[index];
+                    }
                 });
             });
             value_choice(ui, id, &title, options, setting, free);

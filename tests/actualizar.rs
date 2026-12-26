@@ -316,7 +316,7 @@ fn an_open_terminal_is_never_cut_without_asking() {
     assert_eq!(window.reopen.requested(), None);
 
     window.click("Reiniciar para actualizar");
-    window.expect("Esto corta 1 terminal.");
+    window.expect("Se corta 1 terminal.");
     window.click("Seguir trabajando");
     assert_eq!(window.reopen.requested(), None);
 

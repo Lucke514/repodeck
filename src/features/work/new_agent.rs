@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use eframe::egui::{
-    self, Align, ComboBox, Context, Id, Key, Layout, Modifiers, Response, RichText, TextEdit, Ui,
+    self, Align, Context, Id, Key, Layout, Modifiers, Response, RichText, TextEdit, Ui,
     accesskit::Role,
 };
 use rust_i18n::t;
@@ -16,9 +16,10 @@ use crate::core::claude_settings;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::core::git::RepoState;
+use crate::core::i18n;
 use crate::features::action::{Action, AgentAction};
 use crate::services::claude::{Effort, MODELS, Mode, Options, Start};
-use crate::ui::style;
+use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
 
 /// Lo que se va llenando.
@@ -58,8 +59,7 @@ impl Form {
         }));
     }
 
-    fn prompt(&mut self, ui: &mut Ui, id: &'static str) -> Response {
-        let hint = t!("new_agent.hint");
+    fn prompt(&mut self, ui: &mut Ui, id: &'static str, hint: &str) -> Response {
         let edit = TextEdit::multiline(&mut self.prompt)
             .id(Id::unique(id))
             .hint_text(hint)
@@ -77,56 +77,111 @@ impl Form {
     fn place(&mut self, ui: &mut Ui, desk: &Desk, width: f32) -> Response {
         let whole = t!("new_agent.whole");
         let shown = self.repo.clone().unwrap_or_else(|| whole.to_string());
-        ComboBox::from_id_salt("donde")
-            .width(width)
-            .selected_text(style::strong(shown))
-            .show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.repo, None, &*whole);
-                for repo in &desk.workspace.repos {
-                    // Los que no se han clonado no tienen carpeta donde trabajar.
-                    if !matches!(desk.states.get(&repo.name), Some(RepoState::Missing)) {
-                        let value = Some(repo.name.clone());
-                        ui.selectable_value(&mut self.repo, value, &repo.name);
-                    }
+        style::list(ui, "donde", Closed::Field(width), shown, |ui| {
+            ui.selectable_value(&mut self.repo, None, &*whole);
+            for repo in &desk.workspace.repos {
+                // Los que no se han clonado no tienen carpeta donde trabajar.
+                if !matches!(desk.states.get(&repo.name), Some(RepoState::Missing)) {
+                    let value = Some(repo.name.clone());
+                    ui.selectable_value(&mut self.repo, value, &repo.name);
                 }
-            })
-            .response
+            }
+        })
     }
 
     fn model(&mut self, ui: &mut Ui, width: f32) -> Response {
-        let options = MODELS.map(|alias| (alias.to_owned(), settings::model(alias)));
-        let default = usual(self.defaults.model.as_deref().map(settings::model));
-        pick(
-            ui,
-            "modelo",
-            width,
-            &mut self.options.model,
-            &options,
-            &default,
-        )
+        let shown = self.model_name();
+        style::list(ui, "modelo", Closed::Field(width), shown, |ui| {
+            self.models(ui);
+        })
     }
 
     fn effort(&mut self, ui: &mut Ui, width: f32) -> Response {
-        let options = Effort::ALL.map(|effort| (effort, settings::effort(effort)));
-        let default = usual(self.defaults.effort.map(settings::effort));
-        let effort = &mut self.options.effort;
-        pick(ui, "esfuerzo", width, effort, &options, &default)
+        let shown = self.effort_name();
+        style::list(ui, "esfuerzo", Closed::Field(width), shown, |ui| {
+            self.efforts(ui);
+        })
     }
 
     fn mode(&mut self, ui: &mut Ui, width: f32) -> Response {
+        let shown = self.mode_name();
+        style::list(ui, "permisos", Closed::Field(width), shown, |ui| {
+            self.modes(ui);
+        })
+    }
+
+    /// El modelo, el esfuerzo y los permisos en una sola lista, que cerrada los resume.
+    fn all(&mut self, ui: &mut Ui, width: f32) -> Response {
+        let Options {
+            model,
+            effort,
+            mode,
+        } = self.options.clone().or(self.defaults.clone());
+        let known = [
+            model.as_deref().map(settings::model),
+            effort.map(|effort| {
+                let effort = settings::effort(effort).to_lowercase();
+                t!("agent.effort", effort = effort).into_owned()
+            }),
+            mode.map(|mode| settings::mode(mode).to_lowercase()),
+        ];
+        let known: Vec<_> = known.into_iter().flatten().collect();
+        let shown = match known.is_empty() {
+            true => t!("new_agent.usual_settings").into_owned(),
+            false => known.join(", "),
+        };
+        style::list(ui, "ajustes", Closed::Several(width), shown, |ui| {
+            ui.set_min_width(260.0);
+            ui.label(t!("settings.model"));
+            self.models(ui);
+            ui.separator();
+            ui.label(t!("settings.effort_title"));
+            self.efforts(ui);
+            ui.separator();
+            ui.label(t!("settings.mode_title"));
+            self.modes(ui);
+        })
+    }
+
+    fn models(&mut self, ui: &mut Ui) {
+        let default = usual(self.defaults.model.as_deref().map(settings::model));
+        let options = MODELS.map(|alias| (alias.to_owned(), settings::model(alias)));
+        pick(ui, &mut self.options.model, &options, &default);
+    }
+
+    fn efforts(&mut self, ui: &mut Ui) {
+        let default = usual(self.defaults.effort.map(settings::effort));
+        let options = Effort::ALL.map(|effort| (effort, settings::effort(effort)));
+        pick(ui, &mut self.options.effort, &options, &default);
+    }
+
+    fn modes(&mut self, ui: &mut Ui) {
+        let default = self.usual_mode();
         let options = Mode::ALL.map(|mode| (mode, settings::mode(mode)));
-        let default = match self.defaults.mode.map(settings::mode) {
+        pick(ui, &mut self.options.mode, &options, &default);
+    }
+
+    fn model_name(&self) -> String {
+        let default = || usual(self.defaults.model.as_deref().map(settings::model)).into_owned();
+        let chosen = self.options.model.as_deref();
+        chosen.map_or_else(default, settings::model)
+    }
+
+    fn effort_name(&self) -> String {
+        let default = || usual(self.defaults.effort.map(settings::effort)).into_owned();
+        self.options.effort.map_or_else(default, settings::effort)
+    }
+
+    fn mode_name(&self) -> String {
+        let default = || self.usual_mode().into_owned();
+        self.options.mode.map_or_else(default, settings::mode)
+    }
+
+    fn usual_mode(&self) -> Cow<'static, str> {
+        match self.defaults.mode.map(settings::mode) {
             Some(name) => t!("new_agent.from_workspace_mode", name = name),
             None => t!("new_agent.usual_mode"),
-        };
-        pick(
-            ui,
-            "permisos",
-            width,
-            &mut self.options.mode,
-            &options,
-            &default,
-        )
+        }
     }
 }
 
@@ -155,65 +210,73 @@ fn usual(from_workspace: Option<String>) -> Cow<'static, str> {
     }
 }
 
-/// Una lista para elegir, con lo del workspace como primera opción.
+/// Lo que se puede elegir, con lo del workspace como primera opción.
 fn pick<T: Clone + PartialEq>(
     ui: &mut Ui,
-    id: &str,
-    width: f32,
     chosen: &mut Option<T>,
     options: &[(T, String)],
     default: &str,
-) -> Response {
-    let shown = chosen
-        .as_ref()
-        .and_then(|chosen| options.iter().find(|(value, _)| value == chosen))
-        .map_or_else(|| default.to_owned(), |(_, name)| name.clone());
-    ComboBox::from_id_salt(id)
-        .width(width)
-        .selected_text(style::strong(shown))
-        .show_ui(ui, |ui| {
-            ui.selectable_value(chosen, None, default);
-            for (value, name) in options {
-                ui.selectable_value(chosen, Some(value.clone()), name);
-            }
-        })
-        .response
+) {
+    ui.selectable_value(chosen, None, default);
+    for (value, name) in options {
+        ui.selectable_value(chosen, Some(value.clone()), name);
+    }
 }
+
+/// Uno de los ajustes del formulario, del ancho que se le dé.
+type Control = fn(&mut Form, &mut Ui, &Desk, f32) -> Response;
 
 /// La ventana. Responde `true` cuando hay que cerrarla.
 pub fn dialog(ctx: &Context, form: &mut Form, desk: &Desk, actions: &mut Vec<Action>) -> bool {
-    let modal = style::modal(ctx, "nuevo-agente", 520.0, |ui| {
+    let modal = style::modal(ctx, "nuevo-agente", 640.0, |ui| {
+        ui.spacing_mut().item_spacing.y = 14.0;
         ui.label(
             RichText::new(t!("work.new_agent"))
-                .size(18.0)
+                .size(22.0)
                 .color(colors().strong),
         );
-        let label = ui.label(style::strong(t!("new_agent.what")));
-        let prompt = form.prompt(ui, "pedido").labelled_by(label.id);
+        let prompt = ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            let label = ui.label(style::strong(t!("new_agent.what")));
+            form.prompt(ui, "pedido", &t!("new_agent.example"))
+                .labelled_by(label.id)
+        });
+        let prompt = prompt.inner;
         // El foco parte en el pedido, una sola vez.
         if prompt.has_focus() {
             form.is_ready = true;
         } else if !form.is_ready {
             prompt.request_focus();
         }
-        ui.add_space(4.0);
-        egui::Grid::new("ajustes")
-            .num_columns(2)
-            .spacing([12.0, 8.0])
-            .show(ui, |ui| {
-                let width = 300.0;
-                let mut row = |name, control: &mut dyn FnMut(&mut Ui) -> Response| {
-                    let label = ui.label(style::strong(name));
-                    control(ui).labelled_by(label.id);
-                    ui.end_row();
-                };
-                row(t!("new_agent.where"), &mut |ui| form.place(ui, desk, width));
-                row(t!("settings.model"), &mut |ui| form.model(ui, width));
-                row(t!("settings.effort_title"), &mut |ui| {
-                    form.effort(ui, width)
-                });
-                row(t!("settings.mode_title"), &mut |ui| form.mode(ui, width));
+        let width = (ui.available_width() - 14.0) / 2.0;
+        let mut row = |controls: [(Cow<'_, str>, Control); 2]| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 14.0;
+                for (name, control) in controls {
+                    ui.vertical(|ui| {
+                        ui.set_width(width);
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        let label = ui.label(style::strong(name));
+                        control(form, ui, desk, width).labelled_by(label.id);
+                    });
+                }
             });
+        };
+        row([
+            (t!("new_agent.where"), Form::place),
+            (t!("settings.model"), |form, ui, _, width| {
+                form.model(ui, width)
+            }),
+        ]);
+        row([
+            (t!("settings.effort_title"), |form, ui, _, width| {
+                form.effort(ui, width)
+            }),
+            (t!("settings.mode_title"), |form, ui, _, width| {
+                form.mode(ui, width)
+            }),
+        ]);
+        ui.label(i18n::count("new_agent.note", desk.workspace.repos.len()));
         ui.add_space(8.0);
         let (mut start, mut cancel) = (submitted(ui), false);
         style::trailing(ui, |ui| {
@@ -268,25 +331,26 @@ fn start_form<'a>(
                 }
                 ui.add_space(12.0);
                 style::card(ui, |ui| {
-                    let prompt = form.prompt(ui, "pedido-inicio");
+                    let prompt = form.prompt(ui, "pedido-inicio", &t!("new_agent.hint"));
                     style::name(&prompt, Role::MultilineTextInput, &t!("new_agent.what"));
-                    ui.horizontal_wrapped(|ui| {
-                        let list = |response: &Response, name: &str| {
-                            style::name(response, Role::ComboBox, name);
-                        };
-                        list(&form.place(ui, desk, 170.0), &t!("new_agent.where"));
-                        list(&form.model(ui, 170.0), &t!("settings.model"));
-                        list(&form.effort(ui, 150.0), &t!("settings.effort_title"));
-                        list(&form.mode(ui, 150.0), &t!("settings.mode_title"));
+                    let start = t!("new_agent.start");
+                    let room = style::width_of(ui, &[&start]);
+                    let lists = |ui: &mut Ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            let place = form.place(ui, desk, 210.0);
+                            style::name(&place, Role::ComboBox, &t!("new_agent.where"));
+                            let settings = form.all(ui, 210.0);
+                            style::name(&settings, Role::ComboBox, &t!("new_agent.settings"));
+                        });
+                    };
+                    let start = style::entry(ui, room, lists, |ui| {
+                        style::primary(ui, true, start.clone()).clicked()
                     });
-                    style::trailing(ui, |ui| {
-                        let start = style::primary(ui, true, t!("new_agent.start")).clicked();
-                        // Con una ventana encima, el atajo es de ella.
-                        let alone = ui.memory(|memory| memory.top_modal_layer().is_none());
-                        if start || (alone && submitted(ui)) {
-                            form.start(desk, actions);
-                        }
-                    });
+                    // Con una ventana encima, el atajo es de ella.
+                    let alone = ui.memory(|memory| memory.top_modal_layer().is_none());
+                    if start || (alone && submitted(ui)) {
+                        form.start(desk, actions);
+                    }
                 });
                 let last: Vec<_> = last.take(3).collect();
                 if last.is_empty() {
@@ -324,6 +388,7 @@ pub fn conversation_row(
                     start: Start::Resume {
                         id: conversation.id.clone(),
                         title: conversation.title.clone(),
+                        prompt: String::new(),
                     },
                 }));
             }

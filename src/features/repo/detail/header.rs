@@ -91,7 +91,7 @@ pub fn branch_chip(ui: &mut Ui, name: &str) {
         .rect_stroke(rect, 13.0, stroke, StrokeKind::Inside);
     let middle = rect.center().y;
     let icon = egui::Rect::from_center_size(pos2(rect.left() + 17.0, middle), Vec2::splat(16.0));
-    Icon::Branch.paint(ui.painter(), icon, colors().text);
+    Icon::Branch.paint(ui.painter(), icon, colors().accent);
     let elided = text.elided;
     let at = pos2(rect.left() + 32.0, middle - text.size().y / 2.0);
     ui.painter().galley(at, text, colors().strong);
@@ -190,7 +190,7 @@ fn pull_buttons(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>) {
     });
     let (can_pull, can_choose) = (idle && reason.is_none(), idle && others);
 
-    let size = vec2(92.0, 34.0);
+    let size = vec2(54.0, 34.0);
     let chevron_size = vec2(32.0, 34.0);
     ui.allocate_ui_with_layout(
         vec2(size.x + chevron_size.x + 1.0, 34.0),
@@ -201,6 +201,7 @@ fn pull_buttons(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>) {
                 can_pull,
                 Button::new(style::strong(t!("sidebar.pull")))
                     .fill(colors().button)
+                    .stroke(Stroke::NONE)
                     .corner_radius(CornerRadius {
                         nw: 6,
                         sw: 6,

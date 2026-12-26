@@ -326,6 +326,16 @@ pub fn specs(root: &Path, folders: &[(State, PathBuf)]) -> Specs {
     found
 }
 
+/// Cuántas specs del workspace están en proceso.
+pub fn in_progress(root: &Path) -> usize {
+    let found = specs(root, &read(root).folders);
+    let doing = found.by_state.iter();
+    doing
+        .filter(|(state, _)| *state == State::InProgress)
+        .map(|(_, specs)| specs.len())
+        .sum()
+}
+
 fn in_folder(folder: &Path) -> Vec<Spec> {
     let mut specs: Vec<_> = fs::read_dir(folder)
         .into_iter()
