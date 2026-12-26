@@ -37,10 +37,10 @@ impl WorkspaceState {
     }
 
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) {
-        if let Some(private) = self.asking.poll() {
-            if let Some((_, answer)) = &mut self.private {
-                *answer = private;
-            }
+        if let Some(private) = self.asking.poll()
+            && let Some((_, answer)) = &mut self.private
+        {
+            *answer = private;
         }
         let Some(overview) = self.reading.poll() else {
             return;
