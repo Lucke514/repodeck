@@ -16,33 +16,15 @@ use eframe::egui::{
 
 use super::Terminal;
 use super::input::{Mouse, encode_key, encode_mouse, encode_paste};
+use crate::style::{self, ANSI};
 
 const FONT_SIZE: f32 = 13.0;
 const PADDING: f32 = 8.0;
 
-pub const BACKGROUND: Color32 = Color32::from_rgb(0x16, 0x18, 0x1d);
-const FOREGROUND: Color32 = Color32::from_rgb(0xd7, 0xda, 0xe0);
-const CURSOR: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
-const SELECTION: Color32 = Color32::from_rgb(0x35, 0x44, 0x5e);
-
-const ANSI: [Color32; 16] = [
-    Color32::from_rgb(0x2a, 0x2e, 0x37),
-    Color32::from_rgb(0xe0, 0x6c, 0x75),
-    Color32::from_rgb(0x98, 0xc3, 0x79),
-    Color32::from_rgb(0xe5, 0xc0, 0x7b),
-    Color32::from_rgb(0x61, 0xaf, 0xef),
-    Color32::from_rgb(0xc6, 0x78, 0xdd),
-    Color32::from_rgb(0x56, 0xb6, 0xc2),
-    Color32::from_rgb(0xc8, 0xcc, 0xd4),
-    Color32::from_rgb(0x7a, 0x82, 0x90),
-    Color32::from_rgb(0xf0, 0x8a, 0x92),
-    Color32::from_rgb(0xb1, 0xd8, 0x96),
-    Color32::from_rgb(0xf2, 0xd3, 0x9a),
-    Color32::from_rgb(0x8a, 0xc6, 0xf7),
-    Color32::from_rgb(0xd9, 0x9a, 0xea),
-    Color32::from_rgb(0x7f, 0xcd, 0xd7),
-    Color32::from_rgb(0xff, 0xff, 0xff),
-];
+const BACKGROUND: Color32 = style::CARD;
+const FOREGROUND: Color32 = style::TEXT;
+const CURSOR: Color32 = style::ACCENT;
+const SELECTION: Color32 = style::SELECTED;
 
 /// Color de un índice de la paleta de la terminal.
 pub fn palette(index: usize) -> Color32 {

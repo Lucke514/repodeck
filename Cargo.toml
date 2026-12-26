@@ -12,6 +12,8 @@ eframe = { version = "0.38.1", features = ["persistence"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 jsonc-parser = { version = "0.34.2", features = ["cst", "serde_json"] }
 libc = "0.2"
+# La misma que usa alacritty_terminal: sus tipos son parte de lo que hay que implementar.
+polling = "3"
 rfd = "0.18.0"
 rust-i18n = "4.2.4"
 serde = { version = "1", features = ["derive"] }

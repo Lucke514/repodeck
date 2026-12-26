@@ -1,13 +1,14 @@
 //! Un proceso en un PTY con su pantalla emulada por `alacritty_terminal`.
 
 mod input;
+mod signals;
 mod view;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
@@ -19,6 +20,10 @@ use alacritty_terminal::term::{self, Term};
 use alacritty_terminal::tty::{self, Shell};
 use alacritty_terminal::vte::ansi::Rgb;
 use eframe::egui;
+
+use signals::{Signal, Watched};
+
+pub use signals::{Need, Report, State};
 
 const INITIAL_SIZE: WindowSize = WindowSize {
     num_lines: 24,
@@ -32,14 +37,22 @@ const INITIAL_SIZE: WindowSize = WindowSize {
 pub struct Command {
     program: String,
     args: Vec<String>,
+    env: Vec<(String, String)>,
 }
 
 impl Command {
+    /// Suma una variable de entorno.
+    pub fn env(mut self, name: &str, value: &str) -> Self {
+        self.env.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
     /// Shell interactivo del usuario.
     pub fn shell() -> Self {
         Self {
             program: user_shell(),
             args: vec!["-l".into()],
+            env: Vec::new(),
         }
     }
 
@@ -52,7 +65,11 @@ impl Command {
     /// Lo mismo, con un shell determinado.
     pub fn with_shell(shell: &str, argv: &[&str]) -> Self {
         let (program, args) = login_shell(shell, "exec \"$@\"", argv);
-        Self { program, args }
+        Self {
+            program,
+            args,
+            env: Vec::new(),
+        }
     }
 
     /// Un programa tal cual, sin shell de por medio.
@@ -60,6 +77,7 @@ impl Command {
         Self {
             program: program.to_owned(),
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            env: Vec::new(),
         }
     }
 }
@@ -154,9 +172,12 @@ pub struct Terminal {
     term: Arc<FairMutex<Term<Proxy>>>,
     pty: EventLoopSender,
     events: Receiver<Event>,
+    reports: Receiver<Report>,
+    ended: Option<Receiver<()>>,
     size: Arc<Mutex<WindowSize>>,
     status: Status,
     title: Option<String>,
+    report: Option<Report>,
     /// Texto que el programa pidió copiar (OSC 52), pendiente de pasar al portapapeles.
     clipboard: Option<String>,
     /// Fracción de línea acumulada al desplazar con trackpad.
@@ -167,7 +188,7 @@ pub struct Terminal {
 
 impl Terminal {
     pub fn spawn(ctx: &egui::Context, command: Command, cwd: &Path) -> io::Result<Self> {
-        let env = HashMap::from(
+        let mut env = HashMap::from(
             [
                 ("TERM", "xterm-256color"),
                 ("COLORTERM", "truecolor"),
@@ -175,6 +196,7 @@ impl Terminal {
             ]
             .map(|(key, value)| (key.to_owned(), value.to_owned())),
         );
+        env.extend(command.env);
         let options = tty::Options {
             shell: Some(Shell::new(command.program, command.args)),
             working_directory: Some(cwd.to_owned()),
@@ -198,6 +220,16 @@ impl Terminal {
         let term = Term::new(term::Config::default(), &grid, proxy.clone());
         let term = Arc::new(FairMutex::new(term));
 
+        let (report, reports) = channel();
+        let (gone, ended) = channel();
+        let answering = proxy.clone();
+        let pty = Watched::new(pty, gone, move |signal| match signal {
+            Signal::Query => answering.reply(signals::SUPPORTED.to_owned()),
+            Signal::Report(new) => {
+                let _ = report.send(new);
+                answering.ctx.request_repaint();
+            }
+        })?;
         let event_loop = EventLoop::new(term.clone(), proxy.clone(), pty, true, false)?;
         let pty = event_loop.channel();
         let _ = proxy.pty.set(event_loop.channel());
@@ -207,9 +239,12 @@ impl Terminal {
             term,
             pty,
             events,
+            reports,
+            ended: Some(ended),
             size,
             status: Status::Running,
             title: None,
+            report: None,
             clipboard: None,
             scroll: 0.0,
             preedit: String::new(),
@@ -228,6 +263,21 @@ impl Terminal {
                 _ => {}
             }
         }
+        if let Some(report) = self.reports.try_iter().last() {
+            self.report = Some(report);
+        }
+    }
+
+    /// El último estado que informó el programa, si entiende el protocolo.
+    pub fn report(&self) -> Option<&Report> {
+        self.report.as_ref()
+    }
+
+    /// Termina el proceso, como al cerrar cualquier terminal. Su última pantalla sigue a la vista.
+    pub fn stop(&mut self) -> Stopping {
+        let _ = self.pty.send(Msg::Shutdown);
+        self.status = Status::Exited(Some(0));
+        Stopping(self.ended.take())
     }
 
     pub fn status(&self) -> Status {
@@ -280,6 +330,18 @@ impl Terminal {
         if self.is_running() {
             let _ = self.pty.send(Msg::Resize(new));
         }
+    }
+}
+
+/// Un proceso que se está cerrando.
+pub struct Stopping(Option<Receiver<()>>);
+
+impl Stopping {
+    /// El proceso ya terminó y no va a escribir nada más.
+    pub fn is_done(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_none_or(|ended| ended.try_recv() == Err(TryRecvError::Disconnected))
     }
 }
 

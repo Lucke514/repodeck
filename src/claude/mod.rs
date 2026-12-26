@@ -1,0 +1,469 @@
+//! Una sesión normal de Claude Code: el programa sin modificar, en su propia terminal, con la
+//! cuenta de la persona. RepoDeck elige con qué opciones se abre y escucha lo que informa.
+//!
+//! No sabe nada de la interfaz. Quien la use la dibuja con `terminal` y la mantiene al día con
+//! `poll`.
+
+mod hooks;
+mod options;
+mod status_line;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use eframe::egui::Context;
+use rust_i18n::t;
+
+use crate::claude_settings;
+use crate::launch;
+use crate::terminal::{Need, State, Status, Stopping, Terminal};
+use crate::tools::Tools;
+
+use hooks::{Event, Hooks};
+use status_line::StatusLine;
+
+pub use options::{Effort, MODELS, Mode, Options, is_model};
+pub use status_line::{Facts, Model};
+
+/// Los pasos de los que Claude Code avisa.
+const EVENTS: [&str; 2] = ["UserPromptSubmit", "Stop"];
+/// Los colores de la terminal, en vez de los propios de Claude Code. Rige solo en la sesión.
+const THEME: &str = "dark-ansi";
+/// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
+const CLOSING: Duration = Duration::from_secs(5);
+/// Cada cuánto se mira si la línea de estado trajo algo nuevo.
+const LOOK_EVERY: Duration = Duration::from_millis(300);
+const TITLE: usize = 60;
+
+/// Dónde trabaja: un repo del workspace `root`, o el workspace completo.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub root: PathBuf,
+    pub cwd: PathBuf,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// Con lo primero que se le pide, o vacío.
+    New(String),
+    /// Una conversación que Claude Code ya tiene, con su título.
+    Resume { id: String, title: String },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Activity {
+    /// Está abierta y no informa más.
+    Open,
+    Idle,
+    Working,
+    Waiting(Need),
+    Done,
+    /// Falló o terminó con error.
+    Cut,
+    /// Terminó sin problemas.
+    Closed,
+}
+
+pub struct Session {
+    pub terminal: Terminal,
+    /// Algo no se pudo preparar al abrirla.
+    pub warning: Option<String>,
+    tools: Tools,
+    place: Place,
+    id: String,
+    /// Lo que se eligió al abrirla.
+    options: Options,
+    /// Un cambio que espera a que Claude termine.
+    pending: Option<Options>,
+    reopening: Option<Reopening>,
+    hooks: Option<Hooks>,
+    status_line: Option<StatusLine>,
+    /// Cuándo se miró por última vez.
+    looked_at: Instant,
+    facts: Facts,
+    mode: Option<Mode>,
+    /// Quedó rigiendo algo distinto de lo pedido.
+    unmet: bool,
+    /// Ya tiene algo que retomar.
+    talked: bool,
+    title: String,
+}
+
+struct Reopening {
+    stopping: Stopping,
+    since: Instant,
+    start: Start,
+}
+
+impl Session {
+    pub fn open(
+        ctx: &Context,
+        tools: &Tools,
+        place: Place,
+        options: Options,
+        start: Start,
+    ) -> Result<Self, String> {
+        let id = match &start {
+            Start::New(_) => new_id().map_err(|err| failed(&err))?,
+            Start::Resume { id, .. } => id.clone(),
+        };
+        let mut launch = launch::claude(&place.root, &place.cwd);
+        let settings = &mut launch.settings;
+        settings.insert("theme".into(), THEME.into());
+        // Sin alguno de estos dos la sesión funciona igual, y muestra menos.
+        let waker = ctx.clone();
+        let hooks = Hooks::start(move || waker.request_repaint()).ok();
+        if let Some(hooks) = &hooks {
+            settings.insert("hooks".into(), hooks.setting(&EVENTS));
+        }
+        let status_line = hooks::random().and_then(|name| StatusLine::new(&name)).ok();
+        if let Some(line) = &status_line {
+            let personal = claude_settings::personal_dir();
+            let own = status_line::own(&place.cwd, personal.as_deref());
+            settings.insert("statusLine".into(), line.setting(own));
+        }
+
+        let mut argv = vec!["claude".to_owned()];
+        argv.extend(launch.arguments());
+        argv.extend(options.arguments());
+        let (title, talked) = match start {
+            Start::New(prompt) => {
+                argv.extend(["--session-id".into(), id.clone()]);
+                let prompt = prompt.trim();
+                if !prompt.is_empty() {
+                    argv.extend(["--".into(), prompt.to_owned()]);
+                }
+                (beginning(prompt), !prompt.is_empty())
+            }
+            Start::Resume { id, title } => {
+                argv.extend(["--resume".into(), id]);
+                (title, true)
+            }
+        };
+        let argv: Vec<_> = argv.iter().map(String::as_str).collect();
+        let mut command = tools.command(&argv);
+        if let Some(hooks) = &hooks {
+            command = command.env(hooks::KEY, &hooks.key);
+        }
+        let terminal = Terminal::spawn(ctx, command, &place.cwd).map_err(|err| failed(&err))?;
+        Ok(Self {
+            terminal,
+            warning: launch.warning,
+            tools: tools.clone(),
+            place,
+            id,
+            options,
+            pending: None,
+            reopening: None,
+            hooks,
+            status_line,
+            looked_at: Instant::now(),
+            facts: Facts::default(),
+            mode: None,
+            unmet: false,
+            talked,
+            title,
+        })
+    }
+
+    /// Pone al día lo que informó Claude Code, y hace los cambios que esperaban.
+    pub fn poll(&mut self, ctx: &Context) {
+        self.terminal.poll();
+        self.talked |= self.activity() == Activity::Working;
+        let events: Vec<_> = self
+            .hooks
+            .iter()
+            .flat_map(|hooks| hooks.events.try_iter())
+            .collect();
+        for event in events {
+            self.hear(&event);
+        }
+        if self.looked_at.elapsed() >= LOOK_EVERY {
+            self.looked_at = Instant::now();
+            if let Some(facts) = self.status_line.as_mut().and_then(StatusLine::changed) {
+                self.learn(facts);
+            }
+        }
+        let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
+        if !busy
+            && self.reopening.is_none()
+            && let Some(options) = self.pending.take()
+        {
+            self.reopen(options, self.same());
+        }
+        self.finish_reopening(ctx);
+    }
+
+    fn hear(&mut self, event: &Event) {
+        if event.name == "UserPromptSubmit" {
+            self.talked = true;
+            if self.title.is_empty()
+                && let Some(prompt) = event.data["prompt"].as_str()
+            {
+                self.title = beginning(prompt);
+            }
+        }
+        if let Some(mode) = event.data["permission_mode"].as_str() {
+            let is_first = self.mode.is_none();
+            self.mode = Mode::from_code(mode);
+            if is_first && self.options.mode.is_some() {
+                self.unmet |= self.options.mode != self.mode;
+            }
+        }
+    }
+
+    fn learn(&mut self, facts: Facts) {
+        if let Some(id) = &facts.session
+            && *id != self.id
+        {
+            // Otra conversación en la misma sesión, por ejemplo después de `/clear`.
+            self.id.clone_from(id);
+            self.title.clear();
+            self.talked = false;
+        }
+        if let Some(name) = &facts.name {
+            self.title.clone_from(name);
+        }
+        if self.facts == Facts::default() {
+            let other_model = match (&self.options.model, &facts.model) {
+                (Some(chosen), Some(model)) => !is_model(&model.id, chosen),
+                _ => false,
+            };
+            let other_effort = self.options.effort.is_some() && facts.effort != self.options.effort;
+            self.unmet |= other_model || other_effort;
+        }
+        self.facts = facts;
+    }
+
+    pub fn activity(&self) -> Activity {
+        match self.terminal.status() {
+            Status::Exited(Some(0)) => return Activity::Closed,
+            Status::Exited(_) => return Activity::Cut,
+            Status::Running => {}
+        }
+        match self.terminal.report().map(|report| report.state) {
+            None => Activity::Open,
+            Some(State::Idle) => Activity::Idle,
+            Some(State::Working) => Activity::Working,
+            Some(State::Done) => Activity::Done,
+            Some(State::Blocked(need)) => Activity::Waiting(need),
+            Some(State::Error) => Activity::Cut,
+        }
+    }
+
+    /// Por qué se cortó, si lo dijo.
+    pub fn reason(&self) -> Option<String> {
+        if self.terminal.is_running() {
+            return self.terminal.report()?.message.clone();
+        }
+        let text = self.terminal.text();
+        let last = text.lines().map(str::trim).rfind(|line| !line.is_empty());
+        last.map(str::to_owned)
+    }
+
+    /// Claude Code ya no tiene esta conversación.
+    pub fn is_forgotten(&self) -> bool {
+        self.activity() == Activity::Cut && self.terminal.text().contains("No conversation found")
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub fn place(&self) -> &Place {
+        &self.place
+    }
+
+    pub fn facts(&self) -> &Facts {
+        &self.facts
+    }
+
+    /// Hay una conversación que se puede retomar.
+    pub fn has_talked(&self) -> bool {
+        self.talked
+    }
+
+    /// El que le da Claude Code o la persona; si no hay, el comienzo del pedido. Vacío, si todavía
+    /// no hay ninguno.
+    pub fn title(&self) -> &str {
+        if self.facts.name.is_none()
+            && let Some(title) = self.terminal.title().and_then(own_title)
+        {
+            return title;
+        }
+        &self.title
+    }
+
+    /// Lo que rige: lo que informa Claude Code y, mientras no informe, lo que se eligió.
+    pub fn current(&self) -> Options {
+        let model = match (&self.facts.model, &self.options.model) {
+            (Some(model), Some(chosen)) if is_model(&model.id, chosen) => Some(chosen.clone()),
+            (Some(model), _) => Some(model.id.clone()),
+            (None, chosen) => chosen.clone(),
+        };
+        Options {
+            model,
+            effort: self.facts.effort.or(self.options.effort),
+            mode: self.mode.or(self.options.mode),
+        }
+    }
+
+    pub fn is_unmet(&self) -> bool {
+        self.unmet
+    }
+
+    pub fn pending(&self) -> Option<&Options> {
+        self.pending.as_ref()
+    }
+
+    pub fn is_reopening(&self) -> bool {
+        self.reopening.is_some()
+    }
+
+    /// Cambia los ajustes solo de esta sesión, cuando Claude termine lo que está haciendo.
+    pub fn change(&mut self, options: Options) {
+        self.pending = Some(options);
+    }
+
+    pub fn cancel_change(&mut self) {
+        self.pending = None;
+    }
+
+    /// Cierra y vuelve a abrir con la misma conversación.
+    pub fn resume(&mut self) {
+        self.pending = None;
+        self.reopen(self.current(), self.same());
+    }
+
+    /// Cierra y abre una conversación nueva, con los mismos ajustes.
+    pub fn start_over(&mut self) {
+        self.pending = None;
+        self.reopen(self.current(), Start::New(String::new()));
+    }
+
+    pub fn stop(&mut self) {
+        self.pending = None;
+        self.reopening = None;
+        self.terminal.stop();
+    }
+
+    fn same(&self) -> Start {
+        if self.talked {
+            Start::Resume {
+                id: self.id.clone(),
+                title: self.title().to_owned(),
+            }
+        } else {
+            Start::New(String::new())
+        }
+    }
+
+    fn reopen(&mut self, options: Options, start: Start) {
+        self.options = options;
+        self.reopening = Some(Reopening {
+            stopping: self.terminal.stop(),
+            since: Instant::now(),
+            start,
+        });
+    }
+
+    /// La anterior tiene que haber terminado: las dos escriben la misma conversación.
+    fn finish_reopening(&mut self, ctx: &Context) {
+        let Some(reopening) = &self.reopening else {
+            return;
+        };
+        if !reopening.stopping.is_done() && reopening.since.elapsed() < CLOSING {
+            ctx.request_repaint_after(Duration::from_millis(30));
+            return;
+        }
+        let Some(Reopening { start, .. }) = self.reopening.take() else {
+            return;
+        };
+        let (place, options) = (self.place.clone(), self.options.clone());
+        match Self::open(ctx, &self.tools, place, options, start) {
+            Ok(session) => *self = session,
+            Err(err) => self.warning = Some(err),
+        }
+    }
+}
+
+fn failed(err: &std::io::Error) -> String {
+    t!("error.terminal", err = err).into_owned()
+}
+
+/// El título que Claude Code le puso a la terminal, sin su adorno. Nada, si es el genérico.
+fn own_title(title: &str) -> Option<&str> {
+    if !title.chars().any(char::is_alphanumeric) {
+        return None;
+    }
+    let title = title.trim();
+    let title = match title.split_once(' ') {
+        Some((mark, rest)) if !mark.chars().any(char::is_alphanumeric) => rest.trim(),
+        _ => title,
+    };
+    let generic = ["claude", "claude code"].contains(&&*title.to_lowercase());
+    (!generic).then_some(title)
+}
+
+/// La primera línea de un pedido, para usarla de título.
+fn beginning(prompt: &str) -> String {
+    let line = prompt.trim().lines().next().unwrap_or_default();
+    if line.chars().count() <= TITLE {
+        return line.to_owned();
+    }
+    let cut: String = line.chars().take(TITLE).collect();
+    let whole = cut.rsplit_once(' ').map_or(&*cut, |(whole, _)| whole);
+    format!("{whole}…")
+}
+
+/// Un identificador como los que pide Claude Code: un UUID versión 4.
+fn new_id() -> std::io::Result<String> {
+    let hex = hooks::random()?;
+    Ok(format!(
+        "{}-{}-4{}-8{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[13..16],
+        &hex[17..20],
+        &hex[20..]
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_generic_title_is_no_title() {
+        assert_eq!(own_title("✳ Claude Code"), None);
+        assert_eq!(own_title("claude"), None);
+        assert_eq!(
+            own_title("⠂ Moneda en los pedidos"),
+            Some("Moneda en los pedidos")
+        );
+        assert_eq!(
+            own_title("Moneda en los pedidos"),
+            Some("Moneda en los pedidos")
+        );
+        assert_eq!(own_title("✳ "), None);
+    }
+
+    #[test]
+    fn a_long_request_is_cut_at_a_word() {
+        assert_eq!(beginning("  hola\nchao"), "hola");
+        let long = "agrega el campo moneda a los pedidos y muéstralo en la web cuanto antes";
+        assert_eq!(
+            beginning(long),
+            "agrega el campo moneda a los pedidos y muéstralo en la web…"
+        );
+    }
+
+    #[test]
+    fn ids_look_like_uuids_and_never_repeat() {
+        let id = new_id().unwrap();
+        let parts: Vec<_> = id.split('-').map(str::len).collect();
+        assert_eq!(parts, [8, 4, 4, 4, 12]);
+        assert_eq!(id.as_bytes()[14], b'4');
+        assert_ne!(id, new_id().unwrap());
+    }
+}
