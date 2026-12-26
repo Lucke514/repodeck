@@ -10,6 +10,7 @@ use serde_json::Value;
 use super::files::{self, Files, Scope};
 use crate::claude_settings::{Edit, EditError};
 use crate::style;
+use crate::theme::colors;
 
 const MODEL: &[&str] = &["model"];
 const LANGUAGE: &[&str] = &["language"];
@@ -332,9 +333,9 @@ impl Permissions {
 /// Devuelve si la persona la quita.
 fn rule_row(ui: &mut Ui, rule: &mut Rule) -> bool {
     let color = match rule.kind {
-        Kind::Allow => style::OK,
-        Kind::Ask => style::WARN,
-        Kind::Deny => style::ERROR,
+        Kind::Allow => colors().ok,
+        Kind::Ask => colors().warn,
+        Kind::Deny => colors().error,
     };
     ui.horizontal(|ui| {
         ui.colored_label(color, rule.kind.name());

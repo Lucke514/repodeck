@@ -19,7 +19,7 @@ use comun::{Saved, click, expect, has, wait};
 /// Encuentra su borrador en los permisos que recibe, anota el turno como lo haría el hook y
 /// escribe según el pedido. Después cada línea que recibe es otro turno.
 const FAKE_CLAUDE: &str = r##"#!/bin/sh
-printf '%s\n' "$@" > "$HOME/argumentos"
+printf '%s\n' "$@" > "$HOME/$(basename "$(dirname "$PWD")")"
 for arg; do
   found=$(printf '%s' "$arg" | sed -n 's|.*"Read(/\(/[^*]*\)/\*\*)".*|\1|p')
   [ -n "$found" ] && draft=$found
@@ -118,6 +118,12 @@ impl Case {
         click(&mut self.screen, button);
     }
 
+    /// Con qué abrieron Claude la última vez en este workspace.
+    fn arguments(&self) -> String {
+        let folder = self.root.parent().unwrap().file_name().unwrap();
+        fs::read_to_string(home().join(folder)).unwrap_or_default()
+    }
+
     fn read(&self, file: &str) -> String {
         fs::read_to_string(self.root.join(file)).unwrap_or_default()
     }
@@ -144,7 +150,7 @@ fn a_skill_is_defined_by_talking_and_saved_after_reviewing_it() {
     expect(&mut case.screen, "respuestas-api");
     case.picture("crear-skill");
     assert_eq!(case.read(".claude/skills/respuestas-api/SKILL.md"), "");
-    let arguments = fs::read_to_string(home().join("argumentos")).unwrap();
+    let arguments = case.arguments();
     assert!(arguments.contains("--strict-mcp-config"), "{arguments}");
 
     // Salir con un borrador pregunta primero, y no pierde nada si la persona se arrepiente.
@@ -235,8 +241,7 @@ fn when_claude_closes_the_draft_stays_and_can_be_retried() {
     click(&mut case.screen, "Intentar de nuevo");
     assert!(wait(|| {
         case.screen.step();
-        let arguments = fs::read_to_string(home().join("argumentos")).unwrap_or_default();
-        arguments.starts_with("--resume")
+        case.arguments().starts_with("--resume")
     }));
     click(&mut case.screen, "Cancelar");
     expect(&mut case.screen, "Pídele un cambio a Claude");

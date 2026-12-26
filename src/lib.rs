@@ -23,6 +23,7 @@ pub mod skills;
 pub mod specs_view;
 mod style;
 pub mod terminal;
+mod theme;
 pub mod tools;
 mod welcome;
 pub mod workspace;

@@ -517,6 +517,7 @@
     "url_invalid": "The repo URL isn't valid",
     "url_credentials": "The URL contains credentials and the manifest is versioned: remove them",
     "run_git": "couldn't run git: %{err}",
-    "remove": "Couldn't remove %{path}: %{err}"
+    "remove": "Couldn't remove %{path}: %{err}",
+    "folder_twice": "You picked two repos for the folder “%{name}”"
   }
 }

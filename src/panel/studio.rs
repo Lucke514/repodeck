@@ -20,6 +20,7 @@ use crate::draft::{Content, Draft, Goal, Grant, Suggestion};
 use crate::github::in_background;
 use crate::skills::{self, File, Review};
 use crate::terminal::Terminal;
+use crate::theme::colors;
 use crate::{agents, launch, style};
 
 /// Cada cuánto se mira el borrador.
@@ -82,7 +83,7 @@ impl Ask {
         ui.add_space(8.0);
         if self.has_key == Some(true) {
             let detail = t!("studio.api_key_detail");
-            style::notice(ui, style::WARN, t!("studio.api_key"), detail, &[]);
+            style::notice(ui, colors().warn, t!("studio.api_key"), detail, &[]);
             ui.add_space(8.0);
         }
         let ready = !self.text.trim().is_empty();
@@ -472,7 +473,7 @@ impl Talk {
                 if !self.terminal.is_running() {
                     let retry = t!("studio.retry");
                     let detail = t!("studio.closed_detail");
-                    if style::notice(ui, style::WARN, t!("studio.closed"), detail, &[&retry])
+                    if style::notice(ui, colors().warn, t!("studio.closed"), detail, &[&retry])
                         .is_some()
                     {
                         self.retry(ui.ctx(), cx);
@@ -494,7 +495,7 @@ impl Talk {
                 .show(ui, |ui| {
                     ui.add_space(2.0);
                     if let Some(err) = &self.error {
-                        style::notice(ui, style::ERROR, t!("panel.not_saved"), err.clone(), &[]);
+                        style::notice(ui, colors().error, t!("panel.not_saved"), err.clone(), &[]);
                         ui.add_space(8.0);
                     }
                     self.draft(ui);
@@ -532,7 +533,7 @@ impl Talk {
                 });
             }
             Content::Problem(err) => {
-                style::notice(ui, style::ERROR, t!("studio.not_ready"), err.clone(), &[]);
+                style::notice(ui, colors().error, t!("studio.not_ready"), err.clone(), &[]);
             }
             Content::Skill(skill) => {
                 ui.label(style::code(&skill.name));
@@ -551,7 +552,7 @@ impl Talk {
                 if self.draft.goal == Goal::Agent {
                     let agent = agents::parse(name.into(), text);
                     if let Some(problem) = &agent.problem {
-                        style::notice(ui, style::WARN, problem.clone(), "", &[]);
+                        style::notice(ui, colors().warn, problem.clone(), "", &[]);
                     }
                     agents_section::details(ui, &agent);
                 } else {
@@ -602,7 +603,7 @@ impl Talk {
         let name = name.to_string_lossy().into_owned();
         ui.label(style::code(&name));
         if let Some(err) = &editor.error {
-            style::notice(ui, style::ERROR, t!("panel.not_saved"), err.clone(), &[]);
+            style::notice(ui, colors().error, t!("panel.not_saved"), err.clone(), &[]);
         }
         if editor.theirs.is_some() {
             ui.label(t!("studio.claude_changed_it"));
@@ -693,7 +694,7 @@ impl Talk {
                 }
             }
             if let Some(err) = &saving.error {
-                style::notice(ui, style::ERROR, t!("panel.not_saved"), err.clone(), &[]);
+                style::notice(ui, colors().error, t!("panel.not_saved"), err.clone(), &[]);
             }
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
@@ -747,7 +748,7 @@ impl Card<'_> {
             style::diff_view(ui, &path, &lines, 320.0);
             if let Some(problem) = &suggestion.problem {
                 let title = t!("studio.cannot_apply");
-                style::notice(ui, style::ERROR, title, problem.clone(), &[]);
+                style::notice(ui, colors().error, title, problem.clone(), &[]);
             } else if suggestion.grants.is_empty() {
                 let mut on = !self.left_out.contains(&suggestion.path);
                 if ui
@@ -764,7 +765,7 @@ impl Card<'_> {
                         Grant::Mcp => t!("studio.grants_mcp"),
                         Grant::Environment => t!("studio.grants_env"),
                     };
-                    review::mark(ui, style::WARN, text, "");
+                    review::mark(ui, colors().warn, text, "");
                 }
                 let mut on = self.granted.contains(&suggestion.path);
                 let text = t!("studio.include_anyway", file = path);
@@ -778,12 +779,12 @@ impl Card<'_> {
 
 fn about_skill(ui: &mut Ui, skill: &Review) {
     if let Some(warning) = &skill.warning {
-        review::mark(ui, style::WARN, warning, "");
+        review::mark(ui, colors().warn, warning, "");
     }
     if skills::check_name(&skill.name).is_err() {
         review::mark(
             ui,
-            style::WARN,
+            colors().warn,
             t!("skills.bad_name", name = skill.name),
             "",
         );

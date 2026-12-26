@@ -10,6 +10,7 @@ use super::files;
 use crate::config_file::{ConfigFile, SaveError};
 use crate::diff::{self, Piece};
 use crate::style;
+use crate::theme::colors;
 
 /// Donde Claude Code busca las instrucciones de una carpeta.
 const PLACES: [&str; 2] = ["CLAUDE.md", ".claude/CLAUDE.md"];
@@ -112,7 +113,7 @@ impl Instructions {
         });
         if let Some(problem) = &self.problem {
             let title = t!("panel.cannot_read_file");
-            style::notice(ui, style::ERROR, title, problem.clone(), &[]);
+            style::notice(ui, colors().error, title, problem.clone(), &[]);
         }
         let Some(doc) = self.docs.get_mut(self.current) else {
             return;
@@ -136,7 +137,7 @@ impl Instructions {
                     .id(egui::Id::unique("instrucciones"))
                     .code_editor()
                     .lock_focus(false)
-                    .background_color(style::CARD)
+                    .background_color(colors().card)
                     .margin(Margin::same(12))
                     .desired_width(f32::INFINITY)
                     .min_size(egui::vec2(0.0, height))

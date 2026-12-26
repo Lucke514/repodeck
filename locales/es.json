@@ -517,6 +517,7 @@
     "url_invalid": "La url del repo no es válida",
     "url_credentials": "La url trae credenciales y el manifiesto se versiona: quítalas",
     "run_git": "no se pudo ejecutar git: %{err}",
-    "remove": "No se pudo quitar %{path}: %{err}"
+    "remove": "No se pudo quitar %{path}: %{err}",
+    "folder_twice": "Marcaste dos repos para la carpeta «%{name}»"
   }
 }

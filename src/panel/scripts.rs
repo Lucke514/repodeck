@@ -14,6 +14,7 @@ use crate::draft::Goal;
 use crate::github::in_background;
 use crate::launch::data_dir;
 use crate::scripts::{self, Language, Script};
+use crate::theme::colors;
 use crate::{config_file, style};
 
 type Programs = BTreeMap<&'static str, bool>;
@@ -266,16 +267,16 @@ impl Scripts {
             }
             if let Some(name) = foreign {
                 let title = t!("scripts.no_crates", name = name);
-                style::notice(ui, style::WARN, title, "", &[]);
+                style::notice(ui, colors().warn, title, "", &[]);
             }
             if is_missing {
                 let title = t!("scripts.missing", name = language.program());
                 let detail = t!("scripts.missing_detail");
                 let check = t!("welcome.check_again");
-                again = style::notice(ui, style::ERROR, title, detail, &[&check]).is_some();
+                again = style::notice(ui, colors().error, title, detail, &[&check]).is_some();
             }
             if let Some(error) = &error {
-                style::notice(ui, style::ERROR, error.clone(), "", &[]);
+                style::notice(ui, colors().error, error.clone(), "", &[]);
             }
             let enter =
                 field.lost_focus() && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));
@@ -343,7 +344,7 @@ impl Scripts {
             }
             ui.label(t!("scripts.load_detail"));
             if let Some(error) = &error {
-                style::notice(ui, style::ERROR, error.clone(), "", &[]);
+                style::notice(ui, colors().error, error.clone(), "", &[]);
             }
             ui.horizontal(|ui| {
                 close = style::secondary(ui, t!("confirm.cancel")).clicked();
@@ -382,7 +383,13 @@ impl Scripts {
             }
             review::code_editor(ui, "código del script", &name, &mut editor.text, height);
             if let Some(error) = &editor.error {
-                style::notice(ui, style::ERROR, t!("panel.not_saved"), error.clone(), &[]);
+                style::notice(
+                    ui,
+                    colors().error,
+                    t!("panel.not_saved"),
+                    error.clone(),
+                    &[],
+                );
             }
             ui.horizontal(|ui| {
                 close = style::secondary(ui, t!("confirm.cancel")).clicked();
