@@ -6,6 +6,8 @@ pub mod git;
 pub mod github;
 pub mod i18n;
 pub mod profile;
+pub mod publish;
+mod publish_dialog;
 pub mod repo_picker;
 mod signin;
 mod style;

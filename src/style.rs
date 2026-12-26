@@ -135,6 +135,8 @@ pub struct Row<'a> {
     pub height: f32,
     pub on: bool,
     pub enabled: bool,
+    /// Colorear la fila marcada. Sirve cuando lo normal es que haya pocas.
+    pub highlight: bool,
     /// La parte del texto que va atenuada, al comienzo.
     pub prefix: &'a str,
     pub text: &'a str,
@@ -163,7 +165,7 @@ impl Row<'_> {
             return response;
         }
         let painter = ui.painter_at(rect);
-        if self.on && self.enabled {
+        if self.on && self.highlight {
             painter.rect_filled(rect, 0.0, SELECTED);
         }
         focus_ring(ui, rect, &response);

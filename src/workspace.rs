@@ -89,8 +89,20 @@ impl Workspace {
 
     /// Prepara `root` como workspace. Los archivos que ya existan se conservan tal cual.
     pub fn create(root: &Path) -> Result<Self, String> {
+        Ok(Self::create_listing(root)?.0)
+    }
+
+    /// Lo mismo, y dice qué archivos escribió, con su ruta desde `root`.
+    pub fn create_listing(root: &Path) -> Result<(Self, Vec<String>), String> {
+        let mut created = Vec::new();
+        let mut write = |name: String, content: &str| {
+            if create_file(&root.join(&name), content)? {
+                created.push(name);
+            }
+            Ok::<_, String>(())
+        };
         for (name, content) in TEMPLATE {
-            create_file(&root.join(name), content)?;
+            write(name.to_owned(), content)?;
         }
         let workspace = Self::open(root)?;
         let specs = root.join(SPECS);
@@ -99,10 +111,10 @@ impl Workspace {
         if !is_repo && !specs.is_file() {
             for state in SPEC_STATES {
                 // Git no guarda carpetas vacías.
-                create_file(&specs.join(state).join(".gitkeep"), "")?;
+                write(format!("{SPECS}/{state}/.gitkeep"), "")?;
             }
         }
-        Ok(workspace)
+        Ok((workspace, created))
     }
 
     /// Los repos de `root` si ya es un workspace, sin crear nada.
@@ -240,8 +252,8 @@ fn identity(url: &str) -> String {
     format!("{host}/{path}").to_lowercase()
 }
 
-/// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está.
-fn create_file(path: &Path, content: &str) -> Result<(), String> {
+/// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está y responde `false`.
+fn create_file(path: &Path, content: &str) -> Result<bool, String> {
     let create = || {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -256,7 +268,7 @@ fn create_file(path: &Path, content: &str) -> Result<(), String> {
         Err(err) if err.kind() != io::ErrorKind::AlreadyExists => {
             Err(t!("error.create", path = path.display(), err = err).into_owned())
         }
-        _ => Ok(()),
+        result => Ok(result.is_ok()),
     }
 }
 
@@ -343,7 +355,7 @@ fn name_from_url(url: &str) -> &str {
     last.strip_suffix(".git").unwrap_or(last)
 }
 
-fn append_line(path: &Path, line: &str) -> Result<(), String> {
+pub fn append_line(path: &Path, line: &str) -> Result<(), String> {
     let fail = |err: io::Error| t!("error.write", path = path.display(), err = err).into_owned();
     let mut text = match fs::read_to_string(path) {
         Ok(text) => text,

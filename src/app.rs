@@ -16,6 +16,8 @@ use crate::git::{self, RepoState};
 use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
 use crate::profile::{self, Profile};
+use crate::publish::{self, Identity, Trouble};
+use crate::publish_dialog::{self, Publish, StateRequest, WorkspaceState};
 use crate::repo_picker::{Picker, Request, UrlForm};
 use crate::style;
 use crate::terminal::{Command, Status, Terminal};
@@ -65,25 +67,53 @@ enum Closing {
 
 /// Lo que pide la interfaz; se aplica después de dibujar.
 enum Action {
-    PickWorkspace { create: bool },
+    PickWorkspace {
+        create: bool,
+    },
     Open(PathBuf),
     Forget(PathBuf),
     Start(Kind, String, PathBuf),
     Script(&'static str),
     PickRepos,
     AddUrl,
-    AddRepos { repos: Vec<NewRepo>, clone: bool },
+    AddRepos {
+        repos: Vec<NewRepo>,
+        clone: bool,
+    },
+    /// Crear un workspace en esta carpeta.
+    Create(PathBuf),
+    Workspace(StateRequest),
+    /// Claude en la raíz, con un pedido ya escrito.
+    AskClaude(String),
     SetLanguage(String),
     Refresh,
     Select(usize),
     Close(Closing),
 }
 
+/// Falta el nombre para firmar el primer commit de un workspace nuevo.
+struct Unsigned {
+    root: PathBuf,
+    created: Vec<String>,
+    identity: Identity,
+}
+
+/// Una carpeta que está dentro de otro repo, y lo que se iba a hacer en ella.
+struct Nested {
+    place: PathBuf,
+    outer: PathBuf,
+    action: Box<Action>,
+}
+
+type FirstCommit = (PathBuf, Vec<String>, Result<(), Trouble>);
+
+/// Pide una carpeta, con un título y si se puede crear una nueva.
+type PickFolder = Box<dyn FnMut(&str, bool) -> Option<PathBuf>>;
+
 /// Lo que la app toma del computador. Las pruebas ponen lo suyo.
 pub struct Environment {
     pub tools: Tools,
-    /// Pide una carpeta, con un título y si se puede crear una nueva.
-    pub pick_folder: Box<dyn FnMut(&str, bool) -> Option<PathBuf>>,
+    pub pick_folder: PickFolder,
 }
 
 impl Default for Environment {
@@ -112,6 +142,13 @@ pub struct App {
     checking_tools: Option<Receiver<Result<Vec<Tool>, Failure>>>,
     picker: Option<Picker>,
     url_form: UrlForm,
+    publish: Option<Publish>,
+    workspace_state: WorkspaceState,
+    committing: Option<Receiver<FirstCommit>>,
+    unsigned: Option<Unsigned>,
+    nested: Option<Nested>,
+    /// La carpeta que se aceptó aunque esté dentro de otro repo.
+    accepted: Option<PathBuf>,
     workspace: Option<Workspace>,
     states: HashMap<String, RepoState>,
     refreshing: Option<Receiver<HashMap<String, RepoState>>>,
@@ -162,6 +199,12 @@ impl App {
             checking_tools: None,
             picker: None,
             url_form: UrlForm::default(),
+            publish: None,
+            workspace_state: WorkspaceState::default(),
+            committing: None,
+            unsigned: None,
+            nested: None,
+            accepted: None,
             workspace: None,
             states: HashMap::new(),
             refreshing: None,
@@ -188,6 +231,7 @@ impl App {
                 self.recents.insert(0, workspace.root.clone());
                 self.recents.truncate(MAX_RECENTS);
                 self.workspace = Some(workspace);
+                self.workspace_state = WorkspaceState::default();
                 self.states.clear();
                 self.error = None;
                 self.refreshing = None;
@@ -210,6 +254,7 @@ impl App {
             Ok(fresh) => *workspace = fresh,
             Err(err) => self.error = Some(err),
         }
+        self.workspace_state.refresh(ctx, &workspace.root);
         let repos: Vec<_> = workspace
             .repos
             .iter()
@@ -276,14 +321,38 @@ impl App {
                     t!("home.open")
                 };
                 let picked = (self.environment.pick_folder)(&title, create);
-                if let Some(path) = picked {
-                    let result = if create {
-                        Workspace::create(&path)
-                    } else {
-                        Workspace::open(&path)
-                    };
-                    self.open(ctx, result);
+                match picked {
+                    Some(path) if create => self.apply(ctx, Action::Create(path)),
+                    Some(path) => self.open(ctx, Workspace::open(&path)),
+                    None => {}
                 }
+            }
+            Action::Create(path) => {
+                if self.is_nested(&path, || Action::Create(path.clone())) {
+                    return;
+                }
+                match Workspace::create_listing(&path) {
+                    Ok((workspace, created)) => {
+                        self.commit_first(ctx, workspace.root.clone(), created);
+                        self.open(ctx, Ok(workspace));
+                    }
+                    Err(err) => self.error = Some(err),
+                }
+            }
+            Action::Workspace(request) => self.change_workspace(ctx, request),
+            Action::AskClaude(prompt) => {
+                let Some(workspace) = &self.workspace else {
+                    return;
+                };
+                let (root, name) = (workspace.root.clone(), workspace.name());
+                let command = self.environment.tools.command(&["claude", &prompt]);
+                self.start(
+                    ctx,
+                    Kind::Claude,
+                    format!("claude · {name}"),
+                    command,
+                    &root,
+                );
             }
             Action::Open(path) => self.open(ctx, Workspace::open(&path)),
             Action::Forget(path) => self.recents.retain(|recent| *recent != path),
@@ -364,6 +433,7 @@ impl App {
             Some(_) => self.workspace.clone(),
             None => None,
         };
+        let mut written = Vec::new();
         if target.is_none() {
             if picker.place.is_none() {
                 picker.place = (self.environment.pick_folder)(&t!("home.create_title"), true);
@@ -384,8 +454,21 @@ impl App {
             if picker.set_clashes(&reasons) {
                 return;
             }
-            match Workspace::create(&place) {
-                Ok(workspace) => target = Some(workspace),
+            let again = || Action::AddRepos {
+                repos: repos.to_vec(),
+                clone,
+            };
+            if self.is_nested(&place, again) {
+                return;
+            }
+            let Some(picker) = &mut self.picker else {
+                return;
+            };
+            match Workspace::create_listing(&place) {
+                Ok((workspace, files)) => {
+                    target = Some(workspace);
+                    written = files;
+                }
                 Err(err) => {
                     picker.error = Some(err);
                     picker.place = None;
@@ -393,22 +476,135 @@ impl App {
                 }
             }
         }
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
         let Some(mut workspace) = target else { return };
         let result = workspace.add_repos(repos);
         let created = self.workspace.is_none();
+        let root = workspace.root.clone();
         if let Err(unfinished) = result {
             let left = unfinished.left.join(", ");
             picker.error =
                 Some(t!("picker.unfinished", err = unfinished.err, left = left).into_owned());
             // El workspace queda abierto con lo que se alcanzó a agregar.
-            picker.workspace = Some(workspace.root.clone());
+            picker.workspace = Some(root.clone());
             self.show_added(ctx, workspace, created);
+            if created {
+                self.commit_first(ctx, root, written);
+            }
             return;
         }
         self.picker = None;
         self.show_added(ctx, workspace, created);
+        if created {
+            // Después de agregar los repos, para que el primer commit ya los tenga.
+            self.commit_first(ctx, root, written);
+        }
         if clone {
             self.apply(ctx, Action::Script("clone"));
+        }
+    }
+
+    /// Si la carpeta está dentro de otro repo, lo avisa y deja la acción esperando.
+    fn is_nested(&mut self, place: &Path, action: impl FnOnce() -> Action) -> bool {
+        if self.accepted.take().as_deref() == Some(place) || place.join(".git").exists() {
+            return false;
+        }
+        let Some(outer) = publish::outer_repo(place) else {
+            return false;
+        };
+        self.nested = Some(Nested {
+            place: place.to_owned(),
+            outer,
+            action: Box::new(action()),
+        });
+        true
+    }
+
+    /// Lleva a Git un workspace nuevo, en otro hilo.
+    fn commit_first(&mut self, ctx: &Context, root: PathBuf, created: Vec<String>) {
+        let tools = self.environment.tools.clone();
+        self.committing = Some(in_background(ctx, move || {
+            let result = publish::first_commit(&tools, &root, &created);
+            (root, created, result)
+        }));
+    }
+
+    fn change_workspace(&mut self, ctx: &Context, request: StateRequest) {
+        let Some(workspace) = &self.workspace else {
+            return;
+        };
+        let (root, name) = (&workspace.root, workspace.name());
+        let tools = &self.environment.tools;
+        match request {
+            StateRequest::StartGit => {
+                if let Err(err) = publish::init(root) {
+                    self.error = Some(err);
+                }
+                self.reread(ctx);
+            }
+            StateRequest::Publish => {
+                self.publish = Some(Publish::open(ctx, tools, root, &name, &workspace.repos));
+            }
+            StateRequest::Retry => {
+                self.publish = Some(Publish::retry(ctx, tools, root, &name));
+            }
+        }
+    }
+
+    /// El aviso de la carpeta dentro de otro repo, y la firma que falta.
+    fn workspace_dialogs(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        if let Some(nested) = &self.nested {
+            let mut answer = None;
+            let modal = style::modal(ctx, "dentro de otro repo", 460.0, |ui| {
+                style::title(ui, t!("nested.title"));
+                ui.label(t!("nested.detail", path = nested.outer.display()));
+                publish_dialog::buttons(ui, |ui| {
+                    if style::primary(ui, true, t!("nested.create")).clicked() {
+                        answer = Some(true);
+                    }
+                    if style::secondary(ui, t!("confirm.cancel")).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            let answer = answer.or(modal.should_close().then_some(false));
+            if let Some(go_on) = answer
+                && let Some(nested) = self.nested.take()
+            {
+                if go_on {
+                    self.accepted = Some(nested.place);
+                    actions.push(*nested.action);
+                } else if let Some(picker) = &mut self.picker {
+                    picker.place = None;
+                }
+            }
+        }
+        if let Some(unsigned) = &mut self.unsigned {
+            let mut answer = None;
+            let modal = style::modal(ctx, "firma del commit", 560.0, |ui| {
+                publish_dialog::ask_identity(ui, &mut unsigned.identity);
+                publish_dialog::buttons(ui, |ui| {
+                    let ready = unsigned.identity.is_complete();
+                    if style::primary(ui, ready, t!("publish.sign_save")).clicked() {
+                        answer = Some(true);
+                    }
+                    if style::secondary(ui, t!("publish.later")).clicked() {
+                        answer = Some(false);
+                    }
+                });
+            });
+            let answer = answer.or(modal.should_close().then_some(false));
+            if let Some(sign) = answer
+                && let Some(unsigned) = self.unsigned.take()
+                && sign
+            {
+                match publish::set_identity(&unsigned.root, &unsigned.identity) {
+                    Ok(()) => self.commit_first(ctx, unsigned.root, unsigned.created),
+                    Err(err) => self.error = Some(err),
+                }
+            }
         }
     }
 
@@ -431,6 +627,32 @@ impl App {
     /// Lo que llegó de GitHub y de las revisiones que corren en otros hilos.
     fn receive(&mut self, ctx: &Context) {
         let tools = &self.environment.tools;
+        self.workspace_state.poll(ctx, tools);
+        if let Some(answer) = self.committing.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.committing = None;
+            let (root, created, result) = answer;
+            match result {
+                Ok(()) => {}
+                Err(Trouble::NoIdentity) => {
+                    let account = self.connection.account();
+                    let identity = Identity {
+                        name: self.profile.name.clone(),
+                        email: account.map(|a| a.private_email()).unwrap_or_default(),
+                    };
+                    self.unsigned = Some(Unsigned {
+                        root,
+                        created,
+                        identity,
+                    });
+                }
+                Err(Trouble::Git(err)) => {
+                    self.error = Some(t!("publish.commit_failed", err = err).into_owned());
+                }
+            }
+            if let Some(workspace) = &self.workspace {
+                self.workspace_state.refresh(ctx, &workspace.root);
+            }
+        }
         if let Some(welcome) = &mut self.welcome {
             welcome.poll(ctx, tools, &mut self.connection);
         }
@@ -480,6 +702,7 @@ impl App {
                 self.refreshing = None;
                 self.error = None;
                 self.picker = None;
+                self.publish = None;
             }
             Closing::App => {
                 self.quitting = true;
@@ -597,6 +820,9 @@ impl App {
                 }
             });
         });
+        if let Some(request) = self.workspace_state.show(ui) {
+            actions.push(Action::Workspace(request));
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             let claude = Button::new(RichText::new("Claude").color(Color32::BLACK)).fill(ACCENT);
@@ -825,7 +1051,11 @@ impl eframe::App for App {
             }
             return;
         }
-        let interactive = self.confirm.is_none() && self.picker.is_none();
+        let interactive = self.confirm.is_none()
+            && self.picker.is_none()
+            && self.publish.is_none()
+            && self.nested.is_none()
+            && self.unsigned.is_none();
         if interactive {
             self.shortcuts(&ctx, &mut actions);
         }
@@ -871,6 +1101,21 @@ impl eframe::App for App {
                 None => {}
             }
         }
+        if let Some(publish) = &mut self.publish {
+            let tools = &self.environment.tools;
+            match publish.show(&ctx, tools, &mut self.connection) {
+                Some(publish_dialog::Request::Close | publish_dialog::Request::Done) => {
+                    self.publish = None;
+                    self.reread(&ctx);
+                }
+                Some(publish_dialog::Request::AskClaude(prompt)) => {
+                    self.publish = None;
+                    actions.push(Action::AskClaude(prompt));
+                }
+                None => {}
+            }
+        }
+        self.workspace_dialogs(&ctx, &mut actions);
         self.confirm_dialog(&ctx);
         for action in actions {
             self.apply(&ctx, action);
