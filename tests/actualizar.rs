@@ -1,8 +1,8 @@
 //! Buscar, comprobar e instalar una versión nueva, y lo que muestra la app en cada paso.
 
 mod comun;
-#[path = "comun/github.rs"]
-mod github;
+#[path = "comun/releases.rs"]
+mod releases;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -17,7 +17,7 @@ use repodeck::update::{Channel, Failure, Reopen, State, Updater};
 use tempfile::TempDir;
 
 use comun::{Saved, wait};
-use github::{GitHub, Trick, installed, program, signing_key};
+use releases::{GitHub, Trick, installed, program, signing_key};
 
 fn channel(api: &str, dir: &Path, program: Option<PathBuf>) -> Channel {
     let key = signing_key().verifying_key().to_bytes();
