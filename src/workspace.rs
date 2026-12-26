@@ -35,6 +35,30 @@ pub struct Repo {
     pub url: String,
 }
 
+/// Un repo por agregar. Con `name` vacío, la carpeta sale de la url.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewRepo {
+    pub url: String,
+    pub name: String,
+}
+
+impl NewRepo {
+    pub fn folder(&self) -> &str {
+        match self.name.trim() {
+            "" => name_from_url(self.url.trim()),
+            name => name,
+        }
+    }
+}
+
+/// Un alta de varios repos que se cortó a la mitad.
+#[derive(Debug)]
+pub struct Unfinished {
+    pub err: String,
+    /// Las carpetas de los que faltaron.
+    pub left: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Workspace {
     pub root: PathBuf,
@@ -81,6 +105,15 @@ impl Workspace {
         Ok(workspace)
     }
 
+    /// Los repos de `root` si ya es un workspace, sin crear nada.
+    pub fn repos_in(root: &Path) -> Result<Vec<Repo>, String> {
+        if root.join(MANIFEST).exists() {
+            Ok(Self::open(root)?.repos)
+        } else {
+            Ok(Vec::new())
+        }
+    }
+
     pub fn name(&self) -> String {
         self.root.file_name().map_or_else(
             || self.root.display().to_string(),
@@ -102,15 +135,12 @@ impl Workspace {
     /// Agrega un repo al manifiesto y su carpeta al .gitignore. Con `name` vacío, la carpeta
     /// sale de la url.
     pub fn add_repo(&mut self, url: &str, name: &str) -> Result<(), String> {
-        let url = url.trim();
-        let name = match name.trim() {
-            "" => name_from_url(url),
-            name => name,
+        let repo = NewRepo {
+            url: url.to_owned(),
+            name: name.to_owned(),
         };
-        validate_name(name)?;
-        if is_reserved(name) {
-            return Err(t!("error.folder_reserved", name = name).into_owned());
-        }
+        let (url, name) = (repo.url.trim(), repo.folder());
+        check_folder(name)?;
         validate_url(url)?;
         if self.repos.iter().any(|repo| repo.name == name) {
             return Err(t!("error.folder_taken", name = name).into_owned());
@@ -124,6 +154,90 @@ impl Workspace {
         });
         Ok(())
     }
+
+    /// Si el repo ya está en el workspace, en cualquier carpeta y con cualquier forma de su url.
+    pub fn has_repo(&self, url: &str) -> bool {
+        contains(&self.repos, url)
+    }
+
+    /// Por qué no sirve la carpeta de cada repo, en el mismo orden. No escribe nada.
+    pub fn check_folders(&self, repos: &[NewRepo]) -> Vec<Option<String>> {
+        check_folders(Some(&self.root), &self.repos, repos)
+    }
+
+    /// Agrega varios repos a lo que hoy dice el manifiesto en disco. Los que ya están se saltan,
+    /// así repetir un alta cortada no duplica nada.
+    pub fn add_repos(&mut self, repos: &[NewRepo]) -> Result<(), Unfinished> {
+        let fail = |err, left: &[NewRepo]| Unfinished {
+            err,
+            left: left.iter().map(|repo| repo.folder().to_owned()).collect(),
+        };
+        *self = Self::open(&self.root).map_err(|err| fail(err, repos))?;
+        for (index, repo) in repos.iter().enumerate() {
+            if !self.has_repo(&repo.url) {
+                self.add_repo(&repo.url, &repo.name)
+                    .map_err(|err| fail(err, &repos[index..]))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn contains(repos: &[Repo], url: &str) -> bool {
+    let wanted = identity(url);
+    repos.iter().any(|repo| identity(&repo.url) == wanted)
+}
+
+/// Por qué no sirve la carpeta de cada repo nuevo, junto a los que ya están en `root`. Sin `root`
+/// mira solo los nuevos entre sí.
+pub fn check_folders(
+    root: Option<&Path>,
+    present: &[Repo],
+    repos: &[NewRepo],
+) -> Vec<Option<String>> {
+    // En macOS, `API` y `api` son la misma carpeta.
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    repos
+        .iter()
+        .enumerate()
+        .map(|(index, repo)| {
+            let name = repo.folder();
+            if let Err(err) = check_folder(name) {
+                return Some(err);
+            }
+            let taken = present.iter().any(|repo| same(&repo.name, name))
+                || root.is_some_and(|root| root.join(name).symlink_metadata().is_ok());
+            if taken {
+                return Some(t!("error.folder_taken", name = name).into_owned());
+            }
+            let repeated = repos[..index]
+                .iter()
+                .any(|other| same(other.folder(), name));
+            repeated.then(|| t!("error.folder_repeated", name = name).into_owned())
+        })
+        .collect()
+}
+
+/// Qué repo es una url: `servidor/dueño/nombre`, igual en HTTPS y en SSH. Una que no tenga esa
+/// forma solo es igual a sí misma.
+fn identity(url: &str) -> String {
+    let url = url.trim();
+    let (host, path) = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').unwrap_or((rest, "")),
+        // La forma corta de SSH. Una ruta del disco no lleva «:» antes de la primera barra.
+        None => match url.split_once(':') {
+            Some((host, path)) if !host.contains('/') => (host, path),
+            _ => return url.to_owned(),
+        },
+    };
+    let host = host.rsplit('@').next().unwrap_or_default();
+    let host = match host.split(':').next().unwrap_or_default() {
+        "ssh.github.com" | "www.github.com" => "github.com",
+        host => host,
+    };
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    format!("{host}/{path}").to_lowercase()
 }
 
 /// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está.
@@ -180,6 +294,15 @@ fn parse_manifest(text: &str) -> Result<Vec<Repo>, String> {
         });
     }
     Ok(repos)
+}
+
+/// Si un repo nuevo puede usar esta carpeta.
+fn check_folder(name: &str) -> Result<(), String> {
+    validate_name(name)?;
+    if is_reserved(name) {
+        return Err(t!("error.folder_reserved", name = name).into_owned());
+    }
+    Ok(())
 }
 
 /// La carpeta queda siempre directamente dentro del workspace.
@@ -406,5 +529,114 @@ mod tests {
         assert!(validate_url("--upload-pack=x").is_err());
         assert!(validate_url("git@github.com:o/a.git").is_ok());
         assert!(validate_url("ssh://git@github.com/o/a.git").is_ok());
+    }
+
+    fn new(url: &str, name: &str) -> NewRepo {
+        NewRepo {
+            url: url.into(),
+            name: name.into(),
+        }
+    }
+
+    #[test]
+    fn a_repo_is_the_same_in_https_and_ssh() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(dir.path()).unwrap();
+        ws.add_repo("git@github.com:org/web.git", "otra").unwrap();
+        for url in [
+            "https://github.com/org/web.git",
+            "https://github.com/Org/Web",
+            "https://github.com/org/web/",
+            "ssh://git@github.com/org/web.git",
+            "ssh://git@ssh.github.com:443/org/web.git",
+        ] {
+            assert!(ws.has_repo(url), "{url}");
+        }
+        for url in [
+            "https://gitlab.com/org/web.git",
+            "https://github.com/org/web2",
+            "https://github.com/otra/web",
+            "/org/web",
+        ] {
+            assert!(!ws.has_repo(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn several_repos_are_added_with_the_same_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(dir.path()).unwrap();
+        let repos = [
+            new("https://github.com/o/api.git", ""),
+            new("https://github.com/o/web.git", "sitio"),
+        ];
+        assert_eq!(ws.check_folders(&repos), [None, None]);
+
+        // Una sesión de Claude cambia el manifiesto con el panel abierto.
+        let manifest = dir.path().join(MANIFEST);
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, format!("{text}infra https://x/o/infra.git\n")).unwrap();
+
+        ws.add_repos(&repos).unwrap();
+        ws.add_repos(&repos).unwrap();
+        let names: Vec<_> = ws.repos.iter().map(|repo| repo.name.as_str()).collect();
+        assert_eq!(names, ["infra", "api", "sitio"]);
+        let lines = fs::read_to_string(&manifest).unwrap();
+        assert!(lines.ends_with(
+            "infra https://x/o/infra.git\napi https://github.com/o/api.git\n\
+             sitio https://github.com/o/web.git\n"
+        ));
+        let ignored = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert!(ignored.ends_with("/api/\n/sitio/\n"));
+    }
+
+    #[test]
+    fn folders_that_cannot_be_used_are_found_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(dir.path()).unwrap();
+        ws.add_repo("https://github.com/o/web.git", "").unwrap();
+        fs::create_dir(dir.path().join("docs")).unwrap();
+        let before = fs::read_to_string(dir.path().join(MANIFEST)).unwrap();
+        let url = "https://github.com/x/";
+        let repos: Vec<_> = ["api", "Web", "docs", ".github", "specs", "libre"]
+            .iter()
+            .map(|name| new(&format!("{url}{name}"), ""))
+            .chain([new("https://github.com/y/api", "")])
+            .collect();
+        let usable: Vec<_> = ws
+            .check_folders(&repos)
+            .iter()
+            .map(Option::is_none)
+            .collect();
+        assert_eq!(usable, [true, false, false, false, false, true, false]);
+        assert_eq!(
+            fs::read_to_string(dir.path().join(MANIFEST)).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn a_write_that_fails_names_what_is_left_and_can_be_repeated() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(dir.path()).unwrap();
+        // La segunda url no se puede escribir en el manifiesto.
+        let mut repos = [
+            new("https://github.com/o/api.git", ""),
+            new("https://t@github.com/o/web.git", ""),
+            new("https://github.com/o/infra.git", ""),
+        ];
+        let unfinished = ws.add_repos(&repos).unwrap_err();
+        assert_eq!(unfinished.left, ["web", "infra"]);
+        assert_eq!(ws.repos.len(), 1);
+
+        repos[1].url = "https://github.com/o/web.git".into();
+        ws.add_repos(&repos).unwrap();
+        let count = |file: &str, line: &str| {
+            let text = fs::read_to_string(dir.path().join(file)).unwrap();
+            text.lines().filter(|other| *other == line).count()
+        };
+        assert_eq!(count(MANIFEST, "api https://github.com/o/api.git"), 1);
+        assert_eq!(count(".gitignore", "/api/"), 1);
+        assert_eq!(Workspace::open(dir.path()).unwrap().repos.len(), 3);
     }
 }
