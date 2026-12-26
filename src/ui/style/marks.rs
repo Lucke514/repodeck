@@ -61,6 +61,12 @@ pub fn warning_icon(ui: &mut Ui) {
     ui.painter().circle_filled(at(0.0, 3.0), 0.9, colors().warn);
 }
 
+/// Un punto de color, a la altura de la primera línea de un texto.
+pub fn dot(ui: &mut Ui, color: Color32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 18.0), Sense::hover());
+    ui.painter().circle_filled(rect.center(), 5.0, color);
+}
+
 /// Un número dentro de un círculo de acento, con el centro en `at`.
 pub fn counter(painter: &egui::Painter, at: Pos2, count: usize) {
     let font = FontId::proportional(12.0);

@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{Context, Ui};
+use eframe::egui::{Context, Label, Ui};
 use rust_i18n::t;
 
 use super::review::{self, Editor};
@@ -28,6 +28,10 @@ pub struct Scripts {
     checking: Task<Programs>,
     /// El `CLAUDE.md` todavía no le cuenta a Claude que hay scripts.
     is_unknown: bool,
+    /// Los que cambiaron fuera de la app desde que se revisaron.
+    changed: Vec<PathBuf>,
+    /// Hay que volver a mirar cuáles cambiaron.
+    is_stale: bool,
 }
 
 enum Dialog {
@@ -56,6 +60,7 @@ enum Dialog {
 impl Scripts {
     pub fn refresh(&mut self, root: &Path) {
         self.list = scripts::list(root);
+        self.is_stale = true;
         self.is_unknown = !self.list.is_empty() && !scripts::is_documented(root);
     }
 
@@ -124,36 +129,69 @@ impl Scripts {
         if let Some(programs) = self.checking.poll() {
             self.programs = programs;
         }
-        if self.list.is_empty() {
-            style::heading(ui, t!("scripts.none"));
-            ui.label(t!("scripts.none_detail"));
-        } else {
-            style::heading(ui, t!("scripts.here"));
+        if std::mem::take(&mut self.is_stale) {
+            self.find_changed(cx.reviewed);
         }
-        ui.add_space(8.0);
+        let mut both = (self, cx);
+        style::beside(
+            ui,
+            &mut both,
+            |ui, (scripts, cx)| scripts.rows(ui, cx),
+            |ui, (scripts, cx)| {
+                style::heading(ui, t!("scripts.add"));
+                if style::wide(ui, true, None, t!("studio.create")).clicked() {
+                    cx.talk(scripts.goal(), None);
+                }
+                if style::way(ui, t!("panel.load_file")).clicked() {
+                    let title = t!("scripts.pick").into_owned();
+                    *cx.request = Some(Request::PickFile(title, &["py", "sh", "rs"]));
+                }
+            },
+        );
+    }
+
+    /// Los que alguien cambió fuera de la app después de revisarlos.
+    fn find_changed(&mut self, reviewed: &Reviewed) {
+        let changed = self.list.iter().filter(|script| {
+            reviewed.contains_key(&script.path)
+                && config_file::read(&script.path).is_ok_and(|code| {
+                    let code = code.unwrap_or_default();
+                    !scripts::is_reviewed(reviewed, &script.path, &code)
+                })
+        });
+        self.changed = changed.map(|script| script.path.clone()).collect();
+    }
+
+    fn rows(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        style::heading(ui, t!("scripts.here"));
+        if self.list.is_empty() {
+            ui.add_space(12.0);
+            style::blank(ui, |ui| {
+                style::heading(ui, t!("scripts.none"));
+                ui.label(t!("scripts.none_detail"));
+            });
+        }
         for script in self.list.clone() {
+            ui.add_space(6.0);
             ui.push_id(&script.name, |ui| self.row(ui, cx, &script));
-            ui.separator();
+            ui.add_space(6.0);
+            style::rule(ui);
         }
         if self.is_unknown {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(t!("scripts.unknown_to_claude"));
-                if style::secondary(ui, t!("scripts.tell_claude")).clicked() {
+            ui.add_space(8.0);
+            let tell = t!("scripts.tell_claude");
+            let room = style::width_of(ui, &[&tell]);
+            let content = |ui: &mut Ui| {
+                ui.add(Label::new(t!("scripts.unknown_to_claude")).wrap());
+            };
+            style::entry(ui, room, content, |ui| {
+                let tell = style::secondary(ui, &*tell);
+                if tell.on_hover_text("CLAUDE.md").clicked() {
                     cx.saved(scripts::document(cx.root).map(|()| None));
                     self.refresh(cx.root);
                 }
             });
         }
-        ui.add_space(12.0);
-        ui.horizontal_wrapped(|ui| {
-            if style::primary(ui, true, t!("studio.create")).clicked() {
-                cx.talk(self.goal(), None);
-            }
-            if style::secondary(ui, t!("panel.load_file")).clicked() {
-                let title = t!("scripts.pick").into_owned();
-                *cx.request = Some(Request::PickFile(title, &["py", "sh", "rs"]));
-            }
-        });
     }
 
     /// Claude no elige un lenguaje que no se puede correr aquí.
@@ -167,15 +205,28 @@ impl Scripts {
     }
 
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, script: &Script) {
-        ui.label(style::code(&script.name));
-        if !script.description.is_empty() {
-            style::brief(ui, &script.description, 2);
-        }
-        if script.language.is_none() {
-            ui.label(t!("scripts.other_kind"));
-        }
-        ui.horizontal_wrapped(|ui| {
-            if script.language.is_some() && style::secondary(ui, t!("scripts.run")).clicked() {
+        let runs = script.language.is_some();
+        let (run, edit) = (t!("scripts.run"), t!("panel.edit"));
+        let texts = if runs {
+            &[&run[..], &edit][..]
+        } else {
+            &[&edit[..]]
+        };
+        let room = style::width_of(ui, texts) + style::MORE;
+        let is_changed = self.changed.contains(&script.path);
+        let content = |ui: &mut Ui| {
+            ui.label(style::code(&script.name));
+            if !script.description.is_empty() {
+                style::brief(ui, &script.description, 2);
+            }
+            if !runs {
+                ui.label(t!("scripts.other_kind"));
+            } else if is_changed {
+                ui.colored_label(colors().warn, t!("scripts.changed_outside"));
+            }
+        };
+        style::entry(ui, room, content, |ui| {
+            if runs && style::secondary(ui, &*run).clicked() {
                 match config_file::read(&script.path) {
                     Ok(code) => {
                         let code = code.unwrap_or_default();
@@ -190,12 +241,7 @@ impl Scripts {
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
             }
-            if script.language.is_some()
-                && style::secondary(ui, t!("studio.change_with_claude")).clicked()
-            {
-                cx.talk(self.goal(), Some(&script.name));
-            }
-            if style::secondary(ui, t!("panel.edit")).clicked() {
+            if style::secondary(ui, &*edit).clicked() {
                 match Editor::open(script.path.clone()) {
                     Ok(editor) => {
                         self.dialog = Some(Dialog::Edit {
@@ -206,11 +252,21 @@ impl Scripts {
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
             }
-            if style::secondary(ui, t!("panel.remove")).clicked() {
-                self.dialog = Some(Dialog::Remove {
-                    is_lost: scripts::is_unrecoverable(cx.root, &script.path),
-                    script: script.clone(),
-                });
+            let (change, remove) = (t!("studio.change_with_claude"), t!("panel.remove"));
+            let options = if runs {
+                &[&remove[..], &change][..]
+            } else {
+                &[&remove[..]]
+            };
+            match style::more(ui, &t!("panel.more", name = script.name), options) {
+                Some(0) => {
+                    self.dialog = Some(Dialog::Remove {
+                        is_lost: scripts::is_unrecoverable(cx.root, &script.path),
+                        script: script.clone(),
+                    });
+                }
+                Some(_) => cx.talk(self.goal(), Some(&script.name)),
+                None => {}
             }
         });
     }
@@ -219,6 +275,8 @@ impl Scripts {
         let Some(dialog) = self.dialog.take() else {
             return;
         };
+        // Correrlo o editarlo también lo deja revisado.
+        self.is_stale = true;
         let height = (ctx.content_rect().height() - 360.0).max(120.0);
         self.dialog = match dialog {
             Dialog::Run {
@@ -294,10 +352,15 @@ impl Scripts {
             }
             let enter =
                 field.lost_focus() && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            if !is_reviewed {
+                ui.add_space(4.0);
+                ui.label(t!("scripts.review_once"));
+            }
+            ui.add_space(4.0);
+            style::buttons(ui, |ui| {
                 let ready = !is_missing && foreign.is_none();
                 go = style::primary(ui, ready, t!("scripts.run")).clicked() || (enter && ready);
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if again {
@@ -356,13 +419,14 @@ impl Scripts {
             if style::labeled_field(ui, "nombre", label, &mut name, "").changed() {
                 error = None;
             }
+            ui.add_space(4.0);
             ui.label(t!("scripts.load_detail"));
             if let Some(error) = &error {
                 style::notice(ui, colors().error, error.clone(), "", &[]);
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 go = style::primary(ui, true, t!("scripts.load")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if go {
@@ -405,10 +469,10 @@ impl Scripts {
                     &[],
                 );
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 let ready = editor.text != editor.file.text();
                 save = style::primary(ui, ready, t!("panel.save")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if save && editor.save() {

@@ -8,6 +8,7 @@ use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::theme;
+use crate::services::claude::Dialogue;
 use crate::services::draft::Draft;
 use crate::services::terminal::Terminal;
 use crate::services::tools::Tools;
@@ -19,11 +20,15 @@ pub fn open_claude(
     ctx: &Context,
     tools: &Tools,
     root: &Path,
+    dialogue: &Dialogue,
 ) -> Result<Terminal, String> {
-    let arguments = draft.arguments(session, prompt);
+    let arguments = draft.arguments(session, prompt, dialogue.setting(&["PermissionRequest"]));
     let mut argv = vec!["claude"];
     argv.extend(arguments.iter().map(String::as_str));
-    let command = tools.command(&argv).drawn_for(theme::current());
+    let mut command = tools.command(&argv).drawn_for(theme::current());
+    if let Some((name, key)) = dialogue.variable() {
+        command = command.env(name, key);
+    }
     Terminal::spawn(ctx, command, root).map_err(|err| t!("error.terminal", err = err).into_owned())
 }
 

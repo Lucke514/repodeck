@@ -17,6 +17,11 @@ use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
+/// Ancho de los nombres de los programas, para que su estado quede alineado.
+const TOOL: f32 = 98.0;
+/// Lo que mide, más o menos, el recuadro para conectar con GitHub.
+const SIGN_IN: f32 = 440.0;
+
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
 const TWO_COLUMNS: f32 = 860.0;
 const NARROW: f32 = 560.0;
@@ -113,6 +118,11 @@ impl Welcome {
                             ui.vertical(|ui| {
                                 ui.set_width(right);
                                 ui.spacing_mut().item_spacing.x = 8.0;
+                                // Lo de conectar es más bajo que la ventana, y va centrado.
+                                if self.signin.is_some() {
+                                    let room = ui.ctx().content_rect().height() - SIGN_IN;
+                                    ui.add_space((room / 2.0 - 24.0).max(0.0));
+                                }
                                 request = self.form(ui, tools, &mut fields);
                             });
                         });
@@ -221,12 +231,8 @@ impl Welcome {
             return;
         }
         let has_gh = matches!(&self.missing, Some(Ok(missing)) if !missing.contains(&Tool::GitHub));
-        let connect = Button::new(style::strong(t!("github.connect")))
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, colors().accent));
         let ready = has_gh && !connection.is_checking();
-        let size = vec2(ui.available_width(), 40.0);
-        let connect = ui.add_enabled_ui(ready, |ui| ui.add_sized(size, connect));
+        let connect = ui.add_enabled_ui(ready, |ui| style::github(ui, t!("github.connect")));
         if connect.inner.clicked() {
             self.signin = Some(SignIn::start(ui.ctx(), tools));
         }
@@ -262,7 +268,9 @@ impl Welcome {
                     Some(false) => style::check_icon(ui),
                     None => ui.add_space(24.0),
                 }
+                let at = ui.cursor().left();
                 ui.label(style::strong(tool.name()));
+                ui.add_space((at + TOOL - ui.cursor().left()).max(0.0));
                 match missing {
                     Some(true) => {
                         ui.colored_label(colors().error, t!("welcome.not_installed"));

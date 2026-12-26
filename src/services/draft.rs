@@ -24,6 +24,8 @@ use crate::core::skills::{self, File, Review};
 use crate::services::launch;
 
 const TURNS: &str = "turnos";
+/// Donde Claude explica cada sugerencia, por el nombre de su archivo.
+const ABOUT: &str = "resumen.json";
 
 /// Lo único que puede usar esa sesión: leer, buscar, preguntar y escribir archivos.
 const TOOLS: &str = "Read,Glob,Grep,Write,Edit,AskUserQuestion";
@@ -70,6 +72,8 @@ pub struct Suggestion {
     /// Lo que hay ahora, y cómo quedaría.
     pub before: String,
     pub after: String,
+    /// Qué cambia, en una frase de Claude. Vacío, si no la escribió.
+    pub about: String,
     /// Le da permisos a Claude, o le agrega algo que corre solo. Se acepta aparte.
     pub grants: Vec<Grant>,
     /// Por qué no se puede aceptar.
@@ -188,7 +192,7 @@ impl Draft {
 
     /// Lo que limita la sesión, para `--settings`. Prohibir gana sobre cualquier permiso que la
     /// persona tenga.
-    fn settings(&self) -> Map<String, Value> {
+    fn settings(&self, asks: Option<Value>) -> Map<String, Value> {
         let dir = self.dir.display();
         let mut settings = Map::new();
         // Así RepoDeck sabe cuándo empieza y cuándo termina cada turno.
@@ -198,10 +202,12 @@ impl Draft {
             let command = format!("echo {sign} >> '{log}'");
             json!([{ "hooks": [{ "type": "command", "command": command }] }])
         };
-        settings.insert(
-            "hooks".into(),
-            json!({ "UserPromptSubmit": note('+'), "Stop": note('-'), "StopFailure": note('-') }),
-        );
+        let mut hooks =
+            json!({ "UserPromptSubmit": note('+'), "Stop": note('-'), "StopFailure": note('-') });
+        if let (Some(hooks), Some(Value::Object(asks))) = (hooks.as_object_mut(), asks) {
+            hooks.extend(asks);
+        }
+        settings.insert("hooks".into(), hooks);
         settings.insert(
             "permissions".into(),
             json!({
@@ -212,13 +218,19 @@ impl Draft {
         settings
     }
 
-    /// Con qué se abre `claude`. `session` dice si la conversación empieza o se retoma.
-    pub fn arguments(&self, session: &[&str], prompt: Option<&str>) -> Vec<String> {
+    /// Con qué se abre `claude`. `session` dice si la conversación empieza o se retoma, y `asks`,
+    /// por dónde avisa que espera a la persona.
+    pub fn arguments(
+        &self,
+        session: &[&str],
+        prompt: Option<&str>,
+        asks: Option<Value>,
+    ) -> Vec<String> {
         let mut arguments: Vec<_> = session.iter().map(|part| (*part).to_owned()).collect();
         arguments.extend(self.options());
         // El tema de la sesión, como en las demás; lo que limita al borrador gana.
         let mut settings = launch::claude(&self.root, &self.root).settings;
-        settings.extend(self.settings());
+        settings.extend(self.settings(asks));
         arguments.push("--settings".into());
         arguments.push(Value::from(settings).to_string());
         if let Some(prompt) = prompt {
@@ -315,6 +327,8 @@ impl Draft {
 
     fn suggestions(&self) -> Content {
         let mut found = Vec::new();
+        let about = fs::read_to_string(self.dir.join(ABOUT)).unwrap_or_default();
+        let about: Value = serde_json::from_str(&about).unwrap_or_default();
         for (name, _) in SUGGESTED {
             let place = self.place(name);
             let texts = config_file::read(&self.dir.join(name))
@@ -353,6 +367,7 @@ impl Draft {
                 path,
                 before,
                 after,
+                about: about[name].as_str().unwrap_or_default().trim().to_owned(),
                 grants: marked,
                 problem,
             });
@@ -753,7 +768,7 @@ mod tests {
     fn the_session_can_only_write_in_the_draft() {
         let case = Case::new();
         let draft = case.draft(Goal::Agent, None);
-        let settings = Value::from(draft.settings());
+        let settings = Value::from(draft.settings(None));
         let root = case.dir.path().join("ws");
         assert_eq!(
             settings["permissions"]["deny"],

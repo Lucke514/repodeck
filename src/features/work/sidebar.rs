@@ -1,8 +1,8 @@
 //! La barra lateral de un workspace: sus agentes, sus repos y los accesos a lo demás.
 
 use eframe::egui::{
-    self, Align, Color32, FontId, Layout, Response, RichText, Sense, TextWrapMode, Ui, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    self, Align, Color32, FontId, Frame, Layout, Margin, Rect, Response, RichText, Sense,
+    TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
@@ -34,6 +34,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
             actions.push(Action::View(ViewAction::Configure(Section::default())));
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.add_space(10.0);
             let name = RichText::new(desk.workspace.name()).size(18.0);
             let name = name.color(colors().strong);
             ui.add(egui::Label::new(name).wrap_mode(TextWrapMode::Truncate))
@@ -52,8 +53,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         actions.push(Action::Agent(AgentAction::AskNew(None)));
     }
     let on = matches!(desk.view, View::Specs(_));
-    let specs = quiet_row(ui, Icon::Document, &t!("specs.title"), on);
-    if specs.clicked() {
+    let doing = match desk.specs_in_progress {
+        0 => String::new(),
+        count => t!("sidebar.in_progress", count = count).into_owned(),
+    };
+    let title = t!("specs.title");
+    if menu_row(ui, Icon::Document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
     }
     if let Some(error) = &desk.error {
@@ -73,10 +78,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
                 }
             });
             if desk.sessions.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(8.0);
-                    ui.label(t!("work.no_agents"));
-                });
+                Frame::new()
+                    .inner_margin(Margin::symmetric(8, 0))
+                    .show(ui, |ui| {
+                        ui.label(t!("work.no_agents"));
+                    });
             }
             for session in &desk.sessions {
                 agent_row(ui, session, desk.view.is_session(session.id), actions);
@@ -204,10 +210,11 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
         }
     });
     if desk.workspace.repos.is_empty() {
-        ui.horizontal_wrapped(|ui| {
-            ui.add_space(8.0);
-            ui.label(t!("sidebar.no_repos"));
-        });
+        Frame::new()
+            .inner_margin(Margin::symmetric(8, 0))
+            .show(ui, |ui| {
+                ui.label(t!("sidebar.no_repos"));
+            });
     }
     for repo in &desk.workspace.repos {
         let on = desk.view.is_repo(&repo.name);
@@ -220,7 +227,14 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
             actions.push(Action::View(ViewAction::ShowRepo(repo.name.clone())));
         }
     }
-    let add = quiet_row(ui, Icon::Add, &t!("add_repo.title"), false);
+    let add = menu_row(
+        ui,
+        Icon::Add,
+        &t!("add_repo.title"),
+        colors().text,
+        "",
+        false,
+    );
     if add.clicked() {
         actions.push(Action::PickRepos);
     }
@@ -238,10 +252,18 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     }
 }
 
-fn quiet_row(ui: &mut Ui, icon: Icon, text: &str, on: bool) -> Response {
-    let size = vec2(ui.available_width(), 30.0);
+/// Una fila que lleva a otra parte, con una nota a la derecha si hay algo que contar.
+fn menu_row(ui: &mut Ui, icon: Icon, text: &str, color: Color32, note: &str, on: bool) -> Response {
+    let size = vec2(ui.available_width(), 34.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, text));
+    response.widget_info(|| {
+        let label = if note.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text}. {note}")
+        };
+        WidgetInfo::selected(Role::Button, true, on, label)
+    });
     fill(ui, rect, on, &response);
     let middle = rect.center().y;
     let at = pos2(rect.left() + 18.0, middle);
@@ -251,6 +273,13 @@ fn quiet_row(ui: &mut Ui, icon: Icon, text: &str, on: bool) -> Response {
         pos2(rect.left() + 36.0, middle),
         egui::Align2::LEFT_CENTER,
         text,
+        FontId::proportional(14.0),
+        color,
+    );
+    ui.painter().text(
+        pos2(rect.right() - 10.0, middle),
+        egui::Align2::RIGHT_CENTER,
+        note,
         FontId::proportional(14.0),
         colors().text,
     );
@@ -272,6 +301,9 @@ fn state_of(state: Option<&RepoState>) -> (String, Color32) {
     (text.into_owned(), color)
 }
 
+/// Ancho de la flecha de los commits por subir o traer.
+const ARROW: f32 = 12.0;
+
 fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Response {
     let size = vec2(ui.available_width(), 30.0);
     let (_, rect) = ui.allocate_space(size);
@@ -281,17 +313,17 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
         Sense::click(),
     );
     let (text, color) = state_of(state);
-    let (mut branch, mut commits) = (String::new(), String::new());
+    let (mut branch, mut commits) = (String::new(), Vec::new());
     let mut hints = vec![repo.url.clone()];
     if let Some(RepoState::Ready(status)) = state {
         let detached = || t!("repo.detached").into_owned();
         branch = status.branch.clone().unwrap_or_else(detached);
-        for (count, arrow, hint) in [
-            (status.ahead, '↑', "repo.ahead"),
-            (status.behind, '↓', "repo.behind"),
+        for (count, icon, hint) in [
+            (status.ahead, Icon::Up, "repo.ahead"),
+            (status.behind, Icon::Down, "repo.behind"),
         ] {
             if count > 0 {
-                commits.push_str(&format!(" {arrow}{count}"));
+                commits.push((icon, count.to_string()));
                 hints.push(i18n::count(hint, count as usize));
             }
         }
@@ -305,7 +337,10 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
             label.push_str(&format!("{branch}, "));
         }
         label.push_str(&text);
-        label.push_str(&commits);
+        for (icon, count) in &commits {
+            let arrow = if *icon == Icon::Up { '↑' } else { '↓' };
+            label.push_str(&format!(" {arrow}{count}"));
+        }
         WidgetInfo::selected(Role::Button, true, on, label)
     });
     fill(ui, rect, on, &response);
@@ -322,10 +357,20 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
             let line = style::line(ui, text, font.clone(), color, f32::INFINITY);
             line.size().x
         };
+        let arrows: f32 = commits
+            .iter()
+            .map(|(_, it)| measure(it) + ARROW + 4.0)
+            .sum();
         // El estado va entero a la derecha; el nombre y la rama se cortan antes.
-        let state_left = rect.right() - 10.0 - measure(&text) - measure(&commits);
-        let end = put(ui, state_left, &text, color, f32::INFINITY);
-        put(ui, end, &commits, colors().text, f32::INFINITY);
+        let state_left = rect.right() - 10.0 - measure(&text) - arrows;
+        let mut end = put(ui, state_left, &text, color, f32::INFINITY);
+        for (icon, count) in &commits {
+            let center = pos2(end + 4.0 + ARROW / 2.0, rect.center().y);
+            let place = Rect::from_center_size(center, Vec2::splat(16.0));
+            icon.paint(ui.painter(), place, colors().text);
+            let left = end + 4.0 + ARROW;
+            end = put(ui, left, count, colors().text, f32::INFINITY);
+        }
         let left = rect.left() + 10.0;
         let end = put(
             ui,

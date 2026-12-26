@@ -3,7 +3,7 @@
 use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
 use rust_i18n::t;
 
-use super::{Desk, Session, settings};
+use super::{Desk, Session, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::claude::{self, Activity};
 use crate::ui::icons::Icon;
@@ -37,23 +37,42 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
         return;
     };
     let branch = session.repo.as_deref().and_then(|repo| desk.branch(repo));
-    let place = match branch {
+    let branch = branch.map(ToString::to_string);
+    let place = match &branch {
         _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.place()),
         Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
         None => session.place(),
     };
-    header(ui, session, &place, look, actions);
-    ended(ui, session, actions);
     let Some(session) = desk.session_mut(id) else {
         return;
     };
+    header(ui, session, &place, look, actions);
+    ended(ui, session, actions);
+    conversation::demand(ui, session);
+    if session.claude().is_some() && !session.chat.shows_terminal(look.is_half) {
+        let scene = conversation::Scene {
+            keyboard: keyboard(id),
+            interactive: look.interactive,
+            branch: branch.as_deref(),
+        };
+        if let Some(prompt) = conversation::show(ui, session, &scene) {
+            actions.push(Action::Agent(AgentAction::ResumeWith(id, prompt)));
+        }
+        return;
+    }
     egui::CentralPanel::no_frame().show(ui, |ui| {
         let terminal = session.terminal_mut();
         terminal.show(ui, keyboard(id), look.interactive);
     });
 }
 
-fn header(ui: &mut Ui, session: &Session, place: &str, look: &Look<'_>, actions: &mut Vec<Action>) {
+fn header(
+    ui: &mut Ui,
+    session: &mut Session,
+    place: &str,
+    look: &Look<'_>,
+    actions: &mut Vec<Action>,
+) {
     let frame = egui::Frame::new()
         .fill(colors().panel)
         .inner_margin(egui::Margin::symmetric(
@@ -80,8 +99,9 @@ fn header(ui: &mut Ui, session: &Session, place: &str, look: &Look<'_>, actions:
                 });
             });
         });
-        if let Some(claude) = session.claude() {
-            facts(ui, session.id, claude, look.is_half, actions);
+        let (id, chat) = (session.id, &mut session.chat);
+        if let super::Work::Claude(claude) = &session.work {
+            facts(ui, id, claude, chat, look.is_half, actions);
         }
     });
 }
@@ -131,7 +151,14 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
 }
 
 /// El modelo, el esfuerzo, los permisos y el contexto usado.
-fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions: &mut Vec<Action>) {
+fn facts(
+    ui: &mut Ui,
+    id: u64,
+    claude: &claude::Session,
+    chat: &mut conversation::Chat,
+    is_half: bool,
+    actions: &mut Vec<Action>,
+) {
     let current = claude.current();
     // Mientras Claude Code no lo diga ni la persona lo elija, no se inventa.
     let unknown = || t!("settings.unknown").into_owned();
@@ -177,6 +204,9 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions:
         if let Some(used) = claude.facts().context {
             context(ui, used);
         }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            conversation::views(ui, chat);
+        });
     });
     notes(ui, id, claude, actions);
 }
@@ -244,13 +274,27 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         .inner_margin(egui::Margin::symmetric(20, 14));
     let id = Id::unique(("cortada", session.id));
     egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
-        ui.horizontal_wrapped(|ui| {
-            session.icon().show(ui);
-            ui.label(style::strong(title));
-            ui.label(detail);
-        });
-        ui.horizontal(|ui| {
-            let id = session.id;
+        let id = session.id;
+        let can_resume = claude.has_talked() && !forgotten;
+        let names = [
+            can_resume.then(|| t!("agent.resume")),
+            Some(t!("agent.start_over")),
+            forgotten.then(|| t!("agent.forget")),
+            Some(t!("work.close")),
+        ];
+        let shown: Vec<_> = names.iter().flatten().map(|name| &**name).collect();
+        let room = style::width_of(ui, &shown);
+        let text = |ui: &mut Ui| {
+            ui.horizontal(|ui| {
+                session.icon().show(ui);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.label(style::strong(title));
+                    ui.add(egui::Label::new(detail).wrap());
+                });
+            });
+        };
+        style::entry(ui, room, text, |ui| {
             if style::secondary(ui, t!("work.close")).clicked() {
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
@@ -260,15 +304,12 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let can_resume = claude.has_talked() && !forgotten;
-                if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {
-                    actions.push(Action::Agent(AgentAction::Resume(id)));
-                }
-                if style::secondary(ui, t!("agent.start_over")).clicked() {
-                    actions.push(Action::Agent(AgentAction::StartOver(id)));
-                }
-            });
+            if style::secondary(ui, t!("agent.start_over")).clicked() {
+                actions.push(Action::Agent(AgentAction::StartOver(id)));
+            }
+            if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {
+                actions.push(Action::Agent(AgentAction::Resume(id)));
+            }
         });
     });
 }

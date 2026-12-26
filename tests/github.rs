@@ -380,7 +380,7 @@ fn git_uses_the_session_of_gh_only_if_the_person_says_so() {
             click(&mut harness, "Ahora no");
             expect(&mut harness, "api. sin clonar");
             expect(&mut harness, "Clonar el que falta");
-            expect(&mut harness, "Ninguno abierto.");
+            expect(&mut harness, "Ninguno por ahora");
         }
         assert_eq!(manifest(&root).len(), 1);
         assert_eq!(computer.calls().contains("setup-git"), accept);

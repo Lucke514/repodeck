@@ -208,7 +208,9 @@ fn buttons(ui: &mut Ui, place: Rect, card: &Card<'_>, request: &mut Option<Reque
     } else {
         (colors().button, colors().strong)
     };
-    let claude = Button::new(RichText::new(t!("home.open_claude")).color(color)).fill(fill);
+    let claude = Button::new(RichText::new(t!("home.open_claude")).color(color))
+        .fill(fill)
+        .stroke(Stroke::NONE);
     let claude = ui.put(first, claude.truncate());
     if revealed(claude).clicked() {
         *request = Some(Request::Claude(card.root.to_owned()));
@@ -218,7 +220,9 @@ fn buttons(ui: &mut Ui, place: Rect, card: &Card<'_>, request: &mut Option<Reque
     } else {
         t!("home.card_open")
     };
-    let open = Button::new(style::strong(text)).fill(colors().button);
+    let open = Button::new(style::strong(text))
+        .fill(colors().button)
+        .stroke(Stroke::NONE);
     let open = ui.put(second, open);
     if card.takes_focus {
         take_focus(&open);

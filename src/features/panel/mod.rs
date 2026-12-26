@@ -5,6 +5,7 @@
 
 mod agents;
 mod attribution;
+mod broken;
 mod instructions;
 mod permissions;
 mod review;
@@ -12,7 +13,6 @@ mod scripts;
 mod sdd;
 mod skills;
 mod studio;
-mod suggestions;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,8 +37,7 @@ use permissions::Permissions;
 use scripts::Scripts;
 use sdd::SddSection;
 use skills::Skills;
-use studio::{Outcome, Studio};
-use suggestions::Suggestions;
+use studio::{Outcome, Studio, Suggestions};
 
 pub use sdd::state_name;
 
@@ -71,13 +70,6 @@ impl Section {
     ];
 
     /// Se edita y después se guarda. Las demás aplican cada acción al momento.
-    fn has_footer(self) -> bool {
-        matches!(
-            self,
-            Self::Attribution | Self::Permissions | Self::Instructions
-        )
-    }
-
     fn name(self) -> String {
         match self {
             Self::Attribution => t!("panel.attribution"),
@@ -101,6 +93,8 @@ pub enum Request {
     PickFolder(String),
     /// Elegir un archivo de alguno de estos tipos.
     PickFile(String, &'static [&'static str]),
+    /// Abrir un archivo en el editor de la persona.
+    Edit(PathBuf),
     /// Correr algo en una pestaña, en la raíz del workspace.
     Run {
         label: String,
@@ -329,7 +323,7 @@ impl Panel {
 
     /// Hay un borrador que se perdería al cerrar.
     fn has_draft(&self) -> bool {
-        self.studio.as_ref().is_some_and(Studio::is_dirty)
+        self.studio.as_ref().is_some_and(Studio::is_dirty) || self.suggestions.is_dirty()
     }
 
     /// Está preguntando qué hacer con los cambios sin guardar.
@@ -409,9 +403,14 @@ impl Panel {
         }
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
+        // La conversación llega hasta los bordes.
+        let margin = match self.studio {
+            Some(_) => Margin::ZERO,
+            None => Margin::symmetric(24, 20),
+        };
         Frame::new()
             .fill(colors().panel)
-            .inner_margin(Margin::symmetric(24, 20))
+            .inner_margin(margin)
             .show(ui, |ui| {
                 style::apply(ui);
                 ui.set_min_size(ui.available_size());
@@ -422,8 +421,8 @@ impl Panel {
                 if self.header(ui) && self.ask_to_close() {
                     request = Some(Request::Close);
                 }
-                ui.separator();
-                ui.add_space(8.0);
+                style::rule_across(ui);
+                ui.add_space(16.0);
                 self.body(ui, host, &mut request);
             });
         // Seguir en una sesión también cierra el panel: antes se pregunta por lo no guardado.
@@ -493,14 +492,18 @@ impl Panel {
             })
             .inner;
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
+        // El nombre de la primera queda bajo el título, no su fondo.
+        let mut place = ui.available_rect_before_wrap();
+        place.min.x -= 14.0;
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(place));
+        row.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for section in Section::ALL {
                 let mut name = section.name();
                 if self.is_dirty(section) {
                     name.push_str(" •");
                 }
-                let tab = ui.selectable_label(section == self.section, style::strong(name));
+                let tab = style::tab(ui, section == self.section, name);
                 if section == self.section && std::mem::take(&mut self.focus) {
                     tab.request_focus();
                 }
@@ -511,6 +514,7 @@ impl Panel {
                 }
             }
         });
+        ui.allocate_space(egui::vec2(place.width() - 14.0, row.min_rect().height()));
         let typing = ui.ctx().egui_wants_keyboard_input();
         let escape =
             !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
@@ -518,8 +522,8 @@ impl Panel {
     }
 
     fn body(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
-        self.notes(ui);
-        if self.section.has_footer() {
+        self.notes(ui, request);
+        if self.section == Section::Instructions {
             egui::Panel::bottom("guardar")
                 .show_separator_line(false)
                 .frame(Frame::new().inner_margin(Margin {
@@ -527,6 +531,11 @@ impl Panel {
                     ..Margin::ZERO
                 }))
                 .show(ui, |ui| self.footer(ui));
+        }
+        let is_settings = matches!(self.section, Section::Attribution | Section::Permissions);
+        if is_settings && self.files.problem.is_some() {
+            // Mostrar los ajustes vacíos haría creer que se perdieron.
+            return;
         }
         match self.section {
             Section::Instructions => {
@@ -541,11 +550,33 @@ impl Panel {
             }
             Section::Attribution => {
                 scroll(ui, |ui| {
-                    ui.set_max_width(640.0);
-                    self.attribution(ui);
+                    ui.scope(|ui| {
+                        ui.set_max_width(640.0);
+                        self.attribution(ui);
+                    });
+                    ui.add_space(12.0);
+                    self.footer(ui);
                 });
             }
-            Section::Permissions => scroll(ui, |ui| self.permissions.show(ui)),
+            Section::Permissions => scroll(ui, |ui| {
+                self.permissions.show(ui);
+                ui.add_space(12.0);
+                self.footer(ui);
+            }),
+            Section::Suggestions => {
+                let is_free = !self.leaving;
+                let mut cx = Cx {
+                    root: &self.root,
+                    tools: host.tools,
+                    repos: host.repos,
+                    reviewed: host.reviewed,
+                    request,
+                    note: &mut self.note,
+                    go_to: &mut None,
+                    studio: &mut None,
+                };
+                self.suggestions.show(ui, &mut cx, is_free);
+            }
             section => {
                 let mut go_to = None;
                 let mut studio = None;
@@ -560,21 +591,16 @@ impl Panel {
                     studio: &mut studio,
                 };
                 let ctx = ui.ctx().clone();
-                scroll(ui, |ui| {
-                    ui.set_max_width(760.0);
-                    match section {
-                        Section::Skills => self.skills.show(ui, &mut cx),
-                        Section::Agents => self.agents.show(ui, &mut cx),
-                        Section::Scripts => self.scripts.show(ui, &mut cx),
-                        Section::Suggestions => self.suggestions.show(ui, &mut cx),
-                        _ => self.sdd.show(ui, &mut cx),
-                    }
+                scroll(ui, |ui| match section {
+                    Section::Skills => self.skills.show(ui, &mut cx),
+                    Section::Agents => self.agents.show(ui, &mut cx),
+                    Section::Scripts => self.scripts.show(ui, &mut cx),
+                    _ => self.sdd.show(ui, &mut cx),
                 });
                 match section {
                     Section::Skills => self.skills.dialogs(&ctx, &mut cx),
                     Section::Agents => self.agents.dialogs(&ctx, &mut cx),
                     Section::Scripts => self.scripts.dialogs(&ctx, &mut cx),
-                    Section::Suggestions => {}
                     _ => self.sdd.dialogs(&ctx, &mut cx),
                 }
                 if let Some(section) = go_to {
@@ -606,13 +632,23 @@ impl Panel {
         self.attribution.show(ui);
     }
 
-    fn notes(&mut self, ui: &mut Ui) {
+    fn notes(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
         if let Some((path, err)) = &self.files.problem
             && self.section != Section::Instructions
         {
-            let title = t!("panel.bad_settings", file = path.display());
-            style::notice(ui, colors().error, title, err.clone(), &[]);
+            let file = path.strip_prefix(&self.root).unwrap_or(path);
+            let again = match broken::show(ui, file, path, err) {
+                Some(broken::Answer::Open) => {
+                    *request = Some(Request::Edit(path.clone()));
+                    false
+                }
+                Some(broken::Answer::ReadAgain) => true,
+                None => false,
+            };
             ui.add_space(12.0);
+            if again {
+                self.refresh();
+            }
         }
         if let Some(value) = self.conflict.clone() {
             let now = value.map_or_else(
@@ -646,7 +682,7 @@ impl Panel {
         let ready = self.is_dirty(self.section) && !is_broken && self.conflict.is_none();
         let keys = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let by_key = ready && ui.input_mut(|input| input.consume_shortcut(&keys));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        style::trailing(ui, |ui| {
             if style::primary(ui, ready, t!("panel.save")).clicked() || by_key {
                 self.save(self.section, false);
             }
@@ -667,12 +703,15 @@ impl Panel {
         // Quien sigue en una sesión ya decidió dejar el borrador.
         if self.has_draft() && self.then.is_none() {
             match studio::confirm_leaving(ctx) {
-                Some(true) => self.studio = None,
+                Some(true) => {
+                    self.studio = None;
+                    self.suggestions.discard();
+                }
                 Some(false) => self.leaving = false,
                 None => {}
             }
             // Puede quedar algo más sin guardar en otra sección.
-            return self.studio.is_none() && self.unsaved().is_empty();
+            return !self.has_draft() && self.unsaved().is_empty();
         }
         let unsaved = self.unsaved();
         let names: Vec<_> = unsaved.iter().map(|section| section.name()).collect();
@@ -681,13 +720,7 @@ impl Panel {
             style::title(ui, t!("panel.unsaved"));
             ui.label(t!("panel.unsaved_detail", places = names.join(", ")));
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                if style::danger(ui, t!("panel.close_without_saving")).clicked() {
-                    leave = true;
-                }
-                if style::secondary(ui, t!("panel.keep_editing")).clicked() {
-                    self.leaving = false;
-                }
+            style::buttons(ui, |ui| {
                 if style::primary(ui, true, t!("panel.save_and_close")).clicked() {
                     self.leaving = false;
                     leave = unsaved
@@ -697,6 +730,12 @@ impl Panel {
                     if !leave && self.then.is_some() {
                         self.studio = None;
                     }
+                }
+                if style::secondary(ui, t!("panel.keep_editing")).clicked() {
+                    self.leaving = false;
+                }
+                if style::danger(ui, t!("panel.close_without_saving")).clicked() {
+                    leave = true;
                 }
             });
         });

@@ -6,7 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
-use eframe::egui::{Key, MissingGlyphPolicy, accesskit::Role};
+use eframe::egui::{Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
@@ -57,17 +57,8 @@ impl Setup {
     fn open(&self) -> Harness<'static, App> {
         let environment = self.computer.environment();
         let saved = Saved::with_language("es");
-        let harness = app_with(
-            &saved,
-            Some(self.root.clone()),
-            [1280.0, 800.0],
-            environment,
-        );
-        // La barra lateral usa flechas que en la app dibuja una fuente del sistema.
-        harness
-            .ctx
-            .set_missing_glyph_policy(MissingGlyphPolicy::Tofu);
-        harness
+        let root = Some(self.root.clone());
+        app_with(&saved, root, [1280.0, 800.0], environment)
     }
 
     /// Abre la app y entra al repo.

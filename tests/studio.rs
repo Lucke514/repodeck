@@ -20,15 +20,24 @@ use comun::{Saved, click, expect, has, wait};
 /// escribe según el pedido. Después cada línea que recibe es otro turno.
 const FAKE_CLAUDE: &str = r##"#!/bin/sh
 printf '%s\n' "$@" > "$HOME/$(basename "$(dirname "$PWD")")"
+session=$(printf '%s\n' "$@" | sed -n '/^--\(session-id\|resume\)$/{n;p;q}')
+mkdir -p "$HOME/.claude/projects/ws"
+said="$HOME/.claude/projects/ws/$session.jsonl"
+says() { printf '{"type":"%s","message":{"role":"%s","content":[{"type":"text","text":"%s"}]}}\n' "$1" "$1" "$2" >> "$said"; }
 for arg; do
+  url=$(printf '%s' "$arg" | sed -n 's|.*"url":"\(http://127[^"]*\)".*|\1|p')
+  [ -n "$url" ] && hook=$url
   found=$(printf '%s' "$arg" | sed -n 's|.*"Read(/\(/[^*]*\)/\*\*)".*|\1|p')
   [ -n "$found" ] && draft=$found
   last=$arg
 done
 log="$draft/../turnos"
+says user "$last"
 cd "$draft" || exit 1
 echo + >> "$log"
 case "$last" in
+  *duda*)
+    /usr/bin/curl -s -H "authorization: Bearer $REPODECK_KEY" "$hook" -d '{"hook_event_name":"PermissionRequest","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Hoy conviven dos formatos. ¿Cuál dejamos?","multiSelect":false,"options":[{"label":"data, error y meta","description":"El de api"},{"label":"Solo los datos","description":""}]}]}}' > respuesta.json ;;
   *fall*) echo "sin conexión"; exit 1 ;;
   *skill*)
     mkdir -p respuestas-api
@@ -41,10 +50,11 @@ case "$last" in
     printf '{"permissions": {"allow": ["Bash(git push *)"]}}\n' > settings.json
     printf '\n- Avisa en el pull request.\n' >> CLAUDE.md ;;
 esac
-echo "Listo, está en el borrador"
+says assistant "Listo, está en el borrador"
 echo - >> "$log"
 while read -r line; do
   echo + >> "$log"
+  says user "$(printf '%s' "$line" | tr -d '\000-\037')"
   printf '2. Agrega meta.\n' >> respuestas-api/SKILL.md
   echo - >> "$log"
 done
@@ -147,24 +157,63 @@ fn a_skill_is_defined_by_talking_and_saved_after_reviewing_it() {
         "una skill para las respuestas de la API",
         "Conversar con Claude",
     );
-    expect(&mut case.screen, "respuestas-api");
+    expect(&mut case.screen, "Guardar skill");
     case.picture("crear-skill");
     assert_eq!(case.read(".claude/skills/respuestas-api/SKILL.md"), "");
     let arguments = case.arguments();
     assert!(arguments.contains("--strict-mcp-config"), "{arguments}");
 
+    // Lo conversado se lee en globos, y se le puede pedir algo más.
+    expect(&mut case.screen, "Claude: Listo, está en el borrador");
+    let field = Role::TextInput;
+    let message = case.screen.get_by_role_and_label(field, "Tu mensaje");
+    message.focus();
+    case.screen.run_steps(2);
+    let message = case.screen.get_by_role_and_label(field, "Tu mensaje");
+    message.type_text("agrega meta");
+    case.screen.run_steps(2);
+    click(&mut case.screen, "Enviar");
+    assert!(wait(|| {
+        case.screen.step();
+        let changed = case.screen.query_by_label_contains("2. Agrega meta.");
+        changed.is_some()
+    }));
+    expect(&mut case.screen, "Descartar");
+    case.picture("crear-skill-cambio");
+
     // Salir con un borrador pregunta primero, y no pierde nada si la persona se arrepiente.
-    click(&mut case.screen, "Cancelar");
+    click(&mut case.screen, "Descartar");
     click(&mut case.screen, "Seguir conversando");
     click(&mut case.screen, "Guardar skill");
-    case.picture("crear-skill-revisar");
-    expect(&mut case.screen, "Revisa respuestas-api antes de guardar");
-    click(&mut case.screen, "Guardar");
     assert!(
         case.read(".claude/skills/respuestas-api/SKILL.md")
             .contains("data y error")
     );
     expect(&mut case.screen, "/respuestas-api");
+}
+
+#[test]
+fn claude_asks_with_buttons_and_gets_the_answer() {
+    let mut case = open("Skills", &[]);
+    click(&mut case.screen, "Crear con Claude");
+    case.ask(
+        "¿Qué quieres enseñarle a Claude?",
+        "tengo una duda",
+        "Conversar con Claude",
+    );
+    expect(&mut case.screen, "data, error y meta");
+    expect(&mut case.screen, "Tú: tengo una duda");
+    case.picture("crear-pregunta");
+    click(&mut case.screen, "data, error y meta");
+    let drafts = home().join(".local/share");
+    assert!(wait(|| {
+        case.screen.step();
+        let answers = std::process::Command::new("grep")
+            .args(["-rl", "¿Cuál dejamos?\":\"data, error y meta"])
+            .arg(&drafts)
+            .output();
+        answers.is_ok_and(|found| !found.stdout.is_empty())
+    }));
 }
 
 #[test]
@@ -182,7 +231,6 @@ fn a_subagent_shows_its_card_and_can_be_edited_by_hand() {
     case.picture("crear-subagente-editar");
     click(&mut case.screen, "Listo");
     click(&mut case.screen, "Guardar subagente");
-    click(&mut case.screen, "Guardar");
     assert!(
         case.read(".claude/agents/seguridad.md")
             .contains("Busca datos")
@@ -193,6 +241,7 @@ fn a_subagent_shows_its_card_and_can_be_edited_by_hand() {
 fn changing_a_script_shows_what_changes_and_keeps_the_rest() {
     let before = "# Saluda a todos.\nprint(\"hola\")\n";
     let mut case = open("Scripts", &[(".claude/scripts/saludar.py", before)]);
+    click(&mut case.screen, "Más opciones de saludar.py");
     click(&mut case.screen, "Cambiar con Claude");
     case.ask(
         "¿Qué quieres cambiar?",

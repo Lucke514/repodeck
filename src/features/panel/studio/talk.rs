@@ -9,17 +9,22 @@ use rust_i18n::t;
 
 use super::super::review::Editor;
 use super::super::{Cx, Note};
+use super::READ_EVERY;
+use super::chat::Reply;
 use crate::core::diff::{self, Change, Line};
 use crate::core::skills::Review;
+use crate::services::claude::Dialogue;
 use crate::services::draft::{Content, Draft, Goal, Suggestion};
 use crate::services::draft_session::{new_id, open_claude};
 use crate::services::launch;
-use crate::services::terminal::Terminal;
+use crate::services::terminal::{State, Terminal};
 
 /// La conversación en curso, con su borrador.
 pub(super) struct Talk {
     // Se cierra antes que el borrador, para que Claude no escriba en una carpeta que ya no está.
     pub(super) terminal: Terminal,
+    pub(super) dialogue: Dialogue,
+    pub(super) reply: Reply,
     pub(super) draft: Draft,
     pub(super) prompt: String,
     /// El identificador de la conversación en Claude Code, para retomarla si se corta.
@@ -65,6 +70,7 @@ impl Talk {
         let data = launch::data_dir().unwrap_or_else(std::env::temp_dir);
         let draft = Draft::new(cx.root, &data, goal, existing)?;
         let id = new_id();
+        let mut dialogue = Dialogue::new(ctx);
         let terminal = open_claude(
             &draft,
             &["--session-id", &id],
@@ -72,10 +78,14 @@ impl Talk {
             ctx,
             cx.tools,
             cx.root,
+            &dialogue,
         )?;
+        dialogue.opened_with(prompt);
         let texts = draft.texts();
         Ok(Self {
             terminal,
+            dialogue,
+            reply: Reply::default(),
             content: draft.read(),
             draft,
             prompt: prompt.to_owned(),
@@ -95,6 +105,37 @@ impl Talk {
         })
     }
 
+    /// Hay algo que se perdería al cerrarla.
+    pub(super) fn is_dirty(&self) -> bool {
+        self.is_working || !matches!(self.content, Content::Empty)
+    }
+
+    /// Lo escrito sirve, y Claude no está en medio de algo.
+    pub(super) fn is_ready(&self) -> bool {
+        matches!(self.content, Content::Skill(_) | Content::File { .. })
+            && self.editor.is_none()
+            && !self.is_working
+    }
+
+    /// No va a seguir por su cuenta.
+    pub(super) fn needs_person(&self) -> bool {
+        let has_finished = self.turns > 0 && !self.is_working;
+        has_finished
+            || !self.terminal.is_running()
+            || self.dialogue.ask().is_some()
+            || self.dialogue.demand().is_some()
+    }
+
+    /// Se pone al día, cada cierto tiempo.
+    pub(super) fn poll(&mut self, ctx: &Context) {
+        self.terminal.poll();
+        self.dialogue.hear(&self.terminal);
+        if self.read_at.elapsed() >= READ_EVERY {
+            self.read();
+        }
+        ctx.request_repaint_after(READ_EVERY);
+    }
+
     /// Mira qué escribió Claude.
     pub(super) fn read(&mut self) {
         self.read_at = Instant::now();
@@ -104,6 +145,11 @@ impl Talk {
             self.before.clone_from(&self.texts);
         }
         self.is_working = is_working && self.terminal.is_running();
+        self.dialogue.recall(&self.id);
+        let state = self.terminal.report().map(|report| report.state);
+        let is_blocked = matches!(state, Some(State::Blocked(_)));
+        self.dialogue
+            .look(&self.terminal, self.is_working && !is_blocked, is_blocked);
         let texts = self.draft.texts();
         if texts != self.texts {
             self.texts = texts;
@@ -113,32 +159,43 @@ impl Talk {
         self.content = self.draft.read();
     }
 
-    /// Vuelve a abrir Claude donde quedó, o desde el principio si no alcanzó a recibir el pedido.
-    pub(super) fn retry(&mut self, ctx: &Context, cx: &Cx<'_>) {
+    /// Vuelve a abrir Claude donde quedó, con algo más que pedirle si lo hay, o desde el principio
+    /// si no alcanzó a recibir el pedido.
+    pub(super) fn retry(&mut self, more: Option<&str>, ctx: &Context, cx: &Cx<'_>) {
         self.read();
+        let mut dialogue = Dialogue::new(ctx);
+        let mut prompt = more;
         let opened = if self.turns > 0 {
             open_claude(
                 &self.draft,
                 &["--resume", &self.id],
-                None,
+                more,
                 ctx,
                 cx.tools,
                 cx.root,
+                &dialogue,
             )
         } else {
             self.id = new_id();
             let options = ["--session-id", &self.id];
+            prompt = more.or(Some(&self.prompt));
             open_claude(
                 &self.draft,
                 &options,
-                Some(&self.prompt),
+                prompt,
                 ctx,
                 cx.tools,
                 cx.root,
+                &dialogue,
             )
         };
         match opened {
-            Ok(terminal) => self.terminal = terminal,
+            Ok(terminal) => {
+                dialogue.recall(&self.id);
+                dialogue.opened_with(prompt.unwrap_or_default());
+                self.terminal = terminal;
+                self.dialogue = dialogue;
+            }
             Err(err) => self.error = Some(err),
         }
     }
