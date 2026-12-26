@@ -4,7 +4,6 @@ mod comun;
 #[path = "comun/textos.rs"]
 mod textos;
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -14,7 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
 
-use comun::{Saved, app, git, origin, wait};
+use comun::{Saved, app, click, contents, expect, git, has, on_screen, origin};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 const MIN_SIZE: [f32; 2] = [760.0, 460.0];
@@ -45,37 +44,6 @@ fn workspace(dir: &Path) -> PathBuf {
     fs::create_dir_all(root.join("zeta")).unwrap();
     fs::write(root.join("zeta/.git"), "no es un repo").unwrap();
     root
-}
-
-fn has(harness: &Harness<'_, App>, label: &str) -> bool {
-    harness.query_all_by_label(label).next().is_some()
-}
-
-/// Espera el texto y falla con lo que había en pantalla.
-fn expect(harness: &mut Harness<'_, App>, label: &str) {
-    let found = wait(|| {
-        harness.step();
-        has(harness, label)
-    });
-    assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
-}
-
-fn click(harness: &mut Harness<'_, App>, label: &str) {
-    expect(harness, label);
-    harness.get_all_by_label(label).next().unwrap().click();
-    harness.run_steps(3);
-}
-
-fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
-    harness
-        .root()
-        .children_recursive()
-        .flat_map(|node| {
-            let node = node.accesskit_node();
-            [node.label(), node.value()]
-        })
-        .flatten()
-        .collect()
 }
 
 fn picker<'a>(harness: &'a Harness<'_, App>) -> Node<'a> {
@@ -110,20 +78,6 @@ fn assert_no_spanish(harness: &Harness<'_, App>) {
         let leftover = spanish.iter().find(|part| text.contains(*part));
         assert_eq!(leftover, None, "quedó en español: «{text}»");
     }
-}
-
-/// Todos los archivos de una carpeta, con su contenido.
-fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
-    let mut files = BTreeMap::new();
-    for entry in fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            files.extend(contents(&path));
-        } else {
-            files.insert(path.clone(), fs::read(path).unwrap());
-        }
-    }
-    files
 }
 
 #[test]
@@ -166,8 +120,13 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
         expect(&mut harness, label);
     }
     click(&mut harness, "Add repo");
+    expect(&mut harness, "Connect your GitHub to see your repos");
+    click(&mut harness, "Missing a repo?");
+    assert_no_spanish(&harness);
+    click(&mut harness, "By URL");
     expect(&mut harness, "Add");
     assert_no_spanish(&harness);
+    click(&mut harness, "Cancel");
 
     // Textos al pasar el mouse.
     for (label, hint) in [
@@ -232,13 +191,14 @@ fn quantities_have_singular_and_plural() {
 }
 
 #[test]
-fn switching_keeps_the_session_the_form_and_the_error() {
+fn switching_keeps_the_session_and_the_form() {
     let _lock = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
     let root = workspace(dir.path());
     let mut harness = app(&Saved::with_language("es"), Some(root), SIZE);
     click(&mut harness, "Pull");
     click(&mut harness, "Agregar repo");
+    click(&mut harness, "Por url");
     for (index, text) in ["-mala", "carpeta"].into_iter().enumerate() {
         let input = |harness: &Harness<'_, App>| {
             let field = harness.get_all_by_role(Role::TextInput).nth(index).unwrap();
@@ -249,17 +209,19 @@ fn switching_keeps_the_session_the_form_and_the_error() {
     }
     click(&mut harness, "Agregar");
     expect(&mut harness, "La url del repo no es válida");
+    click(&mut harness, "Cancelar");
 
     pick(&mut harness, "English");
     expect(&mut harness, "Add repo");
     // La sesión sigue: una terminada llevaría su resultado en la pestaña.
     expect(&mut harness, "repos · pull");
+    click(&mut harness, "Add repo");
+    click(&mut harness, "By URL");
     let written: Vec<_> = harness
         .get_all_by_role(Role::TextInput)
         .map(|field| field.value().unwrap_or_default())
         .collect();
     assert_eq!(written, ["-mala", "carpeta"]);
-    assert!(has(&harness, "La url del repo no es válida"));
 
     click(&mut harness, "Add");
     expect(&mut harness, "The repo URL isn't valid");
@@ -426,8 +388,28 @@ fn buttons_fit_at_the_minimum_size() {
         assert_buttons_fit(&code, sidebar, &rows);
 
         click(&mut harness, &texts["add_repo.title"]);
-        harness.run_steps(20);
-        assert_buttons_fit(&code, sidebar, &fixed(&harness));
+        expect(&mut harness, &texts["picker.signed_out"]);
+        let own = |harness: &Harness<'_, App>, keys: &[&str]| {
+            let wanted: Vec<_> = keys.iter().map(|key| &texts[*key]).collect();
+            let found: Vec<_> = buttons(harness, window)
+                .into_iter()
+                .filter(|(text, _)| wanted.contains(&text))
+                .collect();
+            assert_eq!(found.len(), keys.len(), "{code}: {found:?}");
+            found
+        };
+        let keys = [
+            "picker.from_github",
+            "picker.by_url",
+            "github.connect",
+            "picker.missing",
+            "add_repo.submit",
+            "confirm.cancel",
+        ];
+        assert_buttons_fit(&code, window, &own(&harness, &keys));
+        click(&mut harness, &texts["picker.by_url"]);
+        assert_buttons_fit(&code, window, &own(&harness, &keys[4..]));
+        click(&mut harness, &texts["confirm.cancel"]);
 
         click(&mut harness, &texts["sidebar.pull"]);
         click(&mut harness, "×");

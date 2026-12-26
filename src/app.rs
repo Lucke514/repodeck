@@ -6,15 +6,21 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Button, Color32, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText, Ui,
+    self, Align, Button, Color32, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
+    TextureHandle, Ui,
 };
 use rust_i18n::t;
 
 use crate::git::{self, RepoState};
+use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
 use crate::launch;
+use crate::profile::{self, Profile};
+use crate::repo_picker::{Picker, Request, UrlForm};
 use crate::terminal::{Command, Status, Terminal};
-use crate::workspace::{Repo, Workspace};
+use crate::tools::{Tool, Tools};
+use crate::welcome::{self, Welcome};
+use crate::workspace::{NewRepo, Repo, Workspace, check_folders};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(15);
 const MAX_RECENTS: usize = 8;
@@ -63,14 +69,48 @@ enum Action {
     Forget(PathBuf),
     Start(Kind, String, PathBuf),
     Script(&'static str),
-    AddRepo,
+    PickRepos,
+    AddUrl,
+    AddRepos { repos: Vec<NewRepo>, clone: bool },
     SetLanguage(String),
     Refresh,
     Select(usize),
     Close(Closing),
 }
 
+/// Lo que la app toma del computador. Las pruebas ponen lo suyo.
+pub struct Environment {
+    pub tools: Tools,
+    /// Pide una carpeta, con un título y si se puede crear una nueva.
+    pub pick_folder: Box<dyn FnMut(&str, bool) -> Option<PathBuf>>,
+}
+
+impl Default for Environment {
+    fn default() -> Self {
+        Self {
+            tools: Tools::default(),
+            pick_folder: Box::new(|title, create| {
+                rfd::FileDialog::new()
+                    .set_title(title)
+                    .set_can_create_directories(create)
+                    .pick_folder()
+            }),
+        }
+    }
+}
+
 pub struct App {
+    environment: Environment,
+    connection: Connection,
+    profile: Profile,
+    photo: Option<TextureHandle>,
+    loading_photo: Option<Receiver<Option<Vec<u8>>>>,
+    /// La bienvenida, hasta completarla una vez.
+    welcome: Option<Welcome>,
+    /// Qué programas faltan, cuando algo que los usa falló.
+    checking_tools: Option<Receiver<Result<Vec<Tool>, Failure>>>,
+    picker: Option<Picker>,
+    url_form: UrlForm,
     workspace: Option<Workspace>,
     states: HashMap<String, RepoState>,
     refreshing: Option<Receiver<HashMap<String, RepoState>>>,
@@ -78,8 +118,6 @@ pub struct App {
     sessions: Vec<Session>,
     active: usize,
     next_id: u64,
-    new_url: String,
-    new_name: String,
     error: Option<String>,
     confirm: Option<Closing>,
     quitting: bool,
@@ -94,6 +132,15 @@ impl App {
         storage: Option<&dyn eframe::Storage>,
         initial: Option<PathBuf>,
     ) -> Self {
+        Self::with_environment(ctx, storage, initial, Environment::default())
+    }
+
+    pub fn with_environment(
+        ctx: &Context,
+        storage: Option<&dyn eframe::Storage>,
+        initial: Option<PathBuf>,
+        environment: Environment,
+    ) -> Self {
         ctx.set_theme(egui::Theme::Dark);
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
@@ -101,7 +148,19 @@ impl App {
         let language: Option<String> =
             storage.and_then(|storage| eframe::get_value(storage, LANGUAGE_KEY));
         i18n::start(language.as_deref());
+        let profile = Profile::load(storage);
+        let welcome =
+            (!profile::welcomed(storage)).then(|| Welcome::start(ctx, &environment.tools));
         let mut app = Self {
+            environment,
+            connection: Connection::default(),
+            photo: load_photo(ctx, &profile),
+            profile,
+            loading_photo: None,
+            welcome,
+            checking_tools: None,
+            picker: None,
+            url_form: UrlForm::default(),
             workspace: None,
             states: HashMap::new(),
             refreshing: None,
@@ -109,8 +168,6 @@ impl App {
             sessions: Vec::new(),
             active: 0,
             next_id: 0,
-            new_url: String::new(),
-            new_name: String::new(),
             error: None,
             confirm: None,
             quitting: false,
@@ -200,7 +257,7 @@ impl App {
         let arguments = launch.arguments();
         let mut argv = vec!["claude"];
         argv.extend(arguments.iter().map(String::as_str));
-        Command::in_login_shell(&argv)
+        self.environment.tools.command(&argv)
     }
 
     fn apply(&mut self, ctx: &Context, action: Action) {
@@ -211,10 +268,7 @@ impl App {
                 } else {
                     t!("home.open")
                 };
-                let picked = rfd::FileDialog::new()
-                    .set_title(title)
-                    .set_can_create_directories(create)
-                    .pick_folder();
+                let picked = (self.environment.pick_folder)(&title, create);
                 if let Some(path) = picked {
                     let result = if create {
                         Workspace::create(&path)
@@ -243,23 +297,34 @@ impl App {
                     return;
                 };
                 let command =
-                    Command::in_login_shell(&["/bin/sh", &script.to_string_lossy(), name]);
+                    self.environment
+                        .tools
+                        .command(&["/bin/sh", &script.to_string_lossy(), name]);
                 self.start(ctx, Kind::Script, format!("repos · {name}"), command, &root);
             }
-            Action::AddRepo => {
-                let Some(workspace) = &mut self.workspace else {
+            Action::PickRepos => {
+                let root = self.workspace.as_ref().map(|w| w.root.clone());
+                if self.connection.account().is_none() {
+                    self.connection.check(ctx, &self.environment.tools);
+                }
+                self.picker = Some(Picker::open(ctx, &self.environment.tools, root));
+            }
+            Action::AddUrl => {
+                let (Some(workspace), Some(picker)) = (&mut self.workspace, &mut self.picker)
+                else {
                     return;
                 };
-                match workspace.add_repo(&self.new_url, &self.new_name) {
+                match workspace.add_repo(&self.url_form.url, &self.url_form.folder) {
                     Ok(()) => {
-                        self.new_url.clear();
-                        self.new_name.clear();
+                        self.url_form = UrlForm::default();
+                        self.picker = None;
                         self.error = None;
-                        self.refresh(ctx);
+                        self.reread(ctx);
                     }
-                    Err(err) => self.error = Some(err),
+                    Err(err) => picker.error = Some(err),
                 }
             }
+            Action::AddRepos { repos, clone } => self.add_repos(ctx, &repos, clone),
             Action::SetLanguage(code) => {
                 i18n::set(&code);
                 self.language = Some(code);
@@ -281,6 +346,115 @@ impl App {
         }
     }
 
+    /// Agrega los repos marcados al workspace abierto o, si no hay uno, a uno que crea.
+    fn add_repos(&mut self, ctx: &Context, repos: &[NewRepo], clone: bool) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        // Pase lo que pase, si la ventana sigue abierta es para corregir algo.
+        picker.back_to_choosing();
+        let mut target = match &picker.workspace {
+            Some(_) => self.workspace.clone(),
+            None => None,
+        };
+        if target.is_none() {
+            if picker.place.is_none() {
+                picker.place = (self.environment.pick_folder)(&t!("home.create_title"), true);
+            }
+            let Some(place) = picker.place.clone() else {
+                return;
+            };
+            // Antes de escribir nada: la carpeta puede tener ya otras cosas.
+            let present = match Workspace::repos_in(&place) {
+                Ok(present) => present,
+                Err(err) => {
+                    picker.error = Some(err);
+                    picker.place = None;
+                    return;
+                }
+            };
+            let reasons = check_folders(Some(&place), &present, repos);
+            if picker.set_clashes(&reasons) {
+                return;
+            }
+            match Workspace::create(&place) {
+                Ok(workspace) => target = Some(workspace),
+                Err(err) => {
+                    picker.error = Some(err);
+                    picker.place = None;
+                    return;
+                }
+            }
+        }
+        let Some(mut workspace) = target else { return };
+        let result = workspace.add_repos(repos);
+        let created = self.workspace.is_none();
+        if let Err(unfinished) = result {
+            let left = unfinished.left.join(", ");
+            picker.error =
+                Some(t!("picker.unfinished", err = unfinished.err, left = left).into_owned());
+            // El workspace queda abierto con lo que se alcanzó a agregar.
+            picker.workspace = Some(workspace.root.clone());
+            self.show_added(ctx, workspace, created);
+            return;
+        }
+        self.picker = None;
+        self.show_added(ctx, workspace, created);
+        if clone {
+            self.apply(ctx, Action::Script("clone"));
+        }
+    }
+
+    fn show_added(&mut self, ctx: &Context, workspace: Workspace, created: bool) {
+        if created {
+            self.open(ctx, Ok(workspace));
+        } else {
+            self.workspace = Some(workspace);
+            self.error = None;
+            self.reread(ctx);
+        }
+    }
+
+    /// Relee los repos ahora, aunque haya una lectura en curso que empezó antes de un cambio.
+    fn reread(&mut self, ctx: &Context) {
+        self.refreshing = None;
+        self.refresh(ctx);
+    }
+
+    /// Lo que llegó de GitHub y de las revisiones que corren en otros hilos.
+    fn receive(&mut self, ctx: &Context) {
+        let tools = &self.environment.tools;
+        if let Some(welcome) = &mut self.welcome {
+            welcome.poll(ctx, tools, &mut self.connection);
+        }
+        if let Some(account) = self.connection.poll() {
+            self.profile.adopt(&account);
+            self.photo = load_photo(ctx, &self.profile);
+            let tools = tools.clone();
+            self.loading_photo = Some(in_background(ctx, move || github::photo(&tools, &account)));
+        }
+        if let Some(photo) = self.loading_photo.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.loading_photo = None;
+            if photo.is_some() {
+                self.profile.photo = photo;
+                self.photo = load_photo(ctx, &self.profile);
+            }
+        }
+        if let Some(answer) = self.checking_tools.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.checking_tools = None;
+            if let Ok(missing) = answer
+                && !missing.is_empty()
+            {
+                let mut error = welcome::say_missing(&missing);
+                for tool in missing {
+                    error.push(' ');
+                    error.push_str(&t!("tools.how_to", url = tool.install_url()));
+                }
+                self.error = Some(error);
+            }
+        }
+    }
+
     fn close(&mut self, ctx: &Context, target: Closing) {
         match target {
             Closing::Session(id) => {
@@ -298,6 +472,7 @@ impl App {
                 self.workspace = None;
                 self.refreshing = None;
                 self.error = None;
+                self.picker = None;
             }
             Closing::App => {
                 self.quitting = true;
@@ -344,7 +519,7 @@ impl App {
         }
     }
 
-    fn welcome(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
+    fn home(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let top = ui.available_height() * 0.2;
         let bar = ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -367,6 +542,12 @@ impl App {
                 .clicked()
             {
                 actions.push(Action::PickWorkspace { create: true });
+            }
+            if ui
+                .add_sized([240.0, 32.0], Button::new(t!("home.pick_repos")))
+                .clicked()
+            {
+                actions.push(Action::PickRepos);
             }
             if let Some(error) = &self.error {
                 ui.add_space(12.0);
@@ -469,27 +650,10 @@ impl App {
         egui::Panel::bottom("agregar")
             .show_separator_line(false)
             .show(ui, |ui| {
-                // Con identificador propio: si saliera del título, cambiar de idioma lo cerraría.
-                let add = egui::CollapsingHeader::new(t!("add_repo.title")).id_salt("agregar");
-                add.show(ui, |ui| {
-                    let url = egui::TextEdit::singleline(&mut self.new_url)
-                        .hint_text("https://github.com/org/repo.git")
-                        .desired_width(f32::INFINITY);
-                    let name = egui::TextEdit::singleline(&mut self.new_name)
-                        .hint_text(t!("add_repo.folder_hint"))
-                        .desired_width(f32::INFINITY);
-                    ui.add(url);
-                    ui.add(name);
-                    if ui
-                        .add_enabled(
-                            !self.new_url.trim().is_empty(),
-                            Button::new(t!("add_repo.submit")),
-                        )
-                        .clicked()
-                    {
-                        actions.push(Action::AddRepo);
-                    }
-                });
+                let add = Button::new(t!("add_repo.title"));
+                if ui.add_sized([ui.available_width(), 26.0], add).clicked() {
+                    actions.push(Action::PickRepos);
+                }
                 ui.separator();
                 language_picker(ui, actions);
                 ui.add_space(6.0);
@@ -580,12 +744,26 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        self.receive(ctx);
         let mut script_finished = false;
+        let mut tool_failed = false;
         for session in &mut self.sessions {
             let was_running = session.terminal.is_running();
             session.terminal.poll();
-            script_finished |=
-                session.kind == Kind::Script && was_running && !session.terminal.is_running();
+            if !was_running || session.terminal.is_running() {
+                continue;
+            }
+            script_finished |= session.kind == Kind::Script;
+            tool_failed |= match session.terminal.status() {
+                Status::Exited(Some(127)) => true,
+                Status::Exited(code) => session.kind == Kind::Script && code != Some(0),
+                Status::Running => false,
+            };
+        }
+        if tool_failed {
+            // Quizás desapareció un programa: si es eso, se dice cuál.
+            let tools = &self.environment.tools;
+            self.checking_tools = Some(welcome::check_tools(ctx, tools));
         }
 
         if let Some(states) = self
@@ -616,13 +794,35 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-        let interactive = self.confirm.is_none();
+        if let Some(welcome) = &mut self.welcome {
+            let start = egui::CentralPanel::default()
+                .show(ui, |ui| {
+                    welcome.show(
+                        ui,
+                        &self.environment.tools,
+                        &mut self.connection,
+                        &mut self.profile,
+                        self.photo.as_ref(),
+                        |ui| language_picker(ui, &mut actions),
+                    )
+                })
+                .inner;
+            if start {
+                self.welcome = None;
+            }
+            for action in actions {
+                self.apply(&ctx, action);
+                ctx.request_repaint();
+            }
+            return;
+        }
+        let interactive = self.confirm.is_none() && self.picker.is_none();
         if interactive {
             self.shortcuts(&ctx, &mut actions);
         }
 
         if self.workspace.is_none() {
-            egui::CentralPanel::default().show(ui, |ui| self.welcome(ui, &mut actions));
+            egui::CentralPanel::default().show(ui, |ui| self.home(ui, &mut actions));
         } else {
             ctx.request_repaint_after(REFRESH_EVERY);
             egui::Panel::left("repos")
@@ -644,6 +844,24 @@ impl eframe::App for App {
             });
         }
 
+        if let Some(picker) = &mut self.picker {
+            let workspace = self.workspace.as_ref().map(|w| (w.name(), &w.repos[..]));
+            let request = picker.show(
+                &ctx,
+                &self.environment.tools,
+                &mut self.connection,
+                &mut self.url_form,
+                workspace.as_ref().map(|(name, repos)| (&name[..], *repos)),
+            );
+            match request {
+                Some(Request::Close) => self.picker = None,
+                Some(Request::AddUrl) => actions.push(Action::AddUrl),
+                Some(Request::Add { repos, clone }) => {
+                    actions.push(Action::AddRepos { repos, clone });
+                }
+                None => {}
+            }
+        }
         self.confirm_dialog(&ctx);
         for action in actions {
             self.apply(&ctx, action);
@@ -656,7 +874,17 @@ impl eframe::App for App {
         if let Some(language) = &self.language {
             eframe::set_value(storage, LANGUAGE_KEY, language);
         }
+        self.profile.save(storage);
+        profile::save_welcomed(storage, self.welcome.is_none());
     }
+}
+
+fn load_photo(ctx: &Context, profile: &Profile) -> Option<TextureHandle> {
+    let photo = image::load_from_memory(profile.photo.as_deref()?).ok()?;
+    let photo = photo.to_rgba8();
+    let size = [photo.width() as usize, photo.height() as usize];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &photo);
+    Some(ctx.load_texture("foto", pixels, egui::TextureOptions::LINEAR))
 }
 
 /// Muestra el idioma en uso y, al abrirlo, los que trae la app, cada uno con su propio nombre.

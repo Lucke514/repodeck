@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use repodeck::app::App;
+use repodeck::app::{App, Environment};
 use tempfile::TempDir;
 
 use comun::{Saved, origin, wait};
@@ -64,6 +64,12 @@ fn workspace(name: &str, settings: &str, repos: &[(&str, &[(&str, &str)])]) -> (
     (dir, root)
 }
 
+/// La app con el shell de verdad: es el que encuentra el `claude` de mentira.
+fn open(root: PathBuf) -> Harness<'static, App> {
+    let saved = Saved::with_language("es");
+    comun::app_with(&saved, Some(root), [1200.0, 760.0], Environment::default())
+}
+
 /// Pulsa el botón de Claude número `index`: el primero es el de la raíz y sigue uno por repo.
 fn open_claude(harness: &mut Harness<'_, App>, index: usize) {
     assert!(wait(|| {
@@ -107,7 +113,7 @@ fn a_repo_session_gets_what_the_repo_does_not_define() {
             ("hereda-archivo-roto", &[(".claude/settings.json", "{,}")]),
         ],
     );
-    let mut harness = comun::app(&Saved::with_language("es"), Some(root), [1200.0, 760.0]);
+    let mut harness = open(root);
     for index in 0..4 {
         open_claude(&mut harness, index);
     }
@@ -137,7 +143,7 @@ fn a_repo_with_only_agents_md_keeps_it() {
             ),
         ],
     );
-    let mut harness = comun::app(&Saved::with_language("es"), Some(root), [1200.0, 760.0]);
+    let mut harness = open(root);
     open_claude(&mut harness, 1);
     open_claude(&mut harness, 2);
     let passed = settings("agentes-solo").to_string();
@@ -149,7 +155,7 @@ fn a_repo_with_only_agents_md_keeps_it() {
 fn a_broken_workspace_file_is_reported_and_claude_still_opens() {
     home();
     let (_dir, root) = workspace("roto", "{\n  \"model\": \"opus\",\n}", &[("roto-api", &[])]);
-    let mut harness = comun::app(&Saved::with_language("es"), Some(root), [1200.0, 760.0]);
+    let mut harness = open(root);
     open_claude(&mut harness, 1);
     assert!(arguments("roto-api").is_empty());
     harness.step();
