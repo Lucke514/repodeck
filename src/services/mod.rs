@@ -1,0 +1,10 @@
+//! Lo que habla con el mundo de afuera: GitHub, Claude Code, procesos y actualizaciones.
+
+pub mod claude;
+pub mod draft;
+pub mod github;
+pub mod launch;
+pub mod publish;
+pub mod terminal;
+pub mod tools;
+pub mod update;

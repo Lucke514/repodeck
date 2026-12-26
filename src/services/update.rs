@@ -53,7 +53,7 @@ impl Channel {
         Self {
             api: "https://api.github.com".into(),
             current: VERSION.into(),
-            key: parse_key(include_str!("../release-key.pub")),
+            key: parse_key(include_str!("../../release-key.pub")),
             // Se lee al partir: después de reemplazarlo, Linux ya no sabe decir dónde estaba.
             installed: packaged.then(std::env::current_exe).and_then(Result::ok),
             lock: eframe::storage_dir("repodeck")
