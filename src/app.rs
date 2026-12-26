@@ -364,6 +364,12 @@ impl App {
         }
     }
 
+    fn has_unsaved(&self) -> bool {
+        let is_unsaved =
+            |desk: &Desk| matches!(&desk.view, View::Panel(panel) if panel.is_unsaved());
+        self.desks.iter().any(is_unsaved)
+    }
+
     /// Con cambios sin guardar en un panel, se pregunta antes de hacer algo que lo cierre.
     fn may_leave(&mut self, action: Action) -> Option<Action> {
         let index = match &action {
@@ -1188,8 +1194,9 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.receive(ctx);
-        let is_free =
-            self.dialog.is_none() && closing::interrupted(&self.desks, Closing::Update).is_empty();
+        let is_free = self.dialog.is_none()
+            && !self.has_unsaved()
+            && closing::interrupted(&self.desks, Closing::Update).is_empty();
         if self.updater.poll() && is_free {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
             self.apply(ctx, Action::Close(Closing::Update));
