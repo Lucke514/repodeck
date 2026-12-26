@@ -31,6 +31,11 @@ cargo clippy --all-targets
 
 La recarga reinicia la app: corta las sesiones que tenga abiertas.
 
+## Diseño
+
+Las pantallas de la app están en [Claude Design](https://claude.ai/artifact/WWzdnNx1HER2LceGdQJnFm).
+Los cambios de interfaz parten ahí y después pasan al código. El enlace pide acceso.
+
 ## El workspace
 
 ```
