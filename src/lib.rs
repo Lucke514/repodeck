@@ -1,20 +1,11 @@
 //! RepoDeck: entorno gráfico para trabajar con Claude Code sobre varios repos a la vez.
 
-pub mod agents;
 pub mod app;
-pub mod bridge;
 pub mod claude;
-pub mod claude_settings;
-pub mod config_file;
-pub mod conversations;
-mod dates;
-pub mod diff;
+pub mod core;
 pub mod draft;
-pub mod frontmatter;
-pub mod git;
 pub mod github;
 mod home;
-pub mod i18n;
 mod icons;
 pub mod launch;
 mod markdown;
@@ -41,6 +32,16 @@ pub mod update_view;
 mod welcome;
 mod work;
 pub mod workspace;
+pub use crate::core::agents;
+pub use crate::core::bridge;
+pub use crate::core::claude_settings;
+pub use crate::core::config_file;
+pub use crate::core::conversations;
+use crate::core::dates;
+pub use crate::core::diff;
+pub use crate::core::frontmatter;
+pub use crate::core::git;
+pub use crate::core::i18n;
 
 // Un texto que falte en un idioma sale en español.
 rust_i18n::i18n!("locales", fallback = "es");
