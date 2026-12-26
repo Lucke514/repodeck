@@ -336,10 +336,18 @@ mod tests {
         thread::sleep(Duration::from_millis(2500));
         assert!(!alive.exists());
 
-        // Uno que tarda más que el límite, pero sigue escribiendo, termina.
-        let slow = "for i in 1 2 3; do echo $i; sleep 0.4; done";
+        // Uno que tarda más que el límite, pero sigue escribiendo, termina. El límite es más holgado,
+        // para que el arranque de un programa nuevo no cuente como silencio.
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools
+        };
+        let slow = "for i in 1 2 3 4 5 6; do echo $i; sleep 0.5; done";
         script(&dir.path().join("bin/constante"), slow);
-        assert_eq!(tools.run(&["constante"]).unwrap().text(), "1\n2\n3\n");
+        assert_eq!(
+            tools.run(&["constante"]).unwrap().text(),
+            "1\n2\n3\n4\n5\n6\n"
+        );
     }
 
     #[test]
