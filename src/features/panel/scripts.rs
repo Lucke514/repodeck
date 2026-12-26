@@ -10,7 +10,7 @@ use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
 use crate::core::config_file;
-use crate::core::scripts::{self, Language, Script};
+use crate::core::scripts::{self, Language, Reviewed, Script};
 use crate::services::draft::Goal;
 use crate::services::launch::data_dir;
 use crate::services::task::Task;
@@ -68,6 +68,21 @@ impl Scripts {
             Some(Dialog::Edit { editor, .. }) => editor.text != editor.file.text(),
             _ => false,
         }
+    }
+
+    /// Guarda el que se está editando. `false` si no se pudo, y la ventana queda abierta.
+    pub fn save_open(&mut self, root: &Path, reviewed: &mut Reviewed) -> bool {
+        let Some(Dialog::Edit { editor, .. }) = &mut self.dialog else {
+            return true;
+        };
+        // Con dos versiones a la vista, la persona elige antes.
+        if editor.theirs.is_some() || !editor.save() {
+            return false;
+        }
+        scripts::mark_reviewed(reviewed, editor.file.path(), &editor.text);
+        self.dialog = None;
+        self.refresh(root);
+        true
     }
 
     pub fn picked(&mut self, path: &Path) -> Result<(), String> {

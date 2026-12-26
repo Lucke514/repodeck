@@ -344,3 +344,75 @@ fn sdd_turns_off_and_another_skill_takes_over() {
     assert!(config.contains("\"backlog\": \"ideas\""), "{config}");
     assert!(read(&dir, ".claude/settings.json").contains("\"spec-driven\": \"off\""));
 }
+
+/// Cierra el panel como lo haría la app, con algo abierto, y elige guardar.
+fn save_and_close(screen: &mut Screen) {
+    assert!(!screen.state_mut().panel.ask_to_close());
+    screen.run_steps(4);
+    click(screen, "Guardar y cerrar");
+}
+
+/// Escribe en el editor de un script.
+fn type_code(screen: &mut Screen, text: &str) {
+    screen.get_by_role(Role::MultilineTextInput).focus();
+    screen.run_steps(2);
+    screen.get_by_role(Role::MultilineTextInput).type_text(text);
+    screen.run_steps(2);
+}
+
+#[test]
+fn saving_and_closing_keeps_the_open_subagent() {
+    let dir = workspace();
+    let mut screen = open(&dir, Section::Agents);
+    click(&mut screen, "Escribirlo yo");
+    type_in(&mut screen, "Nombre", "seguridad");
+    type_in(&mut screen, "Cuándo lo usa Claude", "Antes de publicar");
+    save_and_close(&mut screen);
+    assert_eq!(screen.state().request, Some(Request::Close));
+    let text = read(&dir, ".claude/agents/seguridad.md");
+    assert!(text.contains("Antes de publicar"), "{text}");
+}
+
+#[test]
+fn a_subagent_that_cannot_be_saved_stays_open() {
+    let dir = workspace();
+    let mut screen = open(&dir, Section::Agents);
+    click(&mut screen, "Escribirlo yo");
+    type_in(&mut screen, "Nombre", "sin-descripcion");
+    save_and_close(&mut screen);
+    assert_eq!(screen.state().request, None);
+    assert!(screen.query_by_label("Cuándo lo usa Claude").is_some());
+    let file = "mi-workspace/.claude/agents/sin-descripcion.md";
+    assert!(!dir.path().join(file).exists());
+}
+
+#[test]
+fn saving_and_closing_keeps_the_open_script() {
+    let dir = workspace();
+    let path = dir.path().join("mi-workspace/.claude/scripts/saluda.sh");
+    write(&path, "echo hola\n");
+    let mut screen = open(&dir, Section::Scripts);
+    click(&mut screen, "Editar");
+    type_code(&mut screen, "echo chao");
+    save_and_close(&mut screen);
+    assert_eq!(screen.state().request, Some(Request::Close));
+    assert!(read(&dir, ".claude/scripts/saluda.sh").contains("echo chao"));
+}
+
+#[test]
+fn a_script_changed_on_disk_is_chosen_before_closing() {
+    let dir = workspace();
+    let path = dir.path().join("mi-workspace/.claude/scripts/saluda.sh");
+    write(&path, "echo hola\n");
+    let mut screen = open(&dir, Section::Scripts);
+    click(&mut screen, "Editar");
+    type_code(&mut screen, "echo mio");
+    write(&path, "echo ajeno\n");
+    // La segunda vez ya se ven las dos versiones, y tampoco elige por la persona.
+    for _ in 0..2 {
+        save_and_close(&mut screen);
+        assert_eq!(screen.state().request, None);
+        assert_eq!(read(&dir, ".claude/scripts/saluda.sh"), "echo ajeno\n");
+        assert!(screen.query_by_label("Tu versión").is_some());
+    }
+}

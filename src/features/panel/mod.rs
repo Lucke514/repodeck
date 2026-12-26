@@ -205,6 +205,8 @@ pub struct Panel {
     conflict: Option<Option<Value>>,
     /// Pidió cerrar con cambios sin guardar.
     leaving: bool,
+    /// Lo que además cierra el panel y espera que se resuelva lo no guardado.
+    then: Option<Request>,
     /// Deja el foco en la sección abierta.
     focus: bool,
     /// Lo último que tuvo el foco fuera de una ventana.
@@ -236,6 +238,7 @@ impl Panel {
             note: None,
             conflict: None,
             leaving: false,
+            then: None,
             focus: true,
             focused: None,
             had_dialog: false,
@@ -315,6 +318,7 @@ impl Panel {
 
     /// Pregunta antes de cerrar si hay cambios. Devuelve si ya se puede.
     pub fn ask_to_close(&mut self) -> bool {
+        self.then = None;
         self.leaving = self.is_unsaved();
         !self.leaving
     }
@@ -353,10 +357,13 @@ impl Panel {
             Section::Permissions => self.permissions.save(&self.root, force),
             Section::Instructions => match self.instructions.save() {
                 Ok(true) => Ok(None),
-                Ok(false) => return false,
+                Ok(false) => {
+                    self.section = section;
+                    return false;
+                }
                 Err(err) => Err(EditError::Failed(err)),
             },
-            // Se guardan en su propia ventana.
+            // Las demás no tienen nada que guardar aquí.
             _ => Ok(None),
         };
         match result {
@@ -387,6 +394,15 @@ impl Panel {
         }
     }
 
+    /// Guarda una sección antes de cerrar, también lo que está abierto en su ventana.
+    fn save_before_closing(&mut self, section: Section, reviewed: &mut Reviewed) -> bool {
+        match section {
+            Section::Agents => self.agents.save_open(&self.root),
+            Section::Scripts => self.scripts.save_open(&self.root, reviewed),
+            _ => self.save(section, false),
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui, host: &mut Host<'_>) -> Option<Request> {
         if self.read_at.elapsed() >= REFRESH_EVERY {
             self.refresh();
@@ -410,8 +426,13 @@ impl Panel {
                 ui.add_space(8.0);
                 self.body(ui, host, &mut request);
             });
-        if self.leaving_dialog(ui.ctx()) {
-            request = Some(Request::Close);
+        // Seguir en una sesión también cierra el panel: antes se pregunta por lo no guardado.
+        if matches!(request, Some(Request::Claude(_))) && !self.unsaved().is_empty() {
+            self.then = request.take();
+            self.leaving = true;
+        }
+        if self.leaving_dialog(ui.ctx(), host.reviewed) {
+            request = Some(self.then.take().unwrap_or(Request::Close));
         }
         self.keep_focus(ui.ctx());
         request
@@ -639,11 +660,12 @@ impl Panel {
     }
 
     /// Devuelve si ya se puede cerrar.
-    fn leaving_dialog(&mut self, ctx: &Context) -> bool {
+    fn leaving_dialog(&mut self, ctx: &Context, reviewed: &mut Reviewed) -> bool {
         if !self.leaving {
             return false;
         }
-        if self.has_draft() {
+        // Quien sigue en una sesión ya decidió dejar el borrador.
+        if self.has_draft() && self.then.is_none() {
             match studio::confirm_leaving(ctx) {
                 Some(true) => self.studio = None,
                 Some(false) => self.leaving = false,
@@ -668,12 +690,21 @@ impl Panel {
                 }
                 if style::primary(ui, true, t!("panel.save_and_close")).clicked() {
                     self.leaving = false;
-                    leave = unsaved.iter().all(|section| self.save(*section, false));
+                    leave = unsaved
+                        .iter()
+                        .all(|section| self.save_before_closing(*section, reviewed));
+                    // Lo que no se pudo guardar se ve en el panel, no detrás de la conversación.
+                    if !leave && self.then.is_some() {
+                        self.studio = None;
+                    }
                 }
             });
         });
         if modal.should_close() {
             self.leaving = false;
+        }
+        if !self.leaving && !leave {
+            self.then = None;
         }
         leave
     }

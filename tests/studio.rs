@@ -246,3 +246,48 @@ fn when_claude_closes_the_draft_stays_and_can_be_retried() {
     click(&mut case.screen, "Cancelar");
     expect(&mut case.screen, "Pídele un cambio a Claude");
 }
+
+#[test]
+fn continuing_in_a_session_asks_about_unsaved_changes() {
+    let before = "uno\n";
+    let mut case = open("Instrucciones", &[("CLAUDE.md", before)]);
+    case.screen.get_by_role(Role::MultilineTextInput).focus();
+    case.screen.run_steps(2);
+    case.screen
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("sin guardar ");
+    case.screen.run_steps(2);
+    click(&mut case.screen, "Sugerencias");
+    case.ask("Pídele un cambio a Claude", "dale permiso de push", "Pedir");
+    expect(&mut case.screen, "Aplicar 1 cambio");
+
+    click(&mut case.screen, "Seguir en una sesión");
+    expect(&mut case.screen, "Tienes cambios sin guardar");
+    // Si se arrepiente, la conversación sigue donde estaba.
+    click(&mut case.screen, "Seguir editando");
+    expect(&mut case.screen, "Aplicar 1 cambio");
+    click(&mut case.screen, "Seguir en una sesión");
+    click(&mut case.screen, "Guardar y cerrar");
+    assert!(case.read("CLAUDE.md").contains("sin guardar"));
+    assert!(!has(&case.screen, "Aplicar 1 cambio"));
+}
+
+#[test]
+fn what_cannot_be_saved_before_the_session_is_shown() {
+    let mut case = open("Instrucciones", &[("CLAUDE.md", "uno\n")]);
+    case.screen.get_by_role(Role::MultilineTextInput).focus();
+    case.screen.run_steps(2);
+    case.screen
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("sin guardar ");
+    case.screen.run_steps(2);
+    click(&mut case.screen, "Sugerencias");
+    case.ask("Pídele un cambio a Claude", "dale permiso de push", "Pedir");
+    expect(&mut case.screen, "Aplicar 1 cambio");
+    // Alguien cambió la misma línea: hay que elegir antes de seguir.
+    fs::write(case.root.join("CLAUDE.md"), "otra\n").unwrap();
+    click(&mut case.screen, "Seguir en una sesión");
+    click(&mut case.screen, "Guardar y cerrar");
+    expect(&mut case.screen, "CLAUDE.md cambió mientras lo editabas");
+    assert_eq!(case.read("CLAUDE.md"), "otra\n");
+}

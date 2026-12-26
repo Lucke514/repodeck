@@ -103,6 +103,21 @@ impl Agents {
         matches!(self.dialog, Some(Dialog::Edit(_)))
     }
 
+    /// Guarda el que se está editando. `false` si no se pudo, y la ventana queda abierta.
+    pub fn save_open(&mut self, root: &Path) -> bool {
+        let Some(Dialog::Edit(form)) = &mut self.dialog else {
+            return true;
+        };
+        // Con dos versiones a la vista, la persona elige antes.
+        let is_choosing = form.editor.as_ref().is_some_and(|it| it.theirs.is_some());
+        if is_choosing || !form.is_ready() || !form.save(root) {
+            return false;
+        }
+        self.dialog = None;
+        self.refresh(root);
+        true
+    }
+
     pub fn picked(&mut self, path: &Path) -> Result<(), String> {
         let text = crate::core::config_file::read(path)?.unwrap_or_default();
         let file = path.file_name().map(PathBuf::from).unwrap_or_default();
@@ -287,32 +302,14 @@ impl Agents {
             }
             ui.horizontal(|ui| {
                 close = style::secondary(ui, t!("confirm.cancel")).clicked();
-                let agent = &form.agent;
-                let ready = !agent.name.trim().is_empty() && !agent.description.trim().is_empty();
-                save = style::primary(ui, ready, t!("panel.save")).clicked();
+                save = style::primary(ui, form.is_ready(), t!("panel.save")).clicked();
             });
         });
         if save {
-            form.agent.name = form.agent.name.trim().to_owned();
-            form.agent.problem = None;
-            let saved = agents::check_name(&form.agent.name).and_then(|()| {
-                match &mut form.editor {
-                    None => agents::create(cx.root, &form.agent).map(|()| true),
-                    Some(editor) => {
-                        // Parte de lo que hay en disco: los campos que no conoce se conservan.
-                        editor.text = agents::text(&form.agent, editor.file.text());
-                        Ok(editor.save())
-                    }
-                }
-            });
-            match saved {
-                Ok(true) => {
-                    self.refresh(cx.root);
-                    *cx.note = Some(Note::saved(t!("agents.applies_later")));
-                    return None;
-                }
-                Ok(false) => {}
-                Err(err) => form.error = Some(err),
+            if form.save(cx.root) {
+                self.refresh(cx.root);
+                *cx.note = Some(Note::saved(t!("agents.applies_later")));
+                return None;
             }
         } else if close || modal.should_close() {
             return None;
@@ -370,6 +367,28 @@ impl Agents {
 }
 
 impl Form {
+    fn is_ready(&self) -> bool {
+        !self.agent.name.trim().is_empty() && !self.agent.description.trim().is_empty()
+    }
+
+    /// Devuelve si quedó guardado.
+    fn save(&mut self, root: &Path) -> bool {
+        self.agent.name = self.agent.name.trim().to_owned();
+        self.agent.problem = None;
+        let saved = agents::check_name(&self.agent.name).and_then(|()| match &mut self.editor {
+            None => agents::create(root, &self.agent).map(|()| true),
+            Some(editor) => {
+                // Parte de lo que hay en disco: los campos que no conoce se conservan.
+                editor.text = agents::text(&self.agent, editor.file.text());
+                Ok(editor.save())
+            }
+        });
+        saved.unwrap_or_else(|err| {
+            self.error = Some(err);
+            false
+        })
+    }
+
     fn fields(&mut self, ui: &mut Ui, height: f32) {
         let agent = &mut self.agent;
         ui.columns(2, |columns| {
