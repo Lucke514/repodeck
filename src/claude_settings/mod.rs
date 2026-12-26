@@ -3,12 +3,16 @@
 //! Claude Code lee los ajustes solo de la carpeta donde parte la sesión: dentro de un repo no ve
 //! los del workspace. RepoDeck se los pasa al abrirla, sin tocar los archivos del repo.
 
-use std::fs;
-use std::io;
+mod edit;
+
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
+
+use crate::config_file;
+
+pub use edit::{Edit, EditError, apply};
 
 type Object = Map<String, Value>;
 
@@ -130,16 +134,18 @@ fn chose_instruction_files(personal: &Path) -> bool {
 }
 
 fn read_object(path: &Path) -> Result<Object, String> {
-    let fail = |err: String| t!("error.read", path = path.display(), err = err).into_owned();
-    match fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|err| fail(err.to_string())),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Object::new()),
-        Err(err) => Err(fail(err.to_string())),
-    }
+    config_file::read(path)?.map_or_else(|| Ok(Object::new()), |text| parse_object(path, &text))
+}
+
+fn parse_object(path: &Path, text: &str) -> Result<Object, String> {
+    serde_json::from_str(text)
+        .map_err(|err| t!("error.read", path = path.display(), err = err).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn write(dir: &Path, name: &str, text: &str) {

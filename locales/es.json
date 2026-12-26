@@ -68,6 +68,7 @@
     "read": "No se pudo leer %{path}: %{err}",
     "create": "No se pudo crear %{path}: %{err}",
     "write": "No se pudo escribir %{path}: %{err}",
+    "settings_shape": "RepoDeck esperaba otra estructura en esa clave",
     "not_a_workspace": "%{path} no es un workspace: le falta %{file}",
     "folder_taken": "Ya hay un repo en la carpeta «%{name}»",
     "folder_reserved": "La carpeta «%{name}» está reservada para las specs del workspace: elige otra",
