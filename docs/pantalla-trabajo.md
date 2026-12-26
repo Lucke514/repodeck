@@ -1,0 +1,93 @@
+# Pantalla de trabajo
+
+> Estado: activa
+> Última actualización: 2026-12-26
+
+## Qué hace
+
+Trabajas en varios workspaces a la vez, cada uno en su pestaña, con varios agentes en cada uno. Un agente es
+Claude Code sin modificar, en su terminal y con tu cuenta. RepoDeck muestra cuál te espera y deja cambiar los
+ajustes de uno sin tocar los demás.
+
+## Cómo se usa
+
+### Workspaces y agentes
+
+- **Abrir otro workspace** (`+`) suma una pestaña. El número de una pestaña dice cuántos agentes te esperan.
+- **Nuevo agente** pide qué hacer (puede quedar vacío), dónde (un repo o todo el workspace), modelo, esfuerzo y
+  permisos.
+- La barra lateral lista los agentes, con su estado: te espera (por un permiso, una pregunta o un plan),
+  trabajando, listo, se cortó o sin actividad. Las terminales y `repos.sh` también están en la lista.
+- El ícono de terminal junto a **Agentes** abre una en la raíz del workspace.
+- Para cerrar un agente: su atajo, el clic del medio o **Cerrar** en el menú de su fila. Si al cerrar un agente,
+  un workspace o la app hay agentes trabajando o esperando, RepoDeck los nombra y pide confirmar.
+
+### Un agente
+
+El encabezado muestra el modelo, el esfuerzo, los permisos y el contexto usado, según lo que informa Claude
+Code. «De siempre» significa que no lo elegiste y Claude Code todavía no lo dice.
+
+- **Cambiar los ajustes:** pulsa cualquiera de los tres. Valen solo para ese agente. La sesión se cierra y se
+  vuelve a abrir con la misma conversación, así que los permisos que diste «en esta sesión» se piden de nuevo.
+  Si Claude está trabajando, el cambio espera a que termine y se puede cancelar.
+- **Reiniciar:** sigue la misma conversación o empieza de cero.
+- **Detener:** corta la sesión. Después puedes retomarla.
+
+El modo que nunca pregunta (`bypassPermissions`) no se ofrece.
+
+### Varios a la vista
+
+- **Todos los agentes**, arriba a la derecha, los junta de todos los workspaces: te esperan, trabajando y
+  terminaron. Desde cada fila puedes ir a él, reiniciarlo, detenerlo, retomarlo o cerrarlo.
+- **Ver dos a la vez** pone otro agente al lado, de cualquier workspace. Con la `×` sale de la vista y sigue
+  trabajando. Con la ventana angosta no se ofrece.
+
+### Retomar una conversación
+
+Un workspace sin nada elegido ofrece las tres últimas conversaciones. Puedes retomarlas o quitarlas de la
+lista; quitarlas no las borra de Claude Code.
+
+### Tu perfil
+
+Al pie de la barra lateral, tu usuario abre una tarjeta con tu descripción, repos públicos, seguidores y
+organizaciones. Se piden a GitHub cada vez que la abres y no se guardan.
+
+## Atajos
+
+| macOS | Linux | |
+|---|---|---|
+| ⌘T | Ctrl+Shift+T | Nuevo agente |
+| ⌘Enter | Ctrl+Enter | Empezar el agente que estás escribiendo |
+| ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
+| ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente por su número en la lista |
+| ⌘B | Ctrl+Shift+B | Llevar el teclado a la barra lateral; después, Tab |
+| Ctrl+Tab | Ctrl+Tab | Workspace siguiente (con Shift, el anterior) |
+
+## Qué recibe Claude Code
+
+RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
+
+- el modelo, el esfuerzo y los permisos que elegiste (`--model`, `--effort`, `--permission-mode`);
+- el identificador de la conversación (`--session-id` o `--resume`) y el pedido;
+- lo que el workspace entrega a cada repo (ver el [README](../README.md#qué-llega-a-cada-repo));
+- el tema `dark-ansi`, para que use los colores de la terminal;
+- avisos (hooks) al enviar un pedido y al terminar, a un servidor que solo escucha en tu computador. Su clave
+  va en la variable `REPODECK_KEY`, no en los argumentos;
+- una línea de estado que anota el modelo, el esfuerzo y el contexto en una carpeta temporal solo tuya. Si
+  tenías una propia, se sigue ejecutando.
+
+Tus ajustes de Claude Code y los del workspace no cambian.
+
+## Qué queda guardado
+
+De cada conversación, en los datos de la app en tu computador: identificador, título, workspace, carpeta, rama
+y fecha. Se guardan hasta 500. Si Claude Code no le puso título, es el comienzo de tu primer pedido. Lo
+conversado no se guarda.
+
+## Lo que conviene saber
+
+- **El estado de los agentes necesita Claude Code 2.1.295 o posterior.** Con uno anterior aparecen como
+  abiertos y se usan igual.
+- **Claude Code hace una pregunta propia**, como si confías en la carpeta: respóndela en la terminal.
+- **Una conversación que Claude Code ya borró** lo dice al retomarla y ofrece quitarla.
+- **Cerrar RepoDeck detiene los agentes.** No siguen en segundo plano.

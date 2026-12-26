@@ -17,7 +17,7 @@ a un workspace y clonarlos. Claude trabaja siempre sobre la carpeta clonada, nun
 4. En el inicio, pulsa **Elegir repos de GitHub**, marca los que quieras y elige la carpeta. En un
    workspace abierto, la misma lista sale en **Agregar repo**.
 
-Los repos marcados se clonan en una pestaña, con `repos.sh`. La lista trae los tuyos, los de tus
+Los repos marcados se clonan en una terminal, con `repos.sh`. La lista trae los tuyos, los de tus
 organizaciones y aquellos en los que colaboras.
 
 Para un repo de otro servidor, o uno que no aparece, usa la pestaña **Por url**.

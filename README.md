@@ -15,7 +15,8 @@ historial; el workspace los ignora en git.
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
-- Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
+- Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
+  dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
 - Se usa en español o en inglés.
 
 ## Instalar
@@ -78,7 +79,7 @@ mi-workspace/
 ```
 
 Los botones de clonar y de pull ejecutan `repos.sh` (o `workspace.sh`, si el workspace ya tiene
-uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
+uno) en una terminal, que queda en la lista de agentes. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
 
 Al abrir un workspace que ya existe no cambia ningún archivo. Ningún repo puede usar la carpeta `specs`.
 
@@ -111,9 +112,9 @@ que ya hayas elegido otra cosa en tu configuración personal.
 
 | macOS | Linux | |
 |---|---|---|
-| ⌘T | Ctrl+Shift+T | Claude en la raíz del workspace |
-| ⌘W | Ctrl+Shift+W | Cerrar la pestaña |
-| ⌘1–9 | Ctrl+Shift+1–9 | Ir a una pestaña |
+| ⌘T | Ctrl+Shift+T | Nuevo agente |
+| ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
+| ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente |
 | Shift+Enter | Shift+Enter | Salto de línea en Claude |
 | Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
 
