@@ -1,0 +1,21 @@
+# En cada PR: qué versión trae el repo, si fusionar la publica, y las pruebas en los dos sistemas.
+name: Revisión
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: revision-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  version:
+    name: Versión
+    uses: ./.github/workflows/version.yml
+
+  pruebas:
+    name: Pruebas
+    uses: ./.github/workflows/pruebas.yml
