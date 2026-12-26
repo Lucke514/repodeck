@@ -3,7 +3,8 @@
 use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
 use rust_i18n::t;
 
-use super::{Action, Closing, Desk, Session, settings};
+use super::{Desk, Session, settings};
+use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::claude::{self, Activity};
 use crate::ui::icons::Icon;
 use crate::ui::style;
@@ -90,7 +91,7 @@ fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Ac
     if look.is_half {
         let name = t!("agent.unpair", title = session.title());
         if Icon::Close.button(ui, &name).clicked() {
-            actions.push(Action::Unpair(id));
+            actions.push(Action::Nav(NavAction::Unpair(id)));
         }
     }
     let running = session.terminal().is_running();
@@ -99,16 +100,16 @@ fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Ac
             return;
         }
         if style::secondary(ui, t!("work.close")).clicked() {
-            actions.push(Action::Close(Closing::Session(id)));
+            actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
         }
         pair(ui, look.others, actions);
         return;
     }
     if !look.is_half && style::secondary(ui, t!("agent.stop")).clicked() {
-        actions.push(Action::Stop(id));
+        actions.push(Action::Agent(AgentAction::Stop(id)));
     }
     if style::secondary(ui, t!("agent.restart")).clicked() {
-        actions.push(Action::AskRestart(id));
+        actions.push(Action::Agent(AgentAction::AskRestart(id)));
     }
     pair(ui, look.others, actions);
 }
@@ -123,7 +124,7 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
         for other in others {
             let text = format!("{}. {}", other.title, other.place);
             if ui.button(text).clicked() {
-                actions.push(Action::Pair(other.id));
+                actions.push(Action::Nav(NavAction::Pair(other.id)));
             }
         }
     });
@@ -157,7 +158,7 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions:
         };
         let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &all.join(", ")));
         if button.inner.clicked() {
-            actions.push(Action::AskSettings(id));
+            actions.push(Action::Agent(AgentAction::AskSettings(id)));
         }
         notes(ui, id, claude, actions);
         return;
@@ -170,7 +171,7 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions:
         ] {
             let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &value));
             if button.inner.clicked() {
-                actions.push(Action::AskSettings(id));
+                actions.push(Action::Agent(AgentAction::AskSettings(id)));
             }
         }
         if let Some(used) = claude.facts().context {
@@ -186,7 +187,7 @@ fn notes(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Actio
         ui.horizontal(|ui| {
             ui.label(t!("agent.pending"));
             if style::quiet(ui, t!("agent.cancel_change")).clicked() {
-                actions.push(Action::CancelChange(id));
+                actions.push(Action::Agent(AgentAction::CancelChange(id)));
             }
         });
     } else if claude.is_unmet() {
@@ -251,19 +252,21 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         ui.horizontal(|ui| {
             let id = session.id;
             if style::secondary(ui, t!("work.close")).clicked() {
-                actions.push(Action::Close(Closing::Session(id)));
+                actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
             if forgotten && style::secondary(ui, t!("agent.forget")).clicked() {
-                actions.push(Action::ForgetConversation(claude.id().to_owned()));
-                actions.push(Action::Close(Closing::Session(id)));
+                actions.push(Action::Agent(AgentAction::ForgetConversation(
+                    claude.id().to_owned(),
+                )));
+                actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let can_resume = claude.has_talked() && !forgotten;
                 if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {
-                    actions.push(Action::Resume(id));
+                    actions.push(Action::Agent(AgentAction::Resume(id)));
                 }
                 if style::secondary(ui, t!("agent.start_over")).clicked() {
-                    actions.push(Action::StartOver(id));
+                    actions.push(Action::Agent(AgentAction::StartOver(id)));
                 }
             });
         });

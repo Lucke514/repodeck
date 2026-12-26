@@ -6,10 +6,11 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Action, Closing, Desk, Session, View, Work};
+use super::{Desk, Session, View, Work};
 use crate::core::git::{self, RepoState};
 use crate::core::i18n;
 use crate::core::workspace::Repo;
+use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::panel::Section;
 use crate::ui::icons::Icon;
 use crate::ui::style;
@@ -30,7 +31,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
     ui.add_space(12.0);
     style::trailing(ui, |ui| {
         if style::secondary(ui, t!("sidebar.configure")).clicked() {
-            actions.push(Action::Configure(Section::default()));
+            actions.push(Action::View(ViewAction::Configure(Section::default())));
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let name = RichText::new(desk.workspace.name()).size(18.0);
@@ -40,7 +41,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         });
     });
     if let Some(request) = desk.published.show(ui) {
-        actions.push(Action::Workspace(request));
+        actions.push(Action::Publish(request));
     }
     ui.add_space(2.0);
     let new = style::wide(ui, true, Some(Icon::Add), t!("work.new_agent"));
@@ -48,12 +49,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         new.request_focus();
     }
     if new.clicked() {
-        actions.push(Action::AskNew(None));
+        actions.push(Action::Agent(AgentAction::AskNew(None)));
     }
     let on = matches!(desk.view, View::Specs(_));
     let specs = quiet_row(ui, Icon::Document, &t!("specs.title"), on);
     if specs.clicked() {
-        actions.push(Action::ShowSpecs);
+        actions.push(Action::View(ViewAction::ShowSpecs));
     }
     if let Some(error) = &desk.error {
         ui.colored_label(colors().error, error);
@@ -66,7 +67,9 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
             section(ui, &t!("work.agents"), |ui| {
                 let terminal = Icon::Terminal.sized_button(ui, &t!("work.open_terminal"), 26.0);
                 if terminal.clicked() {
-                    actions.push(Action::StartShell(desk.workspace.root.clone()));
+                    actions.push(Action::Agent(AgentAction::StartShell(
+                        desk.workspace.root.clone(),
+                    )));
                 }
             });
             if desk.sessions.is_empty() {
@@ -108,7 +111,7 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
     };
     let response = row.show(ui, ("agente", session.id));
     if response.clicked() {
-        actions.push(Action::Select(session.id));
+        actions.push(Action::Nav(NavAction::Select(session.id)));
     }
     let mut close = response.middle_clicked();
     response.context_menu(|ui| {
@@ -118,7 +121,7 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
         }
     });
     if close {
-        actions.push(Action::Close(Closing::Session(session.id)));
+        actions.push(Action::Nav(NavAction::Close(Closing::Session(session.id))));
     }
 }
 
@@ -193,11 +196,11 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
     section(ui, &t!("sidebar.repos"), |ui| {
         let refresh = style::quiet(ui, t!("sidebar.refresh"));
         if refresh.on_hover_text(t!("sidebar.refresh_hint")).clicked() {
-            actions.push(Action::Refresh);
+            actions.push(Action::View(ViewAction::Refresh));
         }
         let pull = style::quiet(ui, t!("sidebar.pull"));
         if pull.on_hover_text(t!("sidebar.pull_hint")).clicked() {
-            actions.push(Action::Script("pull"));
+            actions.push(Action::Agent(AgentAction::Script("pull")));
         }
     });
     if desk.workspace.repos.is_empty() {
@@ -210,7 +213,7 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
         let on = desk.view.is_repo(&repo.name);
         let response = repo_row(ui, repo, desk.states.get(&repo.name), on);
         if response.clicked() {
-            actions.push(Action::ShowRepo(repo.name.clone()));
+            actions.push(Action::View(ViewAction::ShowRepo(repo.name.clone())));
         }
     }
     let add = quiet_row(ui, Icon::Add, &t!("add_repo.title"), false);
@@ -226,7 +229,7 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
         ui.add_space(6.0);
         let text = i18n::count("sidebar.clone_missing", missing);
         if style::wide(ui, false, None, text).clicked() {
-            actions.push(Action::Script("clone"));
+            actions.push(Action::Agent(AgentAction::Script("clone")));
         }
     }
 }

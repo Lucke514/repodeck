@@ -13,6 +13,7 @@ use crate::core::profile::Profile;
 use crate::core::recents::Recents;
 use crate::core::scripts::Reviewed;
 use crate::core::workspace::{self, NewRepo, Problem, Workspace, check_folders};
+use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::home::{self, Banner, Home};
 use crate::features::panel::{self, Panel};
 use crate::features::publish::dialog::{self as publish_dialog, Publish, StateRequest};
@@ -24,8 +25,7 @@ use crate::features::work::closing::{self, Restart};
 use crate::features::work::new_agent::{self, Form};
 use crate::features::work::profile_card::{self, Card};
 use crate::features::work::{
-    Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings,
-    sidebar, tabs,
+    Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings, sidebar, tabs,
 };
 use crate::services::claude::{self, Options, Place, Start};
 use crate::services::github::{self, Connection, Failure};
@@ -509,24 +509,27 @@ impl App {
     /// Con cambios sin guardar en un panel, se pregunta antes de hacer algo que lo cierre.
     fn may_leave(&mut self, action: Action) -> Option<Action> {
         let index = match &action {
-            Action::Close(target @ (Closing::App | Closing::Update | Closing::Erase)) => {
-                let unsaved = |desk: &mut Desk| desk.leave(Action::Close(*target)).is_none();
+            Action::Nav(NavAction::Close(
+                target @ (Closing::App | Closing::Update | Closing::Erase),
+            )) => {
+                let unsaved =
+                    |desk: &mut Desk| desk.leave(Action::Nav(NavAction::Close(*target))).is_none();
                 let index = self.desks.iter_mut().position(unsaved);
                 self.front = index.or(self.front);
                 return index.is_none().then_some(action);
             }
-            Action::Close(Closing::Workspace(index)) => Some(*index),
-            Action::Select(id) => self
+            Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
+            Action::Nav(NavAction::Select(id)) => self
                 .desks
                 .iter()
                 .position(|desk| desk.session(*id).is_some()),
-            Action::StartClaude { .. }
-            | Action::StartShell(_)
-            | Action::Script(_)
-            | Action::Run { .. }
-            | Action::ShowRepo(_)
-            | Action::Configure(_)
-            | Action::ShowSpecs => self.front,
+            Action::Agent(AgentAction::StartClaude { .. })
+            | Action::Agent(AgentAction::StartShell(_))
+            | Action::Agent(AgentAction::Script(_))
+            | Action::Agent(AgentAction::Run { .. })
+            | Action::View(ViewAction::ShowRepo(_))
+            | Action::View(ViewAction::Configure(_))
+            | Action::View(ViewAction::ShowSpecs) => self.front,
             _ => return Some(action),
         };
         let Some(desk) = index.and_then(|index| self.desks.get_mut(index)) else {
@@ -544,46 +547,48 @@ impl App {
             return;
         };
         match action {
-            Action::Home => {
+            Action::Nav(NavAction::Home) => {
                 self.front = None;
                 self.all = false;
             }
-            Action::Show(index) if index < self.desks.len() => {
+            Action::Nav(NavAction::Show(index)) if index < self.desks.len() => {
                 self.front = Some(index);
                 self.all = false;
             }
-            Action::Show(_) => {}
-            Action::Close(target) => {
+            Action::Nav(NavAction::Show(_)) => {}
+            Action::Nav(NavAction::Close(target)) => {
                 if closing::interrupted(&self.desks, target).is_empty() {
                     self.close(ctx, target);
                 } else {
                     self.dialog = Some(Dialog::Closing(target));
                 }
             }
-            Action::ShowAll => self.all = true,
-            Action::Select(id) => self.select(id),
-            Action::Pair(id) => self.aside = Some(id),
-            Action::Unpair(id) => self.unpair(id),
-            Action::EnterSidebar => {
+            Action::Nav(NavAction::ShowAll) => self.all = true,
+            Action::Nav(NavAction::Select(id)) => self.select(id),
+            Action::Nav(NavAction::Pair(id)) => self.aside = Some(id),
+            Action::Nav(NavAction::Unpair(id)) => self.unpair(id),
+            Action::Nav(NavAction::EnterSidebar) => {
                 if let Some(desk) = self.desk() {
                     desk.enter_sidebar = true;
                 }
             }
-            Action::AskNew(repo) => {
+            Action::Agent(AgentAction::AskNew(repo)) => {
                 // Desde la vista de todos puede no haber uno a la vista.
                 self.front = self.front.or((!self.desks.is_empty()).then_some(0));
                 if let Some(desk) = self.desk() {
                     self.dialog = Some(Dialog::New(Form::new(desk, repo)));
                 }
             }
-            Action::StartClaude {
+            Action::Agent(AgentAction::StartClaude {
                 place,
                 options,
                 start,
-            } => self.start_claude(ctx, place, options, start),
-            Action::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
-            Action::Script(name) => self.run_script(ctx, name),
-            Action::Run { label, argv } => {
+            }) => self.start_claude(ctx, place, options, start),
+            Action::Agent(AgentAction::StartShell(cwd)) => {
+                self.run(ctx, Command::shell(), cwd, None)
+            }
+            Action::Agent(AgentAction::Script(name)) => self.run_script(ctx, name),
+            Action::Agent(AgentAction::Run { label, argv }) => {
                 let Some(root) = self.desk().map(|desk| desk.workspace.root.clone()) else {
                     return;
                 };
@@ -591,56 +596,58 @@ impl App {
                 let command = self.environment.tools.command(&argv);
                 self.run(ctx, command, root, Some(label));
             }
-            Action::Configure(section) => {
+            Action::View(ViewAction::Configure(section)) => {
                 if let Some(desk) = self.desk() {
                     let panel = Panel::open(&desk.workspace.root, section);
                     desk.view = View::Panel(Box::new(panel));
                 }
             }
-            Action::ShowSpecs => {
+            Action::View(ViewAction::ShowSpecs) => {
                 if let Some(desk) = self.desk() {
                     let specs = SpecsView::open(&desk.workspace.root);
                     desk.view = View::Specs(Box::new(specs));
                 }
             }
-            Action::EditFile(path) => {
+            Action::View(ViewAction::EditFile(path)) => {
                 if let Err(err) = (self.environment.open_file)(&path) {
                     let text = t!("error.open", path = path.display(), err = err);
                     self.say(text.into_owned());
                 }
             }
-            Action::ShowRepo(name) => {
+            Action::View(ViewAction::ShowRepo(name)) => {
                 if let Some(desk) = self.desk() {
                     desk.view = View::Repo(name);
                 }
             }
-            Action::AskSettings(id) => {
+            Action::Agent(AgentAction::AskSettings(id)) => {
                 if let Some(claude) = self.claude(id) {
                     let options = claude.pending().cloned().unwrap_or(claude.current());
                     self.dialog = Some(Dialog::Settings { id, options });
                 }
             }
-            Action::Change(id, options) => {
+            Action::Agent(AgentAction::Change(id, options)) => {
                 if let Some(claude) = self.claude(id)
                     && claude.current() != options
                 {
                     claude.change(options);
                 }
             }
-            Action::CancelChange(id) => {
+            Action::Agent(AgentAction::CancelChange(id)) => {
                 self.claude(id).map(claude::Session::cancel_change);
             }
-            Action::AskRestart(id) => self.dialog = Some(Dialog::Restart { id, over: false }),
-            Action::Resume(id) => {
+            Action::Agent(AgentAction::AskRestart(id)) => {
+                self.dialog = Some(Dialog::Restart { id, over: false })
+            }
+            Action::Agent(AgentAction::Resume(id)) => {
                 self.claude(id).map(claude::Session::resume);
             }
-            Action::StartOver(id) => {
+            Action::Agent(AgentAction::StartOver(id)) => {
                 self.claude(id).map(claude::Session::start_over);
             }
-            Action::Stop(id) => {
+            Action::Agent(AgentAction::Stop(id)) => {
                 self.claude(id).map(claude::Session::stop);
             }
-            Action::ForgetConversation(id) => self.conversations.forget(&id),
+            Action::Agent(AgentAction::ForgetConversation(id)) => self.conversations.forget(&id),
             Action::PickRepos => {
                 let root = self.desk().map(|desk| desk.workspace.root.clone());
                 if self.connection.account().is_none() {
@@ -648,16 +655,18 @@ impl App {
                 }
                 self.picker = Some(Picker::open(ctx, &self.environment.tools, root));
             }
-            Action::Refresh => {
+            Action::View(ViewAction::Refresh) => {
                 if let Some(desk) = self.desk() {
                     desk.error = None;
                     desk.reread(ctx);
                 }
             }
-            Action::Workspace(request) => self.change_workspace(ctx, request),
+            Action::Publish(request) => self.change_workspace(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),
             Action::Update(Press::Install) => self.updater.install(),
-            Action::Update(Press::Restart) => self.apply(ctx, Action::Close(Closing::Update)),
+            Action::Update(Press::Restart) => {
+                self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)))
+            }
         }
     }
 
@@ -819,7 +828,7 @@ impl App {
             self.commit_first(ctx, root, written);
         }
         if clone {
-            self.apply(ctx, Action::Script("clone"));
+            self.apply(ctx, Action::Agent(AgentAction::Script("clone")));
         }
     }
 
@@ -1073,19 +1082,21 @@ impl App {
             let front = self.front;
             if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
                 let before = front.map_or(count - 1, |front| (front + count - 1) % count);
-                actions.push(Action::Show(before));
+                actions.push(Action::Nav(NavAction::Show(before)));
             } else if pressed(Modifiers::CTRL, Key::Tab) {
-                actions.push(Action::Show(front.map_or(0, |front| (front + 1) % count)));
+                actions.push(Action::Nav(NavAction::Show(
+                    front.map_or(0, |front| (front + 1) % count),
+                )));
             }
         }
         let Some(desk) = self.front.and_then(|front| self.desks.get(front)) else {
             return;
         };
         if pressed(mods, Key::B) {
-            actions.push(Action::EnterSidebar);
+            actions.push(Action::Nav(NavAction::EnterSidebar));
         }
         if pressed(mods, Key::T) {
-            actions.push(Action::AskNew(None));
+            actions.push(Action::Agent(AgentAction::AskNew(None)));
         }
         let focused = ctx.memory(|memory| memory.focused());
         let visible = self.visible();
@@ -1097,7 +1108,7 @@ impl App {
         if let Some(id) = current
             && pressed(mods, Key::W)
         {
-            actions.push(Action::Close(Closing::Session(*id)));
+            actions.push(Action::Nav(NavAction::Close(Closing::Session(*id))));
         }
         let digits = [
             Key::Num1,
@@ -1112,7 +1123,7 @@ impl App {
         ];
         for (session, key) in desk.sessions.iter().zip(digits) {
             if pressed(mods, key) {
-                actions.push(Action::Select(session.id));
+                actions.push(Action::Nav(NavAction::Select(session.id)));
             }
         }
     }
@@ -1161,11 +1172,11 @@ impl App {
                 if self.open_path(ctx, &path)
                     && let Some(desk) = self.desk()
                 {
-                    actions.push(Action::StartClaude {
+                    actions.push(Action::Agent(AgentAction::StartClaude {
                         place: desk.place(None),
                         options: Options::default(),
                         start: Start::New(String::new()),
-                    });
+                    }));
                 }
             }
             home::Request::Forget(path) => self.recents.forget(&path),
@@ -1279,7 +1290,7 @@ impl App {
             Some(preferences_screen::Request::Erase) => {
                 // Sin Ajustes encima: un panel con cambios o un agente pueden tener que preguntar.
                 self.close_settings(ctx);
-                actions.push(Action::Close(Closing::Erase));
+                actions.push(Action::Nav(NavAction::Close(Closing::Erase)));
             }
         }
     }
@@ -1497,9 +1508,11 @@ impl App {
             View::Specs(specs) => match specs.show(ui) {
                 Some(specs_view::Request::Close) => desk.show_last(),
                 Some(specs_view::Request::Claude(prompt)) => actions.push(ask(desk, prompt)),
-                Some(specs_view::Request::Edit(path)) => actions.push(Action::EditFile(path)),
+                Some(specs_view::Request::Edit(path)) => {
+                    actions.push(Action::View(ViewAction::EditFile(path)))
+                }
                 Some(specs_view::Request::Sdd) => {
-                    actions.push(Action::Configure(panel::Section::Sdd));
+                    actions.push(Action::View(ViewAction::Configure(panel::Section::Sdd)));
                 }
                 None => {}
             },
@@ -1522,14 +1535,16 @@ impl App {
                 };
                 match settings::dialog(ctx, options, session.is_busy()) {
                     Some(settings::Answer::Apply) => {
-                        actions.push(Action::Change(id, options.clone()));
+                        actions.push(Action::Agent(AgentAction::Change(id, options.clone())));
                         false
                     }
                     Some(settings::Answer::Cancel) => false,
                     Some(settings::Answer::Workspace) => {
                         let mut desks = self.desks.iter();
                         self.front = desks.position(|desk| desk.session(id).is_some());
-                        actions.push(Action::Configure(panel::Section::Permissions));
+                        actions.push(Action::View(ViewAction::Configure(
+                            panel::Section::Permissions,
+                        )));
                         false
                     }
                     None => true,
@@ -1541,8 +1556,10 @@ impl App {
                     return;
                 };
                 match closing::restart(ctx, session, over) {
-                    Some(Restart::Resume) => actions.push(Action::Resume(id)),
-                    Some(Restart::StartOver) => actions.push(Action::StartOver(id)),
+                    Some(Restart::Resume) => actions.push(Action::Agent(AgentAction::Resume(id))),
+                    Some(Restart::StartOver) => {
+                        actions.push(Action::Agent(AgentAction::StartOver(id)))
+                    }
                     Some(Restart::Cancel) => {}
                     None => {
                         self.dialog = Some(dialog);
@@ -1667,7 +1684,7 @@ impl eframe::App for App {
             && closing::interrupted(&self.desks, Closing::Update).is_empty();
         if self.updater.poll() && is_free {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
-            self.apply(ctx, Action::Close(Closing::Update));
+            self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)));
         }
         let visible = self.visible();
         let mut tool_failed = false;
@@ -1695,7 +1712,7 @@ impl eframe::App for App {
         }
 
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
-            let close = Action::Close(Closing::App);
+            let close = Action::Nav(NavAction::Close(Closing::App));
             let may_leave = self.may_leave(close).is_some();
             let busy = !closing::interrupted(&self.desks, Closing::App).is_empty();
             if !may_leave || busy {
@@ -1794,11 +1811,11 @@ fn keys_left(file: &Path) -> Vec<&'static str> {
 
 /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
 fn ask(desk: &Desk, prompt: String) -> Action {
-    Action::StartClaude {
+    Action::Agent(AgentAction::StartClaude {
         place: desk.place(None),
         options: Options::default(),
         start: Start::Draft(prompt),
-    }
+    })
 }
 
 fn show_panel(
@@ -1838,7 +1855,9 @@ fn show_panel(
             desk.show_last();
             actions.push(ask(desk, prompt));
         }
-        Some(panel::Request::Run { label, argv }) => actions.push(Action::Run { label, argv }),
+        Some(panel::Request::Run { label, argv }) => {
+            actions.push(Action::Agent(AgentAction::Run { label, argv }))
+        }
         None => {}
     }
 }

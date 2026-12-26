@@ -3,8 +3,9 @@
 use eframe::egui::{Context, RichText, Ui};
 use rust_i18n::t;
 
-use super::{Closing, Desk, Session};
+use super::{Desk, Session};
 use crate::core::i18n;
+use crate::features::action::Closing;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;

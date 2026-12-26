@@ -11,11 +11,12 @@ use eframe::egui::{
 use rust_i18n::t;
 use serde_json::Value;
 
-use super::{Action, Desk, settings};
+use super::{Desk, settings};
 use crate::core::claude_settings;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::core::git::RepoState;
+use crate::features::action::{Action, AgentAction};
 use crate::services::claude::{Effort, MODELS, Mode, Options, Start};
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -50,11 +51,11 @@ impl Form {
     }
 
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
-        actions.push(Action::StartClaude {
+        actions.push(Action::Agent(AgentAction::StartClaude {
             place: desk.place(self.repo.as_deref()),
             options: std::mem::take(&mut self.options),
             start: Start::New(std::mem::take(&mut self.prompt)),
-        });
+        }));
     }
 
     fn prompt(&mut self, ui: &mut Ui, id: &'static str) -> Response {
@@ -305,18 +306,20 @@ pub fn conversation_row(
     ui.push_id(&conversation.id, |ui| {
         style::trailing(ui, |ui| {
             if style::secondary(ui, t!("agent.resume")).clicked() {
-                actions.push(Action::StartClaude {
+                actions.push(Action::Agent(AgentAction::StartClaude {
                     place: desk.place(repo.as_deref()),
                     options: Options::default(),
                     start: Start::Resume {
                         id: conversation.id.clone(),
                         title: conversation.title.clone(),
                     },
-                });
+                }));
             }
             let forget = crate::ui::icons::Icon::Close.button(ui, &t!("agent.forget"));
             if forget.clicked() {
-                actions.push(Action::ForgetConversation(conversation.id.clone()));
+                actions.push(Action::Agent(AgentAction::ForgetConversation(
+                    conversation.id.clone(),
+                )));
             }
             ui.label(dates::day(conversation.date, now()));
             let whole = || t!("work.whole").into_owned();

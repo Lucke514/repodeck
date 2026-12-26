@@ -5,9 +5,10 @@ use std::time::Instant;
 use eframe::egui::{self, Align, Label, Layout, RichText, TextWrapMode, Ui, accesskit::Role, vec2};
 use rust_i18n::t;
 
-use super::{Action, Closing, Desk, Session};
+use super::{Desk, Session};
 use crate::core::dates;
 use crate::core::i18n;
+use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::claude;
 use crate::services::claude::Activity;
 use crate::ui::style;
@@ -96,7 +97,7 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
 fn header(ui: &mut Ui, waiting: usize, actions: &mut Vec<Action>) {
     style::trailing(ui, |ui| {
         if style::primary(ui, true, t!("work.new_agent")).clicked() {
-            actions.push(Action::AskNew(None));
+            actions.push(Action::Agent(AgentAction::AskNew(None)));
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             let title = match waiting {
@@ -206,22 +207,22 @@ fn buttons(
     };
     if claude.terminal.is_running() {
         if group == Group::Ended {
-            let close = Action::Close(Closing::Session(id));
+            let close = Action::Nav(NavAction::Close(Closing::Session(id)));
             put(ui, false, t!("work.close").into_owned(), close);
         } else {
-            let stop = Action::Stop(id);
+            let stop = Action::Agent(AgentAction::Stop(id));
             put(ui, false, t!("agent.stop").into_owned(), stop);
-            let restart = Action::AskRestart(id);
+            let restart = Action::Agent(AgentAction::AskRestart(id));
             put(ui, false, t!("agent.restart").into_owned(), restart);
         }
     } else if claude.has_talked() && !claude.is_forgotten() {
-        let resume = Action::Resume(id);
+        let resume = Action::Agent(AgentAction::Resume(id));
         put(ui, false, t!("agent.resume").into_owned(), resume);
     } else {
-        let close = Action::Close(Closing::Session(id));
+        let close = Action::Nav(NavAction::Close(Closing::Session(id)));
         put(ui, false, t!("work.close").into_owned(), close);
     }
-    let go = Action::Select(id);
+    let go = Action::Nav(NavAction::Select(id));
     put(
         ui,
         group == Group::Waiting,

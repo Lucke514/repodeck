@@ -1,5 +1,6 @@
 //! Las pantallas, cada una con lo que hace.
 
+pub(crate) mod action;
 pub(crate) mod home;
 pub mod panel;
 pub mod publish;

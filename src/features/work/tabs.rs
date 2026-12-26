@@ -6,8 +6,9 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Action, Closing, Desk, overview};
+use super::{Desk, overview};
 use crate::core::i18n;
+use crate::features::action::{Action, Closing, NavAction};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -28,12 +29,12 @@ pub fn show(
         ui.set_height(HEIGHT);
         let home = brand(ui, front.is_none() && !all);
         if home.on_hover_text(t!("tabs.home")).clicked() {
-            actions.push(Action::Home);
+            actions.push(Action::Nav(NavAction::Home));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(12.0);
             if all_agents(ui, overview::waiting(desks), all).clicked() {
-                actions.push(Action::ShowAll);
+                actions.push(Action::Nav(NavAction::ShowAll));
             }
             ui.add_space(12.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
@@ -55,7 +56,7 @@ fn workspaces(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut V
                 }
                 let add = Icon::Add.button(ui, &t!("tabs.open_other"));
                 if add.clicked() {
-                    actions.push(Action::Home);
+                    actions.push(Action::Nav(NavAction::Home));
                 }
             });
         });
@@ -154,7 +155,7 @@ fn tab(ui: &mut Ui, desk: &Desk, index: usize, on: bool, actions: &mut Vec<Actio
     let root = desk.workspace.root.display().to_string();
     let response = response.on_hover_text(root);
     if response.clicked() {
-        actions.push(Action::Show(index));
+        actions.push(Action::Nav(NavAction::Show(index)));
     }
     let mut corner = ui.new_child(
         egui::UiBuilder::new()
@@ -166,6 +167,6 @@ fn tab(ui: &mut Ui, desk: &Desk, index: usize, on: bool, actions: &mut Vec<Actio
     );
     let close = Icon::Close.sized_button(&mut corner, &t!("tabs.close", name = name), 28.0);
     if close.clicked() || response.middle_clicked() {
-        actions.push(Action::Close(Closing::Workspace(index)));
+        actions.push(Action::Nav(NavAction::Close(Closing::Workspace(index))));
     }
 }

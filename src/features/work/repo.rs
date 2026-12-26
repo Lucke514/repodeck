@@ -3,8 +3,9 @@
 use eframe::egui::{self, Align, Layout, RichText, Ui};
 use rust_i18n::t;
 
-use super::{Action, Desk};
+use super::Desk;
 use crate::core::git::RepoState;
+use crate::features::action::{Action, AgentAction};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -27,10 +28,12 @@ pub fn show(ui: &mut Ui, desk: &Desk, name: &str, actions: &mut Vec<Action>) {
                     return;
                 }
                 if style::primary(ui, true, t!("work.new_agent")).clicked() {
-                    actions.push(Action::AskNew(Some(name.to_owned())));
+                    actions.push(Action::Agent(AgentAction::AskNew(Some(name.to_owned()))));
                 }
                 if style::secondary(ui, t!("repo.open_terminal")).clicked() {
-                    actions.push(Action::StartShell(desk.workspace.path_of(repo)));
+                    actions.push(Action::Agent(AgentAction::StartShell(
+                        desk.workspace.path_of(repo),
+                    )));
                 }
             });
         });
