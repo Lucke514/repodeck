@@ -12,6 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::{App, Environment};
 use repodeck::core::workspace::Workspace;
+use repodeck::services::launch;
 use tempfile::TempDir;
 
 use comun::{Saved, click, expect, has, wait};
@@ -20,7 +21,7 @@ use comun::{Saved, click, expect, has, wait};
 /// escribe según el pedido. Después cada línea que recibe es otro turno.
 const FAKE_CLAUDE: &str = r##"#!/bin/sh
 printf '%s\n' "$@" > "$HOME/$(basename "$(dirname "$PWD")")"
-session=$(printf '%s\n' "$@" | sed -n '/^--\(session-id\|resume\)$/{n;p;q}')
+session=$(printf '%s\n' "$@" | sed -n -e '/^--session-id$/{n;p;q;}' -e '/^--resume$/{n;p;q;}')
 mkdir -p "$HOME/.claude/projects/ws"
 said="$HOME/.claude/projects/ws/$session.jsonl"
 says() { printf '{"type":"%s","message":{"role":"%s","content":[{"type":"text","text":"%s"}]}}\n' "$1" "$1" "$2" >> "$said"; }
@@ -205,7 +206,7 @@ fn claude_asks_with_buttons_and_gets_the_answer() {
     expect(&mut case.screen, "Tú: tengo una duda");
     case.picture("crear-pregunta");
     click(&mut case.screen, "data, error y meta");
-    let drafts = home().join(".local/share");
+    let drafts = launch::data_dir().unwrap();
     assert!(wait(|| {
         case.screen.step();
         let answers = std::process::Command::new("grep")
