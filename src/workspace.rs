@@ -12,12 +12,21 @@ pub const MANIFEST: &str = "workspace.repos";
 /// Scripts que entienden `clone` y `pull`, en orden de preferencia.
 const SCRIPTS: [&str; 2] = ["repos.sh", "workspace.sh"];
 
+/// Las specs del workspace, por estado. Ningún repo puede usar esta carpeta: al agregarlo entraría
+/// al .gitignore, y git dejaría de ver las specs nuevas.
+const SPECS: &str = "specs";
+const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
+
 /// Lo que se escribe al crear un workspace.
-const TEMPLATE: [(&str, &str); 4] = [
+const TEMPLATE: [(&str, &str); 5] = [
     (MANIFEST, include_str!("../template/workspace.repos")),
     ("repos.sh", include_str!("../template/repos.sh")),
     (".gitignore", include_str!("../template/gitignore")),
     ("CLAUDE.md", include_str!("../template/CLAUDE.md")),
+    (
+        ".claude/settings.json",
+        include_str!("../template/claude-settings.json"),
+    ),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -57,19 +66,19 @@ impl Workspace {
     /// Prepara `root` como workspace. Los archivos que ya existan se conservan tal cual.
     pub fn create(root: &Path) -> Result<Self, String> {
         for (name, content) in TEMPLATE {
-            let path = root.join(name);
-            let created = fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path);
-            match created.and_then(|mut file| io::Write::write_all(&mut file, content.as_bytes())) {
-                Err(err) if err.kind() != io::ErrorKind::AlreadyExists => {
-                    return Err(t!("error.create", path = path.display(), err = err).into_owned());
-                }
-                _ => {}
+            create_file(&root.join(name), content)?;
+        }
+        let workspace = Self::open(root)?;
+        let specs = root.join(SPECS);
+        let is_repo = specs.join(".git").exists()
+            || workspace.repos.iter().any(|repo| is_reserved(&repo.name));
+        if !is_repo && !specs.is_file() {
+            for state in SPEC_STATES {
+                // Git no guarda carpetas vacías.
+                create_file(&specs.join(state).join(".gitkeep"), "")?;
             }
         }
-        Self::open(root)
+        Ok(workspace)
     }
 
     pub fn name(&self) -> String {
@@ -99,6 +108,9 @@ impl Workspace {
             name => name,
         };
         validate_name(name)?;
+        if is_reserved(name) {
+            return Err(t!("error.folder_reserved", name = name).into_owned());
+        }
         validate_url(url)?;
         if self.repos.iter().any(|repo| repo.name == name) {
             return Err(t!("error.folder_taken", name = name).into_owned());
@@ -112,6 +124,31 @@ impl Workspace {
         });
         Ok(())
     }
+}
+
+/// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está.
+fn create_file(path: &Path, content: &str) -> Result<(), String> {
+    let create = || {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        io::Write::write_all(&mut file, content.as_bytes())
+    };
+    match create() {
+        Err(err) if err.kind() != io::ErrorKind::AlreadyExists => {
+            Err(t!("error.create", path = path.display(), err = err).into_owned())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// En macOS y Windows, `Specs` y `specs` son la misma carpeta.
+fn is_reserved(name: &str) -> bool {
+    name.eq_ignore_ascii_case(SPECS)
 }
 
 fn parse_manifest(text: &str) -> Result<Vec<Repo>, String> {
@@ -281,6 +318,86 @@ mod tests {
             "workspace.repos, line 1: invalid folder “año”: use letters, numbers, “-”, “_” or \
              “.”, and don't start with “-” or “.”"
         );
+    }
+
+    #[test]
+    fn a_new_workspace_keeps_its_structure_when_cloned() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        fs::create_dir(&root).unwrap();
+        Workspace::create(&root).unwrap();
+
+        let git = |args: &[&str]| {
+            let done = std::process::Command::new("git")
+                .current_dir(&root)
+                .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+                .args(args)
+                .status();
+            assert!(done.unwrap().success(), "{args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "."]);
+        git(&["commit", "-qm", "inicial"]);
+        git(&["clone", "-q", ".", "../copia"]);
+
+        let copy = dir.path().join("copia");
+        for (name, content) in TEMPLATE {
+            assert_eq!(fs::read_to_string(copy.join(name)).unwrap(), content);
+        }
+        for state in SPEC_STATES {
+            assert!(copy.join(SPECS).join(state).is_dir(), "{state}");
+        }
+    }
+
+    #[test]
+    fn opening_an_older_workspace_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(MANIFEST), "specs https://x/specs.git\n").unwrap();
+        assert_eq!(Workspace::open(dir.path()).unwrap().repos[0].name, "specs");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn create_keeps_a_specs_folder_that_was_already_there() {
+        let created = |prepare: &dyn Fn(&Path)| {
+            let dir = tempfile::tempdir().unwrap();
+            prepare(dir.path());
+            Workspace::create(dir.path()).unwrap();
+            assert!(dir.path().join(".claude/settings.json").is_file());
+            dir
+        };
+        let own = created(&|root| {
+            fs::create_dir_all(root.join("specs/backlog")).unwrap();
+            fs::write(root.join("specs/backlog/.gitkeep"), "mío").unwrap();
+        });
+        let kept = fs::read_to_string(own.path().join("specs/backlog/.gitkeep"));
+        assert_eq!(kept.unwrap(), "mío");
+        assert!(own.path().join("specs/archive").is_dir());
+
+        let file = created(&|root| fs::write(root.join("specs"), "mío").unwrap());
+        assert!(file.path().join("specs").is_file());
+
+        let repo = created(&|root| fs::create_dir_all(root.join("specs/.git")).unwrap());
+        assert!(!repo.path().join("specs/backlog").exists());
+
+        let listed = created(&|root| fs::write(root.join(MANIFEST), "specs u\n").unwrap());
+        assert!(!listed.path().join("specs").exists());
+    }
+
+    #[test]
+    fn a_repo_cannot_take_the_specs_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(dir.path()).unwrap();
+        for name in ["specs", "Specs"] {
+            assert!(ws.add_repo("https://github.com/o/a.git", name).is_err());
+        }
+        assert!(ws.add_repo("https://github.com/o/specs.git", "").is_err());
+        assert!(
+            ws.add_repo("https://github.com/o/specs.git", "api-specs")
+                .is_ok()
+        );
+        let ignored = fs::read_to_string(dir.path().join(".gitignore")).unwrap();
+        assert!(!ignored.contains("/specs/"));
     }
 
     #[test]

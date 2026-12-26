@@ -70,6 +70,7 @@
     "write": "No se pudo escribir %{path}: %{err}",
     "not_a_workspace": "%{path} no es un workspace: le falta %{file}",
     "folder_taken": "Ya hay un repo en la carpeta «%{name}»",
+    "folder_reserved": "La carpeta «%{name}» está reservada para las specs del workspace: elige otra",
     "manifest_line": "%{file}, línea %{line}: %{err}",
     "folder_repeated": "la carpeta «%{name}» está repetida",
     "folder_invalid": "carpeta «%{name}» no válida: usa letras, números, «-», «_» o «.», sin empezar con «-» ni «.»",
