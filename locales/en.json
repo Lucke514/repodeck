@@ -782,6 +782,8 @@
     "now": "just now",
     "minutes": "%{count} min ago",
     "hours": "%{count} h ago",
+    "span_minutes": "%{count} min",
+    "span_hours": "%{count} h",
     "day": "%{month} %{day}",
     "with_year": "%{month} %{day}, %{year}",
     "weekday_0": "Sunday",

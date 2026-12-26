@@ -123,10 +123,11 @@ fn line(ui: &mut Ui, text: RichText) {
 }
 
 /// Dos líneas, una sobre otra, del ancho pedido.
-fn lines(ui: &mut Ui, width: f32, title: RichText, detail: String) {
+fn lines(ui: &mut Ui, width: f32, top: f32, title: RichText, detail: String) {
     ui.allocate_ui_with_layout(vec2(width, 40.0), Layout::top_down(Align::Min), |ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 2.0;
+        ui.add_space(top);
         line(ui, title);
         line(ui, RichText::new(detail));
     });
@@ -142,7 +143,9 @@ fn row(
 ) {
     let margin = egui::Margin::symmetric(16, 12);
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-        style::trailing(ui, |ui| {
+        // El alto se fija antes: así cada columna queda al medio de la fila.
+        let size = vec2(ui.available_width(), 40.0);
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             buttons(ui, session, claude, group, actions);
             ui.add_space(8.0);
@@ -152,12 +155,17 @@ fn row(
                 Layout::left_to_right(Align::Center),
                 |ui| {
                     ui.set_width(SINCE_WIDTH);
-                    line(ui, RichText::new(dates::elapsed(since)));
+                    // El que trabaja lleva un rato así; a los demás les pasó algo hace un rato.
+                    let text = match group {
+                        Group::Working => dates::span(since),
+                        _ => dates::elapsed(since),
+                    };
+                    line(ui, RichText::new(text));
                 },
             );
             ui.add_space(8.0);
             let workspace = style::strong(desk.workspace.name());
-            lines(ui, PLACE_WIDTH, workspace, session.place());
+            lines(ui, PLACE_WIDTH, 3.0, workspace, session.place());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 session.icon().show(ui);
                 let title = RichText::new(session.title()).size(16.0);
@@ -168,7 +176,7 @@ fn row(
                     _ => session.state(),
                 };
                 let width = ui.available_width();
-                lines(ui, width, title.color(colors().strong), detail);
+                lines(ui, width, 0.0, title.color(colors().strong), detail);
             });
         });
     });

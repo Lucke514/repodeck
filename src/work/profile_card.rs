@@ -3,8 +3,9 @@
 use std::sync::mpsc::Receiver;
 
 use eframe::egui::{
-    self, Align, Context, FontId, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText,
-    Sense, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Context, FontId, Popup, PopupCloseBehavior, RectAlign, Response, RichText, Sense,
+    TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2,
+    text::LayoutJob, vec2,
 };
 use rust_i18n::t;
 
@@ -74,7 +75,7 @@ pub fn show(
         .show(|ui| {
             style::apply(ui);
             ui.set_width(284.0);
-            ui.spacing_mut().item_spacing.y = 12.0;
+            ui.spacing_mut().item_spacing.y = 14.0;
             if content(ui, profile, photo, card.answer.as_ref()) {
                 request = Some(Request::Connect);
             }
@@ -173,27 +174,42 @@ fn facts(ui: &mut Ui, details: &Details) {
     if !bio.is_empty() {
         ui.label(bio);
     }
-    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+    // Una fila, y no `with_layout`: ese se queda con todo el alto y empuja la tarjeta sobre el botón.
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 20.0;
         for (key, count) in [
             ("profile.repos", details.public_repos),
             ("profile.followers", details.followers),
         ] {
-            ui.label(style::strong(i18n::count(key, count)));
-            ui.add_space(12.0);
+            ui.label(figure(ui, &i18n::count(key, count)));
         }
     });
     if details.organizations.is_empty() {
         return;
     }
-    ui.label(t!("profile.organizations"));
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-        for name in &details.organizations {
-            egui::Frame::new()
-                .stroke(egui::Stroke::new(1.0, colors().control_line))
-                .corner_radius(6)
-                .inner_margin(egui::Margin::symmetric(8, 3))
-                .show(ui, |ui| ui.label(style::strong(name)));
-        }
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        ui.label(t!("profile.organizations"));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            for name in &details.organizations {
+                egui::Frame::new()
+                    .stroke(egui::Stroke::new(1.0, colors().control_line))
+                    .corner_radius(6)
+                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .show(ui, |ui| ui.label(style::strong(name)));
+            }
+        });
     });
+}
+
+/// «24 repos públicos», con la cifra destacada.
+fn figure(ui: &Ui, text: &str) -> LayoutJob {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    let end = text.find(' ').unwrap_or(text.len());
+    let mut job = LayoutJob::default();
+    let plain = TextFormat::simple(font.clone(), colors().text);
+    job.append(&text[..end], 0.0, TextFormat::simple(font, colors().strong));
+    job.append(&text[end..], 0.0, plain);
+    job
 }

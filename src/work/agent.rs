@@ -149,7 +149,13 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions:
         let rest = [effort.map(Into::into), mode.map(|mode| mode.to_lowercase())];
         let rest = rest.into_iter().flatten();
         let all: Vec<_> = std::iter::once(model).chain(rest).collect();
-        let button = ui.add_enabled_ui(running, |ui| style::selector(ui, "", &all.join(", ")));
+        // Si no se sabe nada de él, «de siempre» solo no se entiende.
+        let name = if all == [unknown()] {
+            t!("settings.model").into_owned()
+        } else {
+            String::new()
+        };
+        let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &all.join(", ")));
         if button.inner.clicked() {
             actions.push(Action::AskSettings(id));
         }

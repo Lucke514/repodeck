@@ -48,15 +48,21 @@ pub fn hour(date: u64) -> String {
 }
 
 /// Cuánto hace, en la unidad más grande que calce.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "la usará la conversación en bloques")
-)]
 pub fn elapsed(seconds: u64) -> String {
     let (key, count) = match seconds {
         0..60 => return t!("dates.now").into_owned(),
         60..3600 => ("dates.minutes", seconds / 60),
         _ => ("dates.hours", seconds / 3600),
+    };
+    t!(key, count = count).into_owned()
+}
+
+/// Cuánto lleva, sin decir «hace».
+pub fn span(seconds: u64) -> String {
+    let (key, count) = match seconds {
+        0..60 => return t!("dates.now").into_owned(),
+        60..3600 => ("dates.span_minutes", seconds / 60),
+        _ => ("dates.span_hours", seconds / 3600),
     };
     t!(key, count = count).into_owned()
 }
@@ -104,5 +110,8 @@ mod tests {
         assert_eq!(elapsed(59), "recién");
         assert_eq!(elapsed(125), "hace 2 min");
         assert_eq!(elapsed(7300), "hace 2 h");
+        assert_eq!(span(59), "recién");
+        assert_eq!(span(360), "6 min");
+        assert_eq!(span(7300), "2 h");
     }
 }

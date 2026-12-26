@@ -782,6 +782,8 @@
     "now": "recién",
     "minutes": "hace %{count} min",
     "hours": "hace %{count} h",
+    "span_minutes": "%{count} min",
+    "span_hours": "%{count} h",
     "day": "%{day} %{month}",
     "with_year": "%{day} %{month} %{year}",
     "weekday_0": "domingo",
