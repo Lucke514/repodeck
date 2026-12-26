@@ -127,9 +127,13 @@ pub fn app_with(
     size: [f32; 2],
     environment: Environment,
 ) -> Harness<'static, App> {
-    Harness::builder()
-        .with_size(size)
-        .build_eframe(|cc| App::with_environment(&cc.egui_ctx, Some(saved), root, environment))
+    Harness::builder().with_size(size).build_eframe(|cc| {
+        // Las flechas las dibuja una fuente del sistema, que las pruebas no cargan. Se avisa
+        // antes del primer cuadro, que ya puede traer el estado de un repo.
+        let policy = eframe::egui::MissingGlyphPolicy::Tofu;
+        cc.egui_ctx.set_missing_glyph_policy(policy);
+        App::with_environment(&cc.egui_ctx, Some(saved), root, environment)
+    })
 }
 
 pub fn has(harness: &Harness<'_, App>, label: &str) -> bool {
@@ -213,7 +217,11 @@ pub fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         let path = entry.unwrap().path();
         if path.is_dir() {
             files.extend(contents(&path));
-        } else {
+        } else if path
+            .file_name()
+            .is_some_and(|name| name != "maintenance.lock")
+        {
+            // Ese lo crea y lo borra git por su cuenta, en segundo plano, después de un commit.
             files.insert(path.clone(), fs::read(path).unwrap());
         }
     }
