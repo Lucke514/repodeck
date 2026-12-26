@@ -15,6 +15,7 @@ use crate::github::{self, Connection, Failure, Listed, in_background};
 use crate::i18n;
 use crate::signin::{Outcome, SignIn};
 use crate::style::{self, Row};
+use crate::theme::colors;
 use crate::tools::Tools;
 use crate::workspace::{NewRepo, Repo, check_folders, contains};
 
@@ -384,7 +385,7 @@ impl Picker {
             List::Loading(_) => {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    ui.add(Spinner::new().size(16.0).color(style::ACCENT));
+                    ui.add(Spinner::new().size(16.0).color(colors().accent));
                     ui.label(style::strong(match self.repos.len() {
                         0 => t!("picker.loading"),
                         count => t!("picker.loading_count", count = count),
@@ -451,7 +452,7 @@ impl Picker {
         let height = self.list_height(ui);
         let mut toggled = None;
         Frame::new()
-            .stroke(Stroke::new(1.0, style::LINE))
+            .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(6)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -479,7 +480,7 @@ impl Picker {
                                 prefix: &format!("{owner}/"),
                                 text: name,
                                 note: &note(repo, there),
-                                note_color: style::TEXT,
+                                note_color: colors().text,
                                 monospace: false,
                             };
                             let clicked = ui.push_id(&repo.full_name, |ui| row.show(ui).clicked());
@@ -511,13 +512,13 @@ impl Picker {
                         let label = ui.label(style::strong(full_name.as_str()));
                         ui.add(
                             egui::TextEdit::singleline(folder)
-                                .text_color(style::STRONG)
+                                .text_color(colors().strong)
                                 .desired_width(180.0),
                         )
                         .labelled_by(label.id);
                     });
                     if !reason.is_empty() {
-                        ui.colored_label(style::WARN, reason.as_str());
+                        ui.colored_label(colors().warn, reason.as_str());
                     }
                 });
             }
@@ -525,7 +526,7 @@ impl Picker {
     }
 
     fn missing_help(&mut self, ui: &mut Ui) {
-        let text = RichText::new(t!("picker.missing")).color(style::ACCENT);
+        let text = RichText::new(t!("picker.missing")).color(colors().accent);
         let link = Button::new(text)
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::NONE);
@@ -560,7 +561,7 @@ impl Picker {
 
     fn show_error(&self, ui: &mut Ui) {
         if let Some(error) = &self.error {
-            ui.colored_label(style::ERROR, error);
+            ui.colored_label(colors().error, error);
         }
     }
 }

@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Button, Color32, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
+    self, Align, Button, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
     TextureHandle, Ui,
 };
 use rust_i18n::t;
@@ -24,6 +24,7 @@ use crate::scripts::Reviewed;
 use crate::specs_view::{self, SpecsView};
 use crate::style;
 use crate::terminal::{Command, Status, Terminal};
+use crate::theme::{self, colors};
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
 use crate::workspace::{NewRepo, Repo, Workspace, check_folders};
@@ -35,11 +36,6 @@ const LANGUAGE_KEY: &str = "language";
 const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Si Claude termina antes de esto al abrirlo con un pedido escrito, no aceptó la opción.
 const TOO_SOON: Duration = Duration::from_secs(5);
-
-const ACCENT: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
-const OK: Color32 = Color32::from_rgb(0x98, 0xc3, 0x79);
-const WARN: Color32 = Color32::from_rgb(0xe5, 0xc0, 0x7b);
-const ERROR: Color32 = Color32::from_rgb(0xe0, 0x6c, 0x75);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
@@ -222,7 +218,7 @@ impl App {
         initial: Option<PathBuf>,
         environment: Environment,
     ) -> Self {
-        ctx.set_theme(egui::Theme::Dark);
+        theme::apply(ctx);
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
             .unwrap_or_default();
@@ -906,7 +902,7 @@ impl App {
         });
         ui.add_space(top - bar.response.rect.height());
         ui.vertical_centered(|ui| {
-            ui.heading(RichText::new("RepoDeck").size(28.0).color(ACCENT));
+            ui.heading(RichText::new("RepoDeck").size(28.0).color(colors().brand));
             ui.label(t!("home.tagline"));
             ui.add_space(20.0);
             if ui
@@ -929,7 +925,7 @@ impl App {
             }
             if let Some(error) = &self.error {
                 ui.add_space(12.0);
-                ui.colored_label(ERROR, error);
+                ui.colored_label(colors().error, error);
             }
             if !self.recents.is_empty() {
                 ui.add_space(24.0);
@@ -973,7 +969,8 @@ impl App {
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
-            let claude = Button::new(RichText::new("Claude").color(Color32::BLACK)).fill(ACCENT);
+            let claude = Button::new(RichText::new("Claude").color(colors().on_accent))
+                .fill(colors().accent);
             if ui
                 .add(claude)
                 .on_hover_text(t!("sidebar.claude_hint"))
@@ -1032,7 +1029,7 @@ impl App {
             }
         }
         if let Some(error) = &self.error {
-            ui.colored_label(ERROR, error);
+            ui.colored_label(colors().error, error);
         }
         ui.add_space(4.0);
 
@@ -1071,11 +1068,11 @@ impl App {
                         }
                         Status::Exited(Some(code)) => {
                             RichText::new(t!("sessions.failed", name = session.label, code = code))
-                                .color(ERROR)
+                                .color(colors().error)
                         }
                         Status::Exited(None) => {
                             RichText::new(t!("sessions.interrupted", name = session.label))
-                                .color(ERROR)
+                                .color(colors().error)
                         }
                     };
                     let mut tab = ui.selectable_label(index == self.active, text);
@@ -1115,7 +1112,7 @@ impl App {
             ui.horizontal(|ui| {
                 let cancel = ui.button(t!("confirm.cancel")).clicked();
                 let close = ui
-                    .button(RichText::new(t!("confirm.close")).color(ERROR))
+                    .button(RichText::new(t!("confirm.close")).color(colors().error))
                     .clicked();
                 (cancel, close)
             })
@@ -1202,7 +1199,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         if let Some(welcome) = &mut self.welcome {
-            let frame = egui::Frame::central_panel(ui.style()).fill(style::PANEL);
+            let frame = egui::Frame::central_panel(ui.style()).fill(colors().panel);
             let start = egui::CentralPanel::default()
                 .frame(frame.inner_margin(16))
                 .show(ui, |ui| {
@@ -1388,7 +1385,8 @@ fn repo_row(
                 ui.weak(t!("repo.missing"));
             }
             Some(RepoState::Error(err)) => {
-                ui.colored_label(ERROR, t!("repo.error")).on_hover_text(err);
+                ui.colored_label(colors().error, t!("repo.error"))
+                    .on_hover_text(err);
             }
             Some(RepoState::Ready(status)) => {
                 ui.horizontal(|ui| {
@@ -1398,9 +1396,12 @@ fn repo_row(
                 });
                 ui.horizontal(|ui| {
                     if status.changes == 0 {
-                        ui.colored_label(OK, t!("repo.clean"));
+                        ui.colored_label(colors().ok, t!("repo.clean"));
                     } else {
-                        ui.colored_label(WARN, i18n::count("repo.changes", status.changes));
+                        ui.colored_label(
+                            colors().warn,
+                            i18n::count("repo.changes", status.changes),
+                        );
                     }
                     if status.ahead > 0 {
                         ui.label(format!("↑{}", status.ahead))

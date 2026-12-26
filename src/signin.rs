@@ -8,6 +8,7 @@ use rust_i18n::t;
 use crate::github::LOGIN;
 use crate::style;
 use crate::terminal::{Status, Terminal};
+use crate::theme::colors;
 use crate::tools::Tools;
 
 const TERMINAL_HEIGHT: f32 = 170.0;
@@ -73,7 +74,7 @@ impl SignIn {
                 });
             }
             Err(err) => {
-                ui.label(RichText::new(err.as_str()).color(style::ERROR));
+                ui.label(RichText::new(err.as_str()).color(colors().error));
             }
         }
         if !failed {

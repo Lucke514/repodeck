@@ -12,6 +12,7 @@ use crate::github::{Connection, Failure, State, in_background};
 use crate::profile::Profile;
 use crate::signin::{Outcome, SignIn};
 use crate::style;
+use crate::theme::colors;
 use crate::tools::{Tool, Tools};
 
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
@@ -72,7 +73,7 @@ impl Welcome {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new("RepoDeck").size(22.0).color(style::BRAND));
+                    ui.label(RichText::new("RepoDeck").size(22.0).color(colors().brand));
                     ui.with_layout(Layout::right_to_left(Align::Center), language);
                 });
                 ui.add_space(16.0);
@@ -118,8 +119,8 @@ impl Welcome {
         photo: Option<&TextureHandle>,
     ) -> bool {
         let frame = Frame::new()
-            .fill(style::CARD)
-            .stroke(Stroke::new(1.0, style::LINE))
+            .fill(colors().card)
+            .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(10)
             .inner_margin(Margin::same(20));
         frame
@@ -169,7 +170,7 @@ impl Welcome {
                     ui.label(t!("welcome.on_github", login = account.login));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.colored_label(style::OK, t!("welcome.connected"));
+                    ui.colored_label(colors().ok, t!("welcome.connected"));
                     style::check_icon(ui);
                 });
             });
@@ -178,7 +179,7 @@ impl Welcome {
         let has_gh = matches!(&self.missing, Some(Ok(missing)) if !missing.contains(&Tool::GitHub));
         let connect = Button::new(style::strong(t!("github.connect")))
             .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, style::ACCENT));
+            .stroke(Stroke::new(1.0, colors().accent));
         let ready = has_gh && !connection.is_checking();
         let size = vec2(ui.available_width(), 40.0);
         let connect = ui.add_enabled_ui(ready, |ui| ui.add_sized(size, connect));
@@ -188,7 +189,7 @@ impl Welcome {
         match connection.state() {
             // Sin sesión es lo normal la primera vez, no un error.
             State::Failed(failure) if *failure != Failure::SignedOut => {
-                ui.colored_label(style::ERROR, failure.message());
+                ui.colored_label(colors().error, failure.message());
                 if style::secondary(ui, t!("github.retry")).clicked() {
                     connection.check(ui.ctx(), tools);
                 }
@@ -216,7 +217,7 @@ impl Welcome {
                 ui.label(style::strong(tool.name()));
                 match missing {
                     Some(true) => {
-                        ui.colored_label(style::ERROR, t!("welcome.not_installed"));
+                        ui.colored_label(colors().error, t!("welcome.not_installed"));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             // Cada fila tiene el mismo botón: el nombre los distingue al escuchar.
                             let how = style::secondary(ui, t!("welcome.how_to_install"));
@@ -265,7 +266,7 @@ impl Welcome {
             _ if !can_start => t!("welcome.connect_to_start").into_owned(),
             _ => return start,
         };
-        ui.colored_label(style::WARN, why);
+        ui.colored_label(colors().warn, why);
         start
     }
 }
@@ -295,7 +296,7 @@ fn introduction(ui: &mut Ui, name: &str, with_points: bool) {
     } else {
         t!("welcome.hello", name = name)
     };
-    ui.label(RichText::new(title).size(30.0).color(style::STRONG));
+    ui.label(RichText::new(title).size(30.0).color(colors().strong));
     ui.label(RichText::new(t!("welcome.subtitle")).size(16.0));
     if !with_points {
         return;
@@ -309,7 +310,7 @@ fn introduction(ui: &mut Ui, name: &str, with_points: bool) {
         (t!("welcome.point_state"), t!("welcome.point_state_detail")),
     ] {
         ui.add_space(10.0);
-        ui.label(RichText::new(title).size(16.0).color(style::STRONG));
+        ui.label(RichText::new(title).size(16.0).color(colors().strong));
         ui.label(detail);
     }
 }

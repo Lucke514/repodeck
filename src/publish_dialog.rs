@@ -17,6 +17,7 @@ use crate::i18n;
 use crate::publish::{self, Contents, Identity, Order, Overview, Place, Refusal, Trouble};
 use crate::signin::{Outcome, SignIn};
 use crate::style::{self, Row};
+use crate::theme::colors;
 use crate::tools::Tools;
 use crate::workspace::Repo;
 
@@ -324,7 +325,7 @@ impl Publish {
             t!("publish.push_failed"),
             t!("publish.push_failed_detail"),
         );
-        ui.colored_label(style::ERROR, err);
+        ui.colored_label(colors().error, err);
         buttons(ui, |ui| {
             if style::primary(ui, true, t!("github.retry")).clicked() {
                 self.push(ui.ctx(), tools);
@@ -349,7 +350,7 @@ impl Publish {
         let in_history = self.excluded_from_history();
         if !in_history.is_empty() {
             let names = in_history.join(", ");
-            ui.colored_label(style::WARN, t!("publish.in_history", names = names));
+            ui.colored_label(colors().warn, t!("publish.in_history", names = names));
         }
         self.show_problem(ui);
 
@@ -442,7 +443,7 @@ impl Publish {
             }
         });
         if !publish::is_valid_name(self.name.trim()) {
-            ui.colored_label(style::WARN, t!("publish.name_invalid"));
+            ui.colored_label(colors().warn, t!("publish.name_invalid"));
         }
     }
 
@@ -476,7 +477,7 @@ impl Publish {
             return;
         }
         Frame::new()
-            .stroke(Stroke::new(1.0, style::WARN))
+            .stroke(Stroke::new(1.0, colors().warn))
             .corner_radius(6)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
@@ -515,7 +516,7 @@ impl Publish {
         });
         let height = (ROW * contents.files.len() as f32).clamp(ROW, ROW * 6.0);
         Frame::new()
-            .stroke(Stroke::new(1.0, style::LINE))
+            .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(6)
             .show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
@@ -539,7 +540,7 @@ impl Publish {
                                 prefix: "",
                                 text: &file.path,
                                 note: &note,
-                                note_color: style::WARN,
+                                note_color: colors().warn,
                                 monospace: true,
                             };
                             let row = ui.push_id(&file.path, |ui| row.show(ui).clicked());
@@ -552,7 +553,7 @@ impl Publish {
         ui.label(t!("publish.files_detail"));
         if contents.commits > 0 {
             let text = i18n::count("publish.history", contents.commits as usize);
-            ui.colored_label(style::WARN, text);
+            ui.colored_label(colors().warn, text);
         }
     }
 
@@ -586,7 +587,7 @@ impl Publish {
                 format!("{what}\n{err}")
             }
         };
-        ui.colored_label(style::ERROR, message);
+        ui.colored_label(colors().error, message);
         let refused = matches!(&self.problem, Some(Problem::Create(Refusal::NotAllowed(_))));
         if refused && self.public && style::secondary(ui, t!("publish.make_private")).clicked() {
             self.choose_visibility(false);
@@ -611,7 +612,7 @@ pub fn ask_identity(ui: &mut Ui, identity: &mut Identity) {
 fn waiting(ui: &mut Ui, text: &str) {
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        ui.add(Spinner::new().size(16.0).color(style::ACCENT));
+        ui.add(Spinner::new().size(16.0).color(colors().accent));
         ui.label(style::strong(text));
     });
     ui.add_space(12.0);
@@ -740,7 +741,7 @@ impl WorkspaceState {
         });
         if let Place::Remote { pending, .. } = overview.place {
             if pending {
-                ui.colored_label(style::WARN, t!("place.pending"));
+                ui.colored_label(colors().warn, t!("place.pending"));
             } else if let Some(status) = &overview.status {
                 changes(ui, status);
             }
@@ -753,10 +754,10 @@ impl WorkspaceState {
 pub fn changes(ui: &mut Ui, status: &Status) {
     ui.horizontal(|ui| {
         if status.changes == 0 {
-            ui.colored_label(style::OK, t!("repo.clean"));
+            ui.colored_label(colors().ok, t!("repo.clean"));
         } else {
             let text = i18n::count("repo.changes", status.changes);
-            ui.colored_label(style::WARN, text);
+            ui.colored_label(colors().warn, text);
         }
         if status.ahead > 0 {
             ui.label(format!("↑{}", status.ahead))

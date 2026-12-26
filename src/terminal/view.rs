@@ -16,53 +16,34 @@ use eframe::egui::{
 
 use super::Terminal;
 use super::input::{Mouse, encode_key, encode_mouse, encode_paste};
+use crate::theme;
 
 const FONT_SIZE: f32 = 13.0;
 const PADDING: f32 = 8.0;
 
-pub const BACKGROUND: Color32 = Color32::from_rgb(0x16, 0x18, 0x1d);
-const FOREGROUND: Color32 = Color32::from_rgb(0xd7, 0xda, 0xe0);
-const CURSOR: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
-const SELECTION: Color32 = Color32::from_rgb(0x35, 0x44, 0x5e);
-
-const ANSI: [Color32; 16] = [
-    Color32::from_rgb(0x2a, 0x2e, 0x37),
-    Color32::from_rgb(0xe0, 0x6c, 0x75),
-    Color32::from_rgb(0x98, 0xc3, 0x79),
-    Color32::from_rgb(0xe5, 0xc0, 0x7b),
-    Color32::from_rgb(0x61, 0xaf, 0xef),
-    Color32::from_rgb(0xc6, 0x78, 0xdd),
-    Color32::from_rgb(0x56, 0xb6, 0xc2),
-    Color32::from_rgb(0xc8, 0xcc, 0xd4),
-    Color32::from_rgb(0x7a, 0x82, 0x90),
-    Color32::from_rgb(0xf0, 0x8a, 0x92),
-    Color32::from_rgb(0xb1, 0xd8, 0x96),
-    Color32::from_rgb(0xf2, 0xd3, 0x9a),
-    Color32::from_rgb(0x8a, 0xc6, 0xf7),
-    Color32::from_rgb(0xd9, 0x9a, 0xea),
-    Color32::from_rgb(0x7f, 0xcd, 0xd7),
-    Color32::from_rgb(0xff, 0xff, 0xff),
-];
+fn terminal() -> &'static theme::Terminal {
+    &theme::colors().terminal
+}
 
 /// Color de un índice de la paleta de la terminal.
 pub fn palette(index: usize) -> Color32 {
     match index {
-        0..16 => ANSI[index],
+        0..16 => terminal().ansi[index],
         16..232 => {
             let index = index - 16;
             let level = |n: usize| if n == 0 { 0 } else { (55 + 40 * n) as u8 };
             Color32::from_rgb(level(index / 36), level(index / 6 % 6), level(index % 6))
         }
         232..=255 => Color32::from_gray((8 + 10 * (index - 232)) as u8),
-        257 | 268 => BACKGROUND,
-        258 => CURSOR,
-        259..=266 => dim(ANSI[index - 259]),
-        _ => FOREGROUND,
+        257 | 268 => terminal().background,
+        258 => terminal().cursor,
+        259..=266 => dim(terminal().ansi[index - 259]),
+        _ => terminal().text,
     }
 }
 
 fn dim(color: Color32) -> Color32 {
-    BACKGROUND.lerp_to_gamma(color, 0.62)
+    terminal().background.lerp_to_gamma(color, 0.62)
 }
 
 fn resolve(color: Color, overrides: &Colors) -> Color32 {
@@ -250,9 +231,9 @@ impl Terminal {
                 .selection
                 .is_some_and(|selection| selection.contains(point))
             {
-                bg = SELECTION;
+                bg = terminal().selection;
             }
-            if bg != BACKGROUND {
+            if bg != terminal().background {
                 frame.background(line, column, bg);
             }
 
@@ -297,7 +278,7 @@ impl Terminal {
             let round = |p: Pos2| pos2((p.x * ppp).round() / ppp, (p.y * ppp).round() / ppp);
             Rect::from_min_max(round(r.min), round(r.max))
         };
-        painter.rect_filled(rect, 0.0, BACKGROUND);
+        painter.rect_filled(rect, 0.0, terminal().background);
 
         for &(line, column, columns, color) in &frame.backgrounds {
             painter.rect_filled(snap(metrics.rect(line, column, columns)), 0.0, color);
@@ -342,23 +323,33 @@ impl Terminal {
         let cell = snap(metrics.rect(line, column, 1));
         match shape {
             _ if !focused => {
-                painter.rect_stroke(cell, 0.0, Stroke::new(1.0, CURSOR), StrokeKind::Inside);
+                painter.rect_stroke(
+                    cell,
+                    0.0,
+                    Stroke::new(1.0, terminal().cursor),
+                    StrokeKind::Inside,
+                );
             }
             CursorShape::Beam => {
-                painter.rect_filled(cell.with_max_x(cell.min.x + 2.0), 0.0, CURSOR);
+                painter.rect_filled(cell.with_max_x(cell.min.x + 2.0), 0.0, terminal().cursor);
             }
             CursorShape::Underline => {
-                painter.rect_filled(cell.with_min_y(cell.max.y - 2.0), 0.0, CURSOR);
+                painter.rect_filled(cell.with_min_y(cell.max.y - 2.0), 0.0, terminal().cursor);
             }
             _ => {
-                painter.rect_filled(cell, 0.0, CURSOR.gamma_multiply(0.6));
+                painter.rect_filled(cell, 0.0, terminal().cursor.gamma_multiply(0.6));
             }
         }
         if focused {
             if !self.preedit.is_empty() {
-                let galley = painter.layout_no_wrap(self.preedit.clone(), font.clone(), FOREGROUND);
-                painter.rect_filled(Rect::from_min_size(cell.min, galley.size()), 0.0, SELECTION);
-                painter.galley(cell.min, galley, FOREGROUND);
+                let galley =
+                    painter.layout_no_wrap(self.preedit.clone(), font.clone(), terminal().text);
+                painter.rect_filled(
+                    Rect::from_min_size(cell.min, galley.size()),
+                    0.0,
+                    terminal().selection,
+                );
+                painter.galley(cell.min, galley, terminal().text);
             }
             // Sin esto el sistema no compone tildes muertas (´ + a).
             ui.output_mut(|o| {
@@ -586,7 +577,7 @@ mod tests {
         assert_eq!(palette(16), Color32::from_rgb(0, 0, 0));
         assert_eq!(palette(196), Color32::from_rgb(255, 0, 0));
         assert_eq!(palette(255), Color32::from_gray(238));
-        assert_eq!(palette(257), BACKGROUND);
+        assert_eq!(palette(257), terminal().background);
     }
 
     #[test]

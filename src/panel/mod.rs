@@ -25,6 +25,7 @@ use serde_json::Value;
 use crate::claude_settings::EditError;
 use crate::scripts::{Reviewed, mark_reviewed};
 use crate::style;
+use crate::theme::colors;
 use crate::tools::Tools;
 use agents::Agents;
 use attribution::Attribution;
@@ -146,7 +147,7 @@ struct Note {
 impl Note {
     fn error(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
-            color: style::ERROR,
+            color: colors().error,
             title: title.into(),
             detail: detail.into(),
         }
@@ -337,7 +338,7 @@ impl Panel {
                     _ => {}
                 }
                 self.note = Some(Note {
-                    color: style::OK,
+                    color: colors().ok,
                     title: t!("panel.saved").into_owned(),
                     detail: warning.unwrap_or_else(|| t!("panel.applies_later").into_owned()),
                 });
@@ -363,7 +364,7 @@ impl Panel {
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
         Frame::new()
-            .fill(style::PANEL)
+            .fill(colors().panel)
             .inner_margin(Margin::symmetric(24, 20))
             .show(ui, |ui| {
                 style::apply(ui);
@@ -501,7 +502,7 @@ impl Panel {
             let detail = t!("panel.other_attribution_detail");
             let remove = t!("panel.remove_mine");
             let title = t!("panel.other_attribution");
-            if style::notice(ui, style::WARN, title, detail, &[&remove]).is_some() {
+            if style::notice(ui, colors().warn, title, detail, &[&remove]).is_some() {
                 match attribution::remove_mine(&self.root) {
                     Ok(()) => self.refresh(),
                     Err(EditError::Failed(err)) => {
@@ -520,7 +521,7 @@ impl Panel {
             && self.section != Section::Instructions
         {
             let title = t!("panel.bad_settings", file = path.display());
-            style::notice(ui, style::ERROR, title, err.clone(), &[]);
+            style::notice(ui, colors().error, title, err.clone(), &[]);
             ui.add_space(12.0);
         }
         if let Some(value) = self.conflict.clone() {
@@ -531,7 +532,7 @@ impl Panel {
             let detail = t!("panel.setting_now", value = now);
             let (mine, file) = (t!("panel.keep_mine"), t!("panel.keep_file"));
             let title = t!("panel.setting_changed");
-            match style::notice(ui, style::WARN, title, detail, &[&mine, &file]) {
+            match style::notice(ui, colors().warn, title, detail, &[&mine, &file]) {
                 Some(0) => {
                     self.save(self.section, true);
                 }
