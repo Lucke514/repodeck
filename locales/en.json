@@ -1,0 +1,80 @@
+{
+  "language": {
+    "name": "English",
+    "label": "Language"
+  },
+  "home": {
+    "tagline": "Claude Code across several repositories at once",
+    "open": "Open workspace",
+    "create": "Create workspace",
+    "create_title": "Folder for the new workspace",
+    "recents": "Recent",
+    "forget": "Remove from recent"
+  },
+  "sidebar": {
+    "switch": "Switch",
+    "switch_hint": "Close this workspace",
+    "claude_hint": "Claude Code at the workspace root",
+    "terminal": "Terminal",
+    "terminal_hint": "Shell at the workspace root",
+    "repos": "Repos",
+    "refresh": "Refresh",
+    "refresh_hint": "Reread the local state",
+    "pull": "Pull",
+    "pull_hint": "Brings in each repo's changes, fast-forward only",
+    "clone_missing": "Clone missing repos (%{count})",
+    "no_repos": "No repos yet. Add the first one below."
+  },
+  "add_repo": {
+    "title": "Add repo",
+    "folder_hint": "Folder (default: from the URL)",
+    "submit": "Add"
+  },
+  "repo": {
+    "reading": "reading…",
+    "missing": "not cloned",
+    "error": "git error",
+    "detached": "detached HEAD",
+    "clean": "clean",
+    "changes": {
+      "one": "%{count} change",
+      "other": "%{count} changes"
+    },
+    "ahead_hint": "Commits to push",
+    "behind_hint": "Commits to pull"
+  },
+  "sessions": {
+    "done": "%{name} (done)",
+    "failed": "%{name} (error %{code})",
+    "interrupted": "%{name} (interrupted)",
+    "close": "Close",
+    "none": "Open Claude or a terminal from the sidebar."
+  },
+  "confirm": {
+    "title": "Work in progress",
+    "this_session": "This session is still running and will be interrupted.",
+    "running": {
+      "one": "%{count} session is running and will be interrupted.",
+      "other": "%{count} sessions are running and will be interrupted."
+    },
+    "resume": "You can resume a Claude conversation with “claude --resume”.",
+    "cancel": "Cancel",
+    "close": "Close anyway"
+  },
+  "error": {
+    "terminal": "Couldn't open the terminal: %{err}",
+    "no_script": "The workspace is missing repos.sh",
+    "open": "Couldn't open %{path}: %{err}",
+    "read": "Couldn't read %{path}: %{err}",
+    "create": "Couldn't create %{path}: %{err}",
+    "write": "Couldn't write %{path}: %{err}",
+    "not_a_workspace": "%{path} isn't a workspace: %{file} is missing",
+    "folder_taken": "There's already a repo in the folder “%{name}”",
+    "manifest_line": "%{file}, line %{line}: %{err}",
+    "folder_repeated": "the folder “%{name}” is repeated",
+    "folder_invalid": "invalid folder “%{name}”: use letters, numbers, “-”, “_” or “.”, and don't start with “-” or “.”",
+    "url_invalid": "The repo URL isn't valid",
+    "url_credentials": "The URL contains credentials and the manifest is versioned: remove them",
+    "run_git": "couldn't run git: %{err}"
+  }
+}

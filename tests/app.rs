@@ -1,8 +1,8 @@
 //! Pruebas de punta a punta: la app real, con procesos reales en sus terminales.
 
+mod comun;
+
 use std::fs;
-use std::path::Path;
-use std::process::Command as Process;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,48 +13,7 @@ use egui_system_font_provider::SystemFontProvider;
 use repodeck::app::App;
 use repodeck::terminal::{Command, Status, Terminal};
 
-fn git(dir: &Path, args: &[&str]) {
-    let output = Process::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-/// Repo con un commit, para clonarlo sin red.
-fn origin(dir: &Path) {
-    fs::create_dir_all(dir).unwrap();
-    git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join("README.md"), "hola").unwrap();
-    git(dir, &["add", "."]);
-    let commit = [
-        "-c",
-        "user.name=t",
-        "-c",
-        "user.email=t@example.com",
-        "commit",
-        "-qm",
-        "inicial",
-    ];
-    git(dir, &commit);
-}
-
-fn wait(mut done: impl FnMut() -> bool) -> bool {
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(20) {
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    false
-}
+use comun::{Saved, origin, wait};
 
 #[test]
 fn terminal_runs_a_process_and_reports_its_exit() {
@@ -102,9 +61,8 @@ fn clones_missing_repos_from_the_sidebar() {
     let mut workspace = repodeck::workspace::Workspace::create(&root).unwrap();
     workspace.add_repo(remote.to_str().unwrap(), "").unwrap();
 
-    let mut harness = Harness::builder()
-        .with_size([1200.0, 760.0])
-        .build_eframe(|cc| App::new(&cc.egui_ctx, None, Some(root.clone())));
+    let saved = Saved::with_language("es");
+    let mut harness = comun::app(&saved, Some(root.clone()), [1200.0, 760.0]);
     assert!(wait(|| {
         harness.step();
         harness
