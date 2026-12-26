@@ -21,4 +21,5 @@ pub mod sdd;
 pub(crate) mod settings_files;
 pub mod skills;
 pub mod theme;
+pub mod transcript;
 pub mod workspace;
