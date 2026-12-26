@@ -15,8 +15,11 @@ use crate::git::{self, RepoState};
 use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
 use crate::launch;
+use crate::panel::{self, Panel, Section};
 use crate::profile::{self, Profile};
 use crate::repo_picker::{Picker, Request, UrlForm};
+use crate::scripts::Reviewed;
+use crate::specs_view::{self, SpecsView};
 use crate::terminal::{Command, Status, Terminal};
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
@@ -26,6 +29,9 @@ const REFRESH_EVERY: Duration = Duration::from_secs(15);
 const MAX_RECENTS: usize = 8;
 const RECENTS_KEY: &str = "recents";
 const LANGUAGE_KEY: &str = "language";
+const REVIEWED_KEY: &str = "reviewed_scripts";
+/// Si Claude termina antes de esto al abrirlo con un pedido escrito, no aceptó la opción.
+const TOO_SOON: Duration = Duration::from_secs(5);
 
 const ACCENT: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
 const OK: Color32 = Color32::from_rgb(0x98, 0xc3, 0x79);
@@ -45,6 +51,8 @@ struct Session {
     kind: Kind,
     label: String,
     terminal: Terminal,
+    /// El pedido con que se abrió, sin enviar, y desde cuándo.
+    prefilled: Option<(String, Instant)>,
 }
 
 impl Session {
@@ -64,25 +72,42 @@ enum Closing {
 
 /// Lo que pide la interfaz; se aplica después de dibujar.
 enum Action {
-    PickWorkspace { create: bool },
+    PickWorkspace {
+        create: bool,
+    },
     Open(PathBuf),
     Forget(PathBuf),
     Start(Kind, String, PathBuf),
     Script(&'static str),
     PickRepos,
     AddUrl,
-    AddRepos { repos: Vec<NewRepo>, clone: bool },
+    AddRepos {
+        repos: Vec<NewRepo>,
+        clone: bool,
+    },
     SetLanguage(String),
+    Configure(Section),
+    ShowSpecs,
+    /// Claude en la raíz, con este pedido escrito y sin enviar.
+    AskClaude(String),
     Refresh,
     Select(usize),
     Close(Closing),
 }
 
+type PickFolder = Box<dyn FnMut(&str, bool) -> Option<PathBuf>>;
+type PickFile = Box<dyn FnMut(&str, &[&str]) -> Option<PathBuf>>;
+type OpenFile = Box<dyn FnMut(&Path) -> std::io::Result<()>>;
+
 /// Lo que la app toma del computador. Las pruebas ponen lo suyo.
 pub struct Environment {
     pub tools: Tools,
     /// Pide una carpeta, con un título y si se puede crear una nueva.
-    pub pick_folder: Box<dyn FnMut(&str, bool) -> Option<PathBuf>>,
+    pub pick_folder: PickFolder,
+    /// Pide un archivo, con un título y los tipos que sirven.
+    pub pick_file: PickFile,
+    /// Abre un archivo en el programa que la persona tiene para ese tipo.
+    pub open_file: OpenFile,
 }
 
 impl Default for Environment {
@@ -95,8 +120,31 @@ impl Default for Environment {
                     .set_can_create_directories(create)
                     .pick_folder()
             }),
+            pick_file: Box::new(|title, kinds| {
+                rfd::FileDialog::new()
+                    .set_title(title)
+                    .add_filter(kinds.join(", "), kinds)
+                    .pick_file()
+            }),
+            open_file: Box::new(|path| {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                let mut child = std::process::Command::new(opener).arg(path).spawn()?;
+                // Espera en otro hilo, para no dejar un proceso terminado sin recoger.
+                std::thread::spawn(move || child.wait());
+                Ok(())
+            }),
         }
     }
+}
+
+/// Lo que ocupa el lugar de las sesiones mientras está abierto.
+enum View {
+    Panel(Box<Panel>),
+    Specs(Box<SpecsView>),
 }
 
 pub struct App {
@@ -124,6 +172,10 @@ pub struct App {
     recents: Vec<PathBuf>,
     /// El que eligió la persona. Sin elección, la app sigue al sistema.
     language: Option<String>,
+    view: Option<View>,
+    /// Lo que se quería cerrar cuando el panel preguntó por los cambios sin guardar.
+    after_panel: Option<Closing>,
+    reviewed: Reviewed,
 }
 
 impl App {
@@ -173,6 +225,11 @@ impl App {
             quitting: false,
             recents,
             language,
+            view: None,
+            after_panel: None,
+            reviewed: storage
+                .and_then(|storage| eframe::get_value(storage, REVIEWED_KEY))
+                .unwrap_or_default(),
         };
         if let Some(path) = initial {
             app.open(ctx, Workspace::open(&path));
@@ -236,6 +293,7 @@ impl App {
                     kind,
                     label,
                     terminal,
+                    prefilled: None,
                 });
                 self.next_id += 1;
                 self.active = self.sessions.len() - 1;
@@ -244,8 +302,8 @@ impl App {
         }
     }
 
-    /// Claude Code en `cwd`, con lo que recibe del workspace.
-    fn claude(&mut self, cwd: &Path) -> Command {
+    /// Claude Code en `cwd`, con lo que recibe del workspace y, si hay, un pedido sin enviar.
+    fn claude(&mut self, cwd: &Path, prompt: Option<&str>) -> Command {
         let launch = self
             .workspace
             .as_ref()
@@ -257,6 +315,9 @@ impl App {
         let arguments = launch.arguments();
         let mut argv = vec!["claude"];
         argv.extend(arguments.iter().map(String::as_str));
+        if let Some(prompt) = prompt {
+            argv.extend(["--prefill", prompt]);
+        }
         self.environment.tools.command(&argv)
     }
 
@@ -282,7 +343,7 @@ impl App {
             Action::Forget(path) => self.recents.retain(|recent| *recent != path),
             Action::Start(kind, place, cwd) => {
                 let (name, command) = match kind {
-                    Kind::Claude => ("claude", self.claude(&cwd)),
+                    Kind::Claude => ("claude", self.claude(&cwd, None)),
                     _ => ("terminal", Command::shell()),
                 };
                 self.start(ctx, kind, format!("{name} · {place}"), command, &cwd);
@@ -329,9 +390,51 @@ impl App {
                 i18n::set(&code);
                 self.language = Some(code);
             }
+            Action::Configure(section) => {
+                if self.leave_view(None)
+                    && let Some(workspace) = &self.workspace
+                {
+                    let panel = Panel::open(&workspace.root, section);
+                    self.view = Some(View::Panel(Box::new(panel)));
+                }
+            }
+            Action::ShowSpecs => {
+                if self.leave_view(None)
+                    && let Some(workspace) = &self.workspace
+                {
+                    let specs = SpecsView::open(&workspace.root);
+                    self.view = Some(View::Specs(Box::new(specs)));
+                }
+            }
+            Action::AskClaude(prompt) => {
+                let Some(workspace) = &self.workspace else {
+                    return;
+                };
+                let (name, root) = (workspace.name(), workspace.root.clone());
+                let command = self.claude(&root, Some(&prompt));
+                let count = self.sessions.len();
+                self.start(
+                    ctx,
+                    Kind::Claude,
+                    format!("claude · {name}"),
+                    command,
+                    &root,
+                );
+                if let Some(session) = self.sessions.get_mut(count) {
+                    session.prefilled = Some((prompt, Instant::now()));
+                }
+                self.view = None;
+            }
             Action::Refresh => self.refresh(ctx),
-            Action::Select(index) if index < self.sessions.len() => self.active = index,
+            Action::Select(index) if index < self.sessions.len() => {
+                if self.leave_view(None) {
+                    self.view = None;
+                    self.active = index;
+                }
+            }
             Action::Select(_) => {}
+            Action::Close(target @ (Closing::Workspace | Closing::App))
+                if !self.leave_view(Some(target)) => {}
             Action::Close(target) => {
                 let busy = match target {
                     Closing::Session(id) => self.sessions.iter().any(|s| s.id == id && s.is_busy()),
@@ -343,6 +446,79 @@ impl App {
                     self.close(ctx, target);
                 }
             }
+        }
+    }
+
+    /// Si se puede dejar lo que está abierto. Con cambios sin guardar, el panel pregunta, y al
+    /// resolverlo se cierra `then`.
+    fn leave_view(&mut self, then: Option<Closing>) -> bool {
+        if let Some(View::Panel(panel)) = &mut self.view
+            && !panel.ask_to_close()
+        {
+            self.after_panel = then;
+            return false;
+        }
+        true
+    }
+
+    /// Dibuja el panel o las specs, y cumple lo que piden.
+    fn show_view(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let ctx = ui.ctx().clone();
+        match &mut self.view {
+            Some(View::Panel(panel)) => {
+                let repos = self.workspace.iter().flat_map(|w| &w.repos);
+                let repos: Vec<_> = repos.map(|repo| repo.name.clone()).collect();
+                let mut host = panel::Host {
+                    tools: &self.environment.tools,
+                    repos: &repos,
+                    reviewed: &mut self.reviewed,
+                };
+                let request = panel.show(ui, &mut host);
+                if request.is_none() && !panel.is_leaving() {
+                    self.after_panel = None;
+                }
+                match request {
+                    Some(panel::Request::Close) => {
+                        self.view = None;
+                        if let Some(target) = self.after_panel.take() {
+                            actions.push(Action::Close(target));
+                        }
+                    }
+                    Some(panel::Request::PickFolder(title)) => {
+                        panel.picked((self.environment.pick_folder)(&title, false));
+                    }
+                    Some(panel::Request::PickFile(title, kinds)) => {
+                        panel.picked((self.environment.pick_file)(&title, kinds));
+                    }
+                    Some(panel::Request::Run { label, argv }) => {
+                        let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else {
+                            return;
+                        };
+                        let argv: Vec<_> = argv.iter().map(String::as_str).collect();
+                        let command = self.environment.tools.command(&argv);
+                        self.start(&ctx, Kind::Script, label, command, &root);
+                        if self.leave_view(None) {
+                            self.view = None;
+                        }
+                    }
+                    None => {}
+                }
+            }
+            Some(View::Specs(specs)) => match specs.show(ui) {
+                Some(specs_view::Request::Close) => self.view = None,
+                Some(specs_view::Request::Claude(prompt)) => {
+                    actions.push(Action::AskClaude(prompt));
+                }
+                Some(specs_view::Request::Edit(path)) => {
+                    if let Err(err) = (self.environment.open_file)(&path) {
+                        let text = t!("error.open", path = path.display(), err = err);
+                        self.error = Some(text.into_owned());
+                    }
+                }
+                Some(specs_view::Request::Sdd) => actions.push(Action::Configure(Section::Sdd)),
+                None => {}
+            },
+            None => {}
         }
     }
 
@@ -473,6 +649,7 @@ impl App {
                 self.refreshing = None;
                 self.error = None;
                 self.picker = None;
+                self.view = None;
             }
             Closing::App => {
                 self.quitting = true;
@@ -606,6 +783,14 @@ impl App {
                 .clicked()
             {
                 actions.push(start_shell(workspace, None));
+            }
+        });
+        ui.horizontal(|ui| {
+            if ui.button(t!("sidebar.configure")).clicked() {
+                actions.push(Action::Configure(Section::default()));
+            }
+            if ui.button(t!("specs.title")).clicked() {
+                actions.push(Action::ShowSpecs);
             }
         });
         ui.separator();
@@ -747,11 +932,18 @@ impl eframe::App for App {
         self.receive(ctx);
         let mut script_finished = false;
         let mut tool_failed = false;
+        let mut refused = None;
         for session in &mut self.sessions {
             let was_running = session.terminal.is_running();
             session.terminal.poll();
             if !was_running || session.terminal.is_running() {
                 continue;
+            }
+            if let Some((prompt, since)) = session.prefilled.take()
+                && since.elapsed() < TOO_SOON
+                && session.terminal.status() != Status::Exited(Some(0))
+            {
+                refused = Some((session.id, prompt));
             }
             script_finished |= session.kind == Kind::Script;
             tool_failed |= match session.terminal.status() {
@@ -759,6 +951,16 @@ impl eframe::App for App {
                 Status::Exited(code) => session.kind == Kind::Script && code != Some(0),
                 Status::Running => false,
             };
+        }
+        if let Some((id, prompt)) = refused
+            && let Some(workspace) = &self.workspace
+        {
+            // Una versión que no acepta un pedido ya escrito: se abre sin él, y queda copiado.
+            let start = start_claude(workspace, None);
+            self.close(ctx, Closing::Session(id));
+            self.apply(ctx, start);
+            ctx.copy_text(prompt);
+            self.error = Some(t!("sessions.prompt_copied").into_owned());
         }
         if tool_failed {
             // Quizás desapareció un programa: si es eso, se dice cuál.
@@ -782,12 +984,13 @@ impl eframe::App for App {
             self.refresh(ctx);
         }
 
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.quitting
-            && self.sessions.iter().any(Session::is_busy)
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.confirm = Some(Closing::App);
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            if !self.leave_view(Some(Closing::App)) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if self.sessions.iter().any(Session::is_busy) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.confirm = Some(Closing::App);
+            }
         }
     }
 
@@ -833,7 +1036,9 @@ impl eframe::App for App {
                 egui::Panel::top("sesiones").show(ui, |ui| self.tabs(ui, &mut actions));
             }
             egui::CentralPanel::no_frame().show(ui, |ui| {
-                if let Some(session) = self.sessions.get_mut(self.active) {
+                if self.view.is_some() {
+                    self.show_view(ui, &mut actions);
+                } else if let Some(session) = self.sessions.get_mut(self.active) {
                     let id = egui::Id::unique(("terminal", session.id));
                     session.terminal.show(ui, id, interactive);
                 } else {
@@ -871,6 +1076,7 @@ impl eframe::App for App {
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         eframe::set_value(storage, RECENTS_KEY, &self.recents);
+        eframe::set_value(storage, REVIEWED_KEY, &self.reviewed);
         if let Some(language) = &self.language {
             eframe::set_value(storage, LANGUAGE_KEY, language);
         }
