@@ -16,7 +16,7 @@ ajustes de uno sin tocar los demás.
 - **Abrir otro workspace** (`+`) suma una pestaña. El número de una pestaña dice cuántos agentes te esperan.
 - **Nuevo agente** pide qué hacer (puede quedar vacío), dónde (un repo o todo el workspace), modelo, esfuerzo y
   permisos.
-- La barra lateral lista los agentes, con su estado: te espera (por un permiso, una pregunta o un plan),
+- La barra lateral lista los agentes, con su estado: te espera (por un permiso, una pregunta o para iniciar sesión),
   trabajando, listo, se cortó o sin actividad. Las terminales y `repos.sh` también están en la lista.
 - El ícono de terminal junto a **Agentes** abre una en la raíz del workspace.
 - Para cerrar un agente: su atajo, el clic del medio o **Cerrar** en el menú de su fila. Si al cerrar un agente,
