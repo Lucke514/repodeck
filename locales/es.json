@@ -48,7 +48,9 @@
       "one": "%{count} commit por traer",
       "other": "%{count} commits por traer"
     },
-    "open_terminal": "Abrir terminal"
+    "open_terminal": "Abrir terminal",
+    "ahead_hint": "Commits sin subir",
+    "behind_hint": "Commits por traer"
   },
   "sessions": {},
   "confirm": {

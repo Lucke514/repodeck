@@ -48,7 +48,9 @@
       "one": "%{count} commit to pull",
       "other": "%{count} commits to pull"
     },
-    "open_terminal": "Open shell"
+    "open_terminal": "Open shell",
+    "ahead_hint": "Commits to push",
+    "behind_hint": "Commits to pull"
   },
   "sessions": {},
   "confirm": {
