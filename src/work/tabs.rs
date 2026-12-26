@@ -1,0 +1,111 @@
+//! La franja de arriba: una pestaña por workspace abierto.
+
+use eframe::egui::{
+    self, Align, FontId, Layout, Rect, Response, Sense, Ui, Vec2, WidgetInfo, accesskit::Role,
+    pos2, vec2,
+};
+use rust_i18n::t;
+
+use super::{Action, Closing, Desk};
+use crate::i18n;
+use crate::icons::Icon;
+use crate::style;
+use crate::theme::colors;
+
+const HEIGHT: f32 = 44.0;
+
+/// `front` es el workspace a la vista; ninguno, en el inicio.
+pub fn show(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut Vec<Action>) {
+    ui.spacing_mut().item_spacing.x = 0.0;
+    ui.horizontal(|ui| {
+        ui.set_height(HEIGHT);
+        let home = brand(ui);
+        if home.on_hover_text(t!("tabs.home")).clicked() {
+            actions.push(Action::Home);
+        }
+        egui::ScrollArea::horizontal()
+            .id_salt("workspaces")
+            .show(ui, |ui| {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    for (index, desk) in desks.iter().enumerate() {
+                        ui.push_id(&desk.workspace.root, |ui| {
+                            tab(ui, desk, index, front == Some(index), actions);
+                        });
+                    }
+                    let add = Icon::Add.button(ui, &t!("tabs.open_other"));
+                    if add.clicked() {
+                        actions.push(Action::Home);
+                    }
+                });
+            });
+    });
+}
+
+fn brand(ui: &mut Ui) -> Response {
+    let font = FontId::proportional(16.0);
+    let name = ui
+        .painter()
+        .layout_no_wrap("RepoDeck".into(), font, colors().brand);
+    let size = vec2(name.size().x + 32.0, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "RepoDeck"));
+    style::focus_ring(ui, rect, &response);
+    let at = rect.center() - name.size() / 2.0;
+    ui.painter().galley(at, name, colors().brand);
+    response
+}
+
+fn tab(ui: &mut Ui, desk: &Desk, index: usize, on: bool, actions: &mut Vec<Action>) {
+    let name = desk.workspace.name();
+    let waiting = desk.waiting();
+    let color = if on { colors().strong } else { colors().text };
+    let text = ui
+        .painter()
+        .layout_no_wrap(name.clone(), FontId::proportional(14.0), color);
+    let badge = if waiting > 0 { 26.0 } else { 0.0 };
+    let size = vec2(14.0 + text.size().x + badge + 4.0 + 32.0, HEIGHT);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let (label_rect, close_rect) = rect.split_left_right_at_x(rect.right() - 32.0);
+    let response = ui.interact(label_rect, ui.scope_id().with("abrir"), Sense::click());
+    response.widget_info(|| {
+        let label = match waiting {
+            0 => name.clone(),
+            count => format!("{name}, {}", i18n::count("tabs.waiting", count)),
+        };
+        WidgetInfo::selected(Role::Tab, true, on, label)
+    });
+    let painter = ui.painter();
+    if on {
+        painter.rect_filled(rect, 0.0, colors().card);
+        let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
+        painter.rect_filled(line, 0.0, colors().accent);
+    }
+    let middle = rect.center().y;
+    painter.galley(
+        pos2(rect.left() + 14.0, middle - text.size().y / 2.0),
+        text.clone(),
+        color,
+    );
+    if waiting > 0 {
+        let at = pos2(rect.left() + 14.0 + text.size().x + 17.0, middle);
+        style::counter(painter, at, waiting);
+    }
+    style::focus_ring(ui, label_rect, &response);
+    let root = desk.workspace.root.display().to_string();
+    let response = response.on_hover_text(root);
+    if response.clicked() {
+        actions.push(Action::Show(index));
+    }
+    let mut corner = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_center_size(
+                close_rect.center(),
+                Vec2::splat(28.0),
+            ))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    let close = Icon::Close.sized_button(&mut corner, &t!("tabs.close", name = name), 28.0);
+    if close.clicked() || response.middle_clicked() {
+        actions.push(Action::Close(Closing::Workspace(index)));
+    }
+}

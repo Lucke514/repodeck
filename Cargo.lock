@@ -3533,6 +3533,7 @@ dependencies = [
  "image",
  "jsonc-parser",
  "libc",
+ "polling",
  "rfd",
  "rust-i18n",
  "self_update",

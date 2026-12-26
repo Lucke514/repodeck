@@ -1,23 +1,35 @@
 //! Controles de las pantallas, según «Base visual» del diseño.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
-use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::style::Spacing;
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    self, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Modal,
-    ModalResponse, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
-    TextureHandle, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Align, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Galley, Id, Layout,
+    Margin, Modal, ModalResponse, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind,
+    TextEdit, TextureHandle, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use crate::diff::{Change, Line};
-use crate::theme::colors;
+use crate::icons::Icon;
+use crate::theme::{self, colors};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;
 
+/// Los colores y las medidas de toda la app.
+pub fn install(ctx: &Context) {
+    theme::apply(ctx);
+    ctx.all_styles_mut(|style| measure(&mut style.spacing));
+}
+
 /// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::apply`.
 pub fn apply(ui: &mut Ui) {
-    let spacing = ui.spacing_mut();
+    measure(ui.spacing_mut());
+}
+
+fn measure(spacing: &mut Spacing) {
     spacing.item_spacing = vec2(8.0, 8.0);
     spacing.button_padding = vec2(12.0, 6.0);
     spacing.interact_size.y = 30.0;
@@ -423,6 +435,150 @@ fn import(text: &str) -> Option<(usize, usize)> {
     })
 }
 
+/// Un botón de todo el ancho. El principal lleva el color de acento.
+pub fn wide(
+    ui: &mut Ui,
+    is_primary: bool,
+    icon: Option<Icon>,
+    text: impl Into<String>,
+) -> Response {
+    let (background, color) = if is_primary {
+        (colors().accent, colors().on_accent)
+    } else {
+        (colors().button, colors().strong)
+    };
+    let text = text.into();
+    let size = vec2(ui.available_width(), 36.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text.clone()));
+    let painter = ui.painter();
+    painter.rect_filled(rect, RADIUS, background);
+    if response.hovered() || response.has_focus() {
+        let line = Stroke::new(
+            1.5,
+            if is_primary {
+                colors().strong
+            } else {
+                colors().accent
+            },
+        );
+        painter.rect_stroke(rect, RADIUS, line, StrokeKind::Inside);
+    }
+    let text = line(ui, &text, font_of(ui), color, rect.width() - 40.0);
+    let mark = if icon.is_some() { ICON + 8.0 } else { 0.0 };
+    let left = rect.center().x - (text.size().x + mark) / 2.0;
+    let middle = rect.center().y;
+    if let Some(icon) = icon {
+        let at = pos2(left + ICON / 2.0, middle);
+        icon.paint(
+            painter,
+            Rect::from_center_size(at, Vec2::splat(ICON)),
+            color,
+        );
+    }
+    painter.galley(pos2(left + mark, middle - text.size().y / 2.0), text, color);
+    response
+}
+
+/// Un botón sin fondo, para acciones menores.
+pub fn quiet(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.add(
+        Button::new(RichText::new(text).color(colors().text))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE)
+            .corner_radius(RADIUS)
+            .min_size(vec2(0.0, 26.0)),
+    )
+}
+
+/// Un número dentro de un círculo de acento, con el centro en `at`.
+pub fn counter(painter: &egui::Painter, at: Pos2, count: usize) {
+    let font = FontId::proportional(12.0);
+    let text = painter.layout_no_wrap(count.to_string(), font, colors().on_accent);
+    let size = vec2((text.size().x + 10.0).max(18.0), 18.0);
+    painter.rect_filled(Rect::from_center_size(at, size), 9.0, colors().accent);
+    painter.galley(at - text.size() / 2.0, text, colors().on_accent);
+}
+
+/// Una sola línea de texto, cortada con «…» si no cabe.
+pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
+    let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Una fila que se llena desde la derecha, como los botones al pie de una ventana.
+pub fn trailing<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
+    let row = |ui: &mut Ui| {
+        let layout = Layout::right_to_left(Align::Center);
+        ui.with_layout(layout, content).inner
+    };
+    ui.horizontal(row).inner
+}
+
+/// Le pone nombre a un control que no tiene su texto al lado.
+pub fn name(response: &Response, role: Role, name: &str) {
+    response.widget_info(|| WidgetInfo::labeled(role, response.enabled(), name));
+}
+
+/// Una opción con su explicación, del ancho pedido.
+pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
+    response.widget_info(|| {
+        let label = format!("{text}. {detail}");
+        WidgetInfo::selected(Role::RadioButton, true, on, label)
+    });
+    let (background, border) = if on {
+        (colors().selected, colors().accent)
+    } else {
+        (Color32::TRANSPARENT, colors().control_line)
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        RADIUS,
+        background,
+        Stroke::new(1.0, border),
+        StrokeKind::Inside,
+    );
+    focus_ring(ui, rect, &response);
+    let room = width - 20.0;
+    for (at, text, color) in [(8.0, text, colors().strong), (26.0, detail, colors().text)] {
+        let text = line(ui, text, font_of(ui), color, room);
+        painter.galley(rect.min + vec2(10.0, at), text, color);
+    }
+    response
+}
+
+/// Un botón que muestra un ajuste y lleva a cambiarlo.
+pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
+    let font = font_of(ui);
+    let name_text = line(ui, name, font.clone(), colors().text, 200.0);
+    let value_text = line(ui, value, font, colors().strong, 200.0);
+    let width = name_text.size().x + value_text.size().x + ICON + 36.0;
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name} {value}")));
+    let border = if response.hovered() {
+        colors().accent
+    } else {
+        colors().control_line
+    };
+    let painter = ui.painter();
+    painter.rect_stroke(rect, RADIUS, Stroke::new(1.0, border), StrokeKind::Inside);
+    focus_ring(ui, rect, &response);
+    let middle = rect.center().y;
+    let mut left = rect.left() + 10.0;
+    for (text, color) in [(name_text, colors().text), (value_text, colors().strong)] {
+        let size = text.size();
+        painter.galley(pos2(left, middle - size.y / 2.0), text, color);
+        left += size.x + 8.0;
+    }
+    let icon = Rect::from_center_size(pos2(left + ICON / 2.0, middle), Vec2::splat(ICON));
+    Icon::Expand.paint(painter, icon, colors().text);
+    response
+}
+
 /// Un campo con su nombre arriba.
 pub fn labeled_field(
     ui: &mut Ui,
@@ -561,7 +717,11 @@ pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
     response
 }
 
-fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
+/// Marca el control que tiene el foco del teclado, y lo trae a la vista al recibirlo.
+pub fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
     if response.has_focus() {
         let ring = Stroke::new(1.5, colors().accent);
         ui.painter()

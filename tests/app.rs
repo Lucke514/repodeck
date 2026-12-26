@@ -65,28 +65,23 @@ fn clones_missing_repos_from_the_sidebar() {
     let mut harness = comun::app(&saved, Some(root.clone()), [1200.0, 760.0]);
     assert!(wait(|| {
         harness.step();
-        harness
-            .query_by_label_contains("Clonar los que faltan (1)")
-            .is_some()
+        harness.query_by_label("Clonar el que falta").is_some()
     }));
-    harness
-        .get_by_label_contains("Clonar los que faltan")
-        .click();
+    harness.get_by_label("Clonar el que falta").click();
     assert!(wait(|| {
         harness.step();
-        harness.query_by_label("limpio").is_some()
+        harness.query_by_label("api. main, limpio").is_some()
     }));
     assert!(root.join("api/README.md").exists());
     assert!(
         harness
-            .query_by_label_contains("repos · clone (listo)")
+            .query_by_label("repos.sh clone. Terminó, todo el workspace")
             .is_some()
     );
-    assert!(harness.query_by_label("main").is_some());
 }
 
 /// Guarda una imagen de la ventana para mirarla:
-/// `REPODECK_WS=<workspace> REPODECK_CLICK=Claude cargo test --test app -- --ignored`
+/// `REPODECK_WS=<workspace> REPODECK_CLICK="Nuevo agente" cargo test --test app -- --ignored`
 #[test]
 #[ignore = "genera una captura, no comprueba nada"]
 fn screenshot() {

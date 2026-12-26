@@ -12,7 +12,7 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::{App, Environment};
 use tempfile::TempDir;
 
-use comun::{Saved, origin, wait};
+use comun::{Saved, origin, start_agent, wait};
 
 /// Anota sus argumentos, uno por línea, en un archivo con el nombre de la carpeta donde lo abren.
 const FAKE_CLAUDE: &str = "#!/bin/sh
@@ -70,17 +70,6 @@ fn open(root: PathBuf) -> Harness<'static, App> {
     comun::app_with(&saved, Some(root), [1200.0, 760.0], Environment::default())
 }
 
-/// Pulsa el botón de Claude número `index`: el primero es el de la raíz y sigue uno por repo.
-fn open_claude(harness: &mut Harness<'_, App>, index: usize) {
-    assert!(wait(|| {
-        harness.step();
-        harness.query_all_by_label("Claude").count() > index
-    }));
-    let button = harness.get_all_by_label("Claude").nth(index).unwrap();
-    button.click();
-    harness.run_steps(3);
-}
-
 /// Con qué argumentos abrieron Claude en esa carpeta.
 fn arguments(folder: &str) -> Vec<String> {
     let path = home().join(folder);
@@ -92,11 +81,18 @@ fn arguments(folder: &str) -> Vec<String> {
         .collect()
 }
 
+/// Los ajustes con que lo abrieron, sin los que RepoDeck usa para saber en qué está.
 fn settings(folder: &str) -> serde_json::Value {
-    match arguments(folder).as_slice() {
-        [flag, settings] if flag == "--settings" => serde_json::from_str(settings).unwrap(),
-        other => panic!("{other:?}"),
+    let arguments = arguments(folder);
+    let at = arguments
+        .iter()
+        .position(|argument| argument == "--settings");
+    let mut settings: serde_json::Value =
+        serde_json::from_str(&arguments[at.unwrap() + 1]).unwrap();
+    for own in ["theme", "hooks", "statusLine"] {
+        assert!(settings.as_object_mut().unwrap().remove(own).is_some());
     }
+    settings
 }
 
 #[test]
@@ -114,10 +110,15 @@ fn a_repo_session_gets_what_the_repo_does_not_define() {
         ],
     );
     let mut harness = open(root);
-    for index in 0..4 {
-        open_claude(&mut harness, index);
+    start_agent(&mut harness, "", None);
+    for repo in [
+        "hereda-nada-propio",
+        "hereda-commit-propio",
+        "hereda-archivo-roto",
+    ] {
+        start_agent(&mut harness, "", Some(repo));
     }
-    assert!(arguments("hereda").is_empty());
+    assert_eq!(settings("hereda"), serde_json::json!({}));
     assert_eq!(
         settings("hereda-nada-propio"),
         serde_json::json!({"model": "opus", "attribution": {"commit": "", "pr": ""}})
@@ -126,7 +127,7 @@ fn a_repo_session_gets_what_the_repo_does_not_define() {
         settings("hereda-commit-propio"),
         serde_json::json!({"model": "opus", "attribution": {"pr": ""}})
     );
-    assert!(arguments("hereda-archivo-roto").is_empty());
+    assert_eq!(settings("hereda-archivo-roto"), serde_json::json!({}));
 }
 
 #[test]
@@ -144,11 +145,11 @@ fn a_repo_with_only_agents_md_keeps_it() {
         ],
     );
     let mut harness = open(root);
-    open_claude(&mut harness, 1);
-    open_claude(&mut harness, 2);
+    start_agent(&mut harness, "", Some("agentes-solo"));
+    start_agent(&mut harness, "", Some("agentes-ambos"));
     let passed = settings("agentes-solo").to_string();
     assert!(passed.contains("claude-md-and-agents-md"), "{passed}");
-    assert!(arguments("agentes-ambos").is_empty());
+    assert_eq!(settings("agentes-ambos"), serde_json::json!({}));
 }
 
 #[test]
@@ -156,8 +157,8 @@ fn a_broken_workspace_file_is_reported_and_claude_still_opens() {
     home();
     let (_dir, root) = workspace("roto", "{\n  \"model\": \"opus\",\n}", &[("roto-api", &[])]);
     let mut harness = open(root);
-    open_claude(&mut harness, 1);
-    assert!(arguments("roto-api").is_empty());
+    start_agent(&mut harness, "", Some("roto-api"));
+    assert_eq!(settings("roto-api"), serde_json::json!({}));
     harness.step();
     assert!(harness.query_by_label_contains("settings.json").is_some());
 }
@@ -182,15 +183,20 @@ fn the_panel_and_the_specs_open_from_the_sidebar() {
     comun::click(&mut harness, "Pagos en cuotas");
     comun::click(&mut harness, "Seguir con Claude");
     let opened = arguments("desde-la-app");
-    assert_eq!(opened[0], "--prefill");
-    assert!(opened[1].contains("specs/in-progress/pagos"), "{opened:?}");
+    let at = opened.iter().position(|arg| arg == "--prefill").unwrap();
+    let prompt = &opened[at + 1];
+    assert!(prompt.contains("specs/in-progress/pagos"), "{opened:?}");
 
     // Cerrar el workspace con algo sin guardar pregunta primero.
     comun::click(&mut harness, "Configurar");
     comun::click(&mut harness, "Ninguna");
-    comun::click(&mut harness, "Cambiar");
+    comun::click(&mut harness, "Cerrar desde-la-app");
+    // Seguir editando deja el workspace como estaba.
+    comun::click(&mut harness, "Seguir editando");
+    assert!(comun::has(&harness, "Cerrar desde-la-app"));
+    comun::click(&mut harness, "Cerrar desde-la-app");
     comun::click(&mut harness, "Guardar y cerrar");
     let settings = fs::read_to_string(root.join(".claude/settings.json")).unwrap();
     assert!(settings.contains("\"commit\": \"\""), "{settings}");
-    assert!(comun::has(&harness, "Abrir workspace…") || !comun::has(&harness, "Configurar"));
+    assert!(!comun::has(&harness, "Cerrar desde-la-app"));
 }

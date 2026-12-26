@@ -31,6 +31,8 @@ pub struct Colors {
     pub warn: Color32,
     /// Errores y líneas eliminadas.
     pub error: Color32,
+    /// En marcha, y los nombres de archivo.
+    pub busy: Color32,
     pub terminal: Terminal,
 }
 
@@ -66,6 +68,7 @@ static DARCULA: Colors = Colors {
     ok: rgb(0x4f_c4_14),
     warn: rgb(0xe5_bf_00),
     error: rgb(0xff_86_83),
+    busy: rgb(0x28_b3_ff),
     terminal: Terminal {
         background: rgb(0x2b_2b_2b),
         text: rgb(0xbb_bb_bb),

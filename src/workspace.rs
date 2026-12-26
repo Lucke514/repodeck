@@ -474,7 +474,7 @@ mod tests {
 
     #[test]
     fn errors_keep_names_and_system_messages_as_they_are() {
-        crate::i18n::set("en");
+        let _language = crate::i18n::testing("en");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("mi carpeta");
         let system = path.canonicalize().unwrap_err();

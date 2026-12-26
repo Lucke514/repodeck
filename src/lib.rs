@@ -3,14 +3,18 @@
 pub mod agents;
 pub mod app;
 pub mod bridge;
+pub mod claude;
 pub mod claude_settings;
 pub mod config_file;
+pub mod conversations;
+mod dates;
 pub mod diff;
 pub mod draft;
 pub mod frontmatter;
 pub mod git;
 pub mod github;
 pub mod i18n;
+mod icons;
 pub mod launch;
 mod markdown;
 pub mod panel;
@@ -30,6 +34,7 @@ pub mod tools;
 pub mod update;
 pub mod update_view;
 mod welcome;
+mod work;
 pub mod workspace;
 
 // Un texto que falte en un idioma sale en español.

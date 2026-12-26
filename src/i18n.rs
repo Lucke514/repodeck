@@ -58,6 +58,17 @@ fn initial(chosen: Option<&str>, system: Option<&str>) -> String {
         .map_or_else(|| DEFAULT.to_owned(), Clone::clone)
 }
 
+/// El idioma es uno solo para todo el proceso: las pruebas que lo cambian van de a una.
+#[cfg(test)]
+pub fn testing(code: &str) -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    set(code);
+    lock
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

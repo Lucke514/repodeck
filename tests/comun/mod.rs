@@ -10,6 +10,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eframe::Storage;
+use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
@@ -152,6 +153,40 @@ pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
         })
         .flatten()
         .collect()
+}
+
+/// Empieza un agente desde la ventana, con este pedido, en un repo o en todo el workspace.
+pub fn start_agent(harness: &mut Harness<'_, App>, prompt: &str, repo: Option<&str>) {
+    click(harness, "Nuevo agente");
+    expect(harness, "¿Qué quieres que haga?");
+    harness.run_steps(3);
+    if !prompt.is_empty() {
+        harness
+            .get_all_by_role(Role::MultilineTextInput)
+            .last()
+            .unwrap()
+            .type_text(prompt);
+        harness.run_steps(2);
+    }
+    if let Some(repo) = repo {
+        choose(harness, "Dónde trabaja", repo);
+    }
+    let start = harness.get_all_by_label("Empezar").last().unwrap();
+    start.click();
+    harness.run_steps(3);
+}
+
+/// Elige una opción de una lista de la ventana.
+pub fn choose(harness: &mut Harness<'_, App>, list: &str, option: &str) {
+    harness
+        .get_all_by_label(list)
+        // La pantalla de atrás tiene las mismas listas.
+        .rfind(|node| node.accesskit_node().role() == Role::ComboBox)
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    harness.get_all_by_label(option).last().unwrap().click();
+    harness.run_steps(3);
 }
 
 /// Todos los archivos de una carpeta, con su contenido.
