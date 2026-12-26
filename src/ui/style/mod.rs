@@ -1,0 +1,44 @@
+//! Controles de las pantallas, según «Base visual» del diseño.
+
+mod buttons;
+mod containers;
+mod files;
+mod inputs;
+mod marks;
+mod text;
+
+use eframe::egui::style::Spacing;
+use eframe::egui::{self, Context, CornerRadius, FontId, Ui, vec2};
+
+use crate::ui::theme::{self, Theme};
+
+pub use buttons::{buttons, danger, icon_button, primary, quiet, secondary, selector, wide};
+pub use containers::{Row, card, modal, notice, trailing};
+pub use files::{code_block, diff_view, file_view, markdown, marked_file};
+pub use inputs::{choice_card, choices, field, labeled_field, option, select, switch};
+pub use marks::{avatar, check, check_icon, counter, error_icon, focus_ring, name, warning_icon};
+pub use text::{brief, code, heading, line, message, strong, title};
+
+const RADIUS: CornerRadius = CornerRadius::same(6);
+const ICON: f32 = 16.0;
+
+/// Los colores y las medidas de toda la app.
+pub fn install(ctx: &Context, theme: Theme) {
+    theme::select(ctx, theme);
+    ctx.all_styles_mut(|style| measure(&mut style.spacing));
+}
+
+/// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::select`.
+pub fn apply(ui: &mut Ui) {
+    measure(ui.spacing_mut());
+}
+
+fn measure(spacing: &mut Spacing) {
+    spacing.item_spacing = vec2(8.0, 8.0);
+    spacing.button_padding = vec2(12.0, 6.0);
+    spacing.interact_size.y = 30.0;
+}
+
+fn font_of(ui: &Ui) -> FontId {
+    egui::TextStyle::Body.resolve(ui.style())
+}
