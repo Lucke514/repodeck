@@ -1,5 +1,6 @@
 //! Lo que comparten las ventanas que muestran un archivo ajeno antes de guardarlo o correrlo.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -12,6 +13,17 @@ use crate::style;
 
 /// Los archivos de una skill, uno a la vez.
 pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {
+    files_with(ui, files, selected, height, &|_| None);
+}
+
+/// Lo mismo, con las líneas que se marcan en cada archivo.
+pub fn files_with(
+    ui: &mut Ui,
+    files: &[File],
+    selected: &mut usize,
+    height: f32,
+    marked: &dyn Fn(&File) -> Option<BTreeSet<usize>>,
+) {
     let names: Vec<_> = files
         .iter()
         .map(|file| file.path.display().to_string())
@@ -32,7 +44,10 @@ pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {
     };
     let name = &names[*selected];
     match &file.text {
-        Some(text) => style::file_view(ui, name, text, height),
+        Some(text) => {
+            let marked = marked(file).unwrap_or_default();
+            style::marked_file(ui, name, text, &marked, height);
+        }
         None => {
             ui.label(t!("panel.not_text", file = name));
         }

@@ -8,6 +8,7 @@ use rust_i18n::t;
 
 use super::review::{self, Scratch};
 use super::{Cx, Note, Request, files};
+use crate::draft::Goal;
 use crate::github::in_background;
 use crate::skills::{self, File, Power, Review, Skill};
 use crate::workspace::validate_url;
@@ -178,6 +179,9 @@ impl Skills {
             ui.add_space(4.0);
         }
         ui.horizontal_wrapped(|ui| {
+            if style::primary(ui, true, t!("studio.create")).clicked() {
+                cx.talk(Goal::Skill, None);
+            }
             if style::secondary(ui, t!("panel.from_folder")).clicked() {
                 *cx.request = Some(Request::PickFolder(t!("panel.pick_skill").into_owned()));
             }
@@ -238,6 +242,9 @@ impl Skills {
                     }
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
+            }
+            if style::secondary(ui, t!("studio.change_with_claude")).clicked() {
+                cx.talk(Goal::Skill, Some(&skill.name));
             }
             let is_off = skill.power == Power::OffForMe;
             if skill.power != Power::OffForAll {

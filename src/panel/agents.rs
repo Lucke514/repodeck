@@ -9,6 +9,7 @@ use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
 use crate::agents::{self, Agent, Card};
+use crate::draft::Goal;
 use crate::{claude_settings, style};
 
 /// Los juegos de herramientas que se ofrecen. Lo demás se escribe.
@@ -133,6 +134,9 @@ impl Agents {
         }
         ui.add_space(12.0);
         ui.horizontal_wrapped(|ui| {
+            if style::primary(ui, true, t!("studio.create")).clicked() {
+                cx.talk(Goal::Agent, None);
+            }
             if style::secondary(ui, t!("agents.write")).clicked() {
                 let agent = Agent {
                     tools: Some(READ.map(str::to_owned).into()),
@@ -195,6 +199,9 @@ impl Agents {
         ui.horizontal_wrapped(|ui| {
             if style::secondary(ui, t!("agents.back")).clicked() {
                 self.open = None;
+            }
+            if style::primary(ui, true, t!("studio.change_with_claude")).clicked() {
+                cx.talk(Goal::Agent, Some(&agent.file.to_string_lossy()));
             }
             if style::secondary(ui, t!("panel.edit")).clicked() {
                 self.edit_file(cx, agent);

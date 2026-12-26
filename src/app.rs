@@ -490,6 +490,11 @@ impl App {
                     Some(panel::Request::PickFile(title, kinds)) => {
                         panel.picked((self.environment.pick_file)(&title, kinds));
                     }
+                    Some(panel::Request::Claude(prompt)) => {
+                        // La conversación termina aquí: sigue en la sesión nueva.
+                        self.view = None;
+                        actions.push(Action::AskClaude(prompt));
+                    }
                     Some(panel::Request::Run { label, argv }) => {
                         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else {
                             return;

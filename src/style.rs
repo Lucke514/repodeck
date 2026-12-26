@@ -1,6 +1,8 @@
 //! Colores y controles de las pantallas, según «Base visual» del diseño.
 
-use eframe::egui::text::LayoutJob;
+use std::collections::BTreeSet;
+
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Modal,
     ModalResponse, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
@@ -22,6 +24,8 @@ const SELECTED: Color32 = Color32::from_rgb(0x36, 0x58, 0x80);
 pub const BRAND: Color32 = Color32::from_rgb(0xda, 0x9e, 0x6b);
 pub const OK: Color32 = Color32::from_rgb(0x4f, 0xc4, 0x14);
 pub const WARN: Color32 = Color32::from_rgb(0xe5, 0xbf, 0x00);
+/// El fondo de lo que se acaba de agregar.
+const ADDED: Color32 = Color32::from_rgb(0x29, 0x44, 0x36);
 pub const ERROR: Color32 = Color32::from_rgb(0xff, 0x86, 0x83);
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
@@ -323,14 +327,27 @@ pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
 
 /// Un archivo completo, con un alto máximo.
 pub fn file_view(ui: &mut Ui, id: &str, text: &str, height: f32) {
+    marked_file(ui, id, text, &BTreeSet::new(), height);
+}
+
+/// Un archivo con algunas líneas marcadas, contadas desde 1.
+pub fn marked_file(ui: &mut Ui, id: &str, text: &str, marked: &BTreeSet<usize>, height: f32) {
     code_block(ui, |ui| {
         egui::ScrollArea::both()
             .id_salt(id)
             .max_height(height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                let text = RichText::new(text).monospace().size(13.0);
-                ui.add(egui::Label::new(text).extend().selectable(true));
+                let mut job = LayoutJob::default();
+                for (index, line) in text.split_inclusive('\n').enumerate() {
+                    let mut format = TextFormat::simple(FontId::monospace(13.0), TEXT);
+                    if marked.contains(&(index + 1)) {
+                        format.background = ADDED;
+                        format.color = STRONG;
+                    }
+                    job.append(line, 0.0, format);
+                }
+                ui.add(egui::Label::new(job).extend().selectable(true));
             });
     });
 }

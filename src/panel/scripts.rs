@@ -10,6 +10,7 @@ use rust_i18n::t;
 use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
+use crate::draft::Goal;
 use crate::github::in_background;
 use crate::launch::data_dir;
 use crate::scripts::{self, Language, Script};
@@ -129,10 +130,25 @@ impl Scripts {
             });
         }
         ui.add_space(12.0);
-        if style::secondary(ui, t!("panel.load_file")).clicked() {
-            let title = t!("scripts.pick").into_owned();
-            *cx.request = Some(Request::PickFile(title, &["py", "sh", "rs"]));
-        }
+        ui.horizontal_wrapped(|ui| {
+            if style::primary(ui, true, t!("studio.create")).clicked() {
+                cx.talk(self.goal(), None);
+            }
+            if style::secondary(ui, t!("panel.load_file")).clicked() {
+                let title = t!("scripts.pick").into_owned();
+                *cx.request = Some(Request::PickFile(title, &["py", "sh", "rs"]));
+            }
+        });
+    }
+
+    /// Claude no elige un lenguaje que no se puede correr aquí.
+    fn goal(&self) -> Goal {
+        let missing = Language::ALL
+            .into_iter()
+            .filter(|language| self.is_missing(*language))
+            .map(Language::program)
+            .collect();
+        Goal::Script { missing }
     }
 
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, script: &Script) {
@@ -158,6 +174,11 @@ impl Scripts {
                     }
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
+            }
+            if script.language.is_some()
+                && style::secondary(ui, t!("studio.change_with_claude")).clicked()
+            {
+                cx.talk(self.goal(), Some(&script.name));
             }
             if style::secondary(ui, t!("panel.edit")).clicked() {
                 match Editor::open(script.path.clone()) {
