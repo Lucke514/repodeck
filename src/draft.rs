@@ -182,7 +182,7 @@ impl Draft {
 
     /// Lo que limita la sesión, para `--settings`. Prohibir gana sobre cualquier permiso que la
     /// persona tenga.
-    pub fn settings(&self) -> Map<String, Value> {
+    fn settings(&self) -> Map<String, Value> {
         let dir = self.dir.display();
         let mut settings = Map::new();
         // Así RepoDeck sabe cuándo empieza y cuándo termina cada turno.
@@ -206,8 +206,20 @@ impl Draft {
         settings
     }
 
-    /// Las demás opciones de `claude`, sin `--settings`.
-    pub fn options(&self) -> Vec<String> {
+    /// Con qué se abre `claude`. `session` dice si la conversación empieza o se retoma.
+    pub fn arguments(&self, session: &[&str], prompt: Option<&str>) -> Vec<String> {
+        let mut arguments: Vec<_> = session.iter().map(|part| (*part).to_owned()).collect();
+        arguments.extend(self.options());
+        arguments.push("--settings".into());
+        arguments.push(Value::from(self.settings()).to_string());
+        if let Some(prompt) = prompt {
+            arguments.extend(["--".to_owned(), prompt.to_owned()]);
+        }
+        arguments
+    }
+
+    /// Las demás opciones, sin `--settings`.
+    fn options(&self) -> Vec<String> {
         [
             // Sin los ajustes del workspace: sus hooks no corren y sus permisos no valen.
             "--setting-sources",

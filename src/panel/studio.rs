@@ -11,7 +11,6 @@ use eframe::egui::{
     self, Align, Context, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Ui,
 };
 use rust_i18n::t;
-use serde_json::Value;
 
 use super::review::{self, Editor};
 use super::{Cx, Note, Request, agents as agents_section};
@@ -811,15 +810,9 @@ fn open_claude(
     ctx: &Context,
     cx: &Cx<'_>,
 ) -> Result<Terminal, String> {
-    let settings = Value::from(draft.settings()).to_string();
-    let options = draft.options();
+    let arguments = draft.arguments(session, prompt);
     let mut argv = vec!["claude"];
-    argv.extend(session);
-    argv.extend(options.iter().map(String::as_str));
-    argv.extend(["--settings", &settings]);
-    if let Some(prompt) = prompt {
-        argv.extend(["--", prompt]);
-    }
+    argv.extend(arguments.iter().map(String::as_str));
     Terminal::spawn(ctx, cx.tools.command(&argv), cx.root)
         .map_err(|err| t!("error.terminal", err = err).into_owned())
 }
