@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use repodeck::app::App;
+use repodeck::update::{self, Channel, Reopen};
 
 /// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
 /// las sesiones que lance no deben creerse anidadas.
@@ -19,6 +20,17 @@ fn main() -> eframe::Result {
     }
 
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
+    if initial
+        .as_deref()
+        .is_some_and(|arg| arg.as_os_str() == "--version")
+    {
+        println!("{}", update::version_line());
+        return Ok(());
+    }
+
+    let channel = Channel::official();
+    let reopen = Reopen::default();
+    let (watched, reopened) = (channel.clone(), reopen.clone());
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("RepoDeck")
@@ -29,6 +41,18 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "repodeck",
         options,
-        Box::new(|cc| Ok(Box::new(App::new(&cc.egui_ctx, cc.storage, initial)))),
-    )
+        Box::new(|cc| {
+            let mut app = App::new(&cc.egui_ctx, cc.storage, initial);
+            // Al desarrollar, `dev.sh` reabre la app a cada rato: ahí solo busca si se le pide.
+            app.watch_updates(watched, !cfg!(debug_assertions), reopened);
+            Ok(Box::new(app))
+        }),
+    )?;
+
+    // La ventana ya terminó y guardó sus datos.
+    if let Some(workspace) = reopen.requested() {
+        update::open_installed(&channel, workspace.as_deref())
+            .map_err(|err| eframe::Error::AppCreation(err.into()))?;
+    }
+    Ok(())
 }
