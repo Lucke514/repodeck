@@ -1000,7 +1000,7 @@ impl App {
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 let stay = ui.button(t!("update.confirm.stay")).clicked();
-                let restart = RichText::new(t!("update.confirm.restart")).color(ERROR);
+                let restart = RichText::new(t!("update.confirm.restart")).color(colors().error);
                 (stay, ui.button(restart).clicked())
             })
             .inner
@@ -1181,7 +1181,7 @@ impl eframe::App for App {
 }
 
 fn update_notice(ui: &mut Ui, updater: &Updater, actions: &mut Vec<Action>) {
-    let press = update_view::notice(ui, updater, ACCENT, ERROR);
+    let press = update_view::notice(ui, updater);
     actions.extend(press.map(Action::Update));
 }
 

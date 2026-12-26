@@ -3,6 +3,7 @@
 use eframe::egui::{self, Button, Color32, RichText, Ui};
 use rust_i18n::t;
 
+use crate::theme::colors;
 use crate::update::{Failure, State, Updater};
 
 /// Lo que pidió la persona.
@@ -14,7 +15,7 @@ pub enum Press {
 }
 
 /// El botón y su avance. No dibuja nada mientras no haya una versión nueva.
-pub fn notice(ui: &mut Ui, updater: &Updater, accent: Color32, error: Color32) -> Option<Press> {
+pub fn notice(ui: &mut Ui, updater: &Updater) -> Option<Press> {
     let version = &updater.offer()?.version;
     let mut press = None;
     match updater.state() {
@@ -30,7 +31,7 @@ pub fn notice(ui: &mut Ui, updater: &Updater, accent: Color32, error: Color32) -
         State::Available => {
             ui.horizontal_wrapped(|ui| {
                 let button = Button::new(t!("update.available", version = version))
-                    .stroke(egui::Stroke::new(1.0, accent));
+                    .stroke(egui::Stroke::new(1.0, colors().accent));
                 if ui.add(button).clicked() {
                     press = Some(Press::Install);
                 }
@@ -55,13 +56,13 @@ pub fn notice(ui: &mut Ui, updater: &Updater, accent: Color32, error: Color32) -
         }
         State::Verifying => waiting(ui, &t!("update.verifying")),
         State::Ready => {
-            let button = Button::new(RichText::new(t!("update.restart")).color(Color32::BLACK));
-            if ui.add(button.fill(accent)).clicked() {
+            let button = Button::new(RichText::new(t!("update.restart")).color(colors().on_accent));
+            if ui.add(button.fill(colors().accent)).clicked() {
                 press = Some(Press::Restart);
             }
         }
         State::Failed(reason) if !reason.while_searching() => {
-            press = failure(ui, updater, reason, version, error);
+            press = failure(ui, updater, reason, version, colors().error);
         }
         State::Idle | State::Searching | State::UpToDate | State::Failed(_) => {}
     }
