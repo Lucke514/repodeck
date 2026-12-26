@@ -108,6 +108,11 @@ impl Tools {
         Self { shell, silence }
     }
 
+    /// Para lo que puede pasar un buen rato sin escribir: una firma, un hook o una subida.
+    pub fn patient(&self) -> Self {
+        Self::new(self.shell.clone(), self.silence * 6)
+    }
+
     /// El programa en una terminal, para que la persona lo vea y le responda.
     pub fn command(&self, argv: &[&str]) -> terminal::Command {
         terminal::Command::with_shell(&self.shell, argv)

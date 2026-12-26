@@ -12,14 +12,22 @@ historial; el workspace los ignora en git.
 
 - Abre un workspace existente o crea uno desde la plantilla de `template/`.
 - Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
-- Agrega repos, clona los que falten y los actualiza solo en fast-forward.
+- Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
+- Publica el workspace en GitHub, privado o público, si quieres.
+- Clona los repos que falten y los actualiza solo en fast-forward.
 - Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
 - Se usa en español o en inglés.
 
 ## Requisitos
 
-macOS o Linux (solo se ha probado en macOS), Rust 1.95 o superior, `git` y
-[Claude Code](https://code.claude.com) (`claude` en el PATH de tu shell).
+- macOS o Linux (solo se ha probado en macOS).
+- Rust 1.95 o superior, para compilarla.
+- `git`, [Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`),
+  en el PATH de tu shell.
+- Una cuenta de GitHub.
+
+La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede
+empezar. Tu nombre y tu foto quedan solo en tu computador.
 
 ## Desarrollo
 
@@ -29,6 +37,7 @@ cargo run --release             # versión optimizada
 cargo test
 cargo clippy --all-targets
 cargo test --test claude_real -- --ignored   # con Claude Code instalado; no usa tu cuenta
+cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee tu cuenta
 ```
 
 La recarga reinicia la app: corta las sesiones que tenga abiertas.
@@ -54,6 +63,9 @@ Los botones de clonar y de pull ejecutan `repos.sh` (o `workspace.sh`, si el wor
 uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
 
 Al abrir un workspace que ya existe no cambia ningún archivo. Ningún repo puede usar la carpeta `specs`.
+
+Un workspace nuevo parte como repo de Git. Más detalles en [Conexión con GitHub](docs/conexion-github.md) y
+[Workspace en GitHub](docs/workspace-en-github.md).
 
 ### Qué llega a cada repo
 

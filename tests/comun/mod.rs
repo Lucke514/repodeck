@@ -136,6 +136,8 @@ pub fn expect(harness: &mut Harness<'_, App>, label: &str) {
 
 pub fn click(harness: &mut Harness<'_, App>, label: &str) {
     expect(harness, label);
+    // Una ventana que cambia de tamaño tarda unos cuadros en acomodarse.
+    harness.run_steps(8);
     harness.get_all_by_label(label).next().unwrap().click();
     harness.run_steps(3);
 }
