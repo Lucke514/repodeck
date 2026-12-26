@@ -141,6 +141,16 @@ impl Channel {
         let (Some(platform), Some(key)) = (PLATFORM, self.key) else {
             return Err(Failure::Untrusted);
         };
+        let app = app_bundle(program);
+        let place = app.as_deref().unwrap_or(program);
+        let misplaced = is_misplaced(place);
+        if !can_replace(place) {
+            return Err(if misplaced {
+                Failure::Misplaced
+            } else {
+                Failure::ReadOnly
+            });
+        }
         let folder = format!("repodeck-{version}-{platform}");
         let archive = format!("{folder}.tar.gz");
         let verified = Arc::new(AtomicBool::new(false));
@@ -151,7 +161,6 @@ impl Channel {
             .asset_matcher(move |assets| {
                 assets.iter().find(|asset| asset.name() == archive).cloned()
             })
-            .check_install_path_writable(true)
             .verifying_keys([key])
             .progress_callback(move |done, total| {
                 report(match total {
@@ -168,7 +177,6 @@ impl Channel {
                 }
             });
 
-        let app = app_bundle(program);
         match &app {
             Some(app) => builder.bundle_path_in_archive(APP).bundle_install_path(app),
             None => builder
@@ -192,8 +200,7 @@ impl Channel {
 
         let result = builder.build().and_then(|update| update.update());
         result.map(|_| ()).map_err(|error| {
-            let in_disk_image = app.is_some_and(|app| app.starts_with("/Volumes"));
-            Failure::installing(&error, verified.load(Ordering::Relaxed), in_disk_image)
+            Failure::installing(&error, verified.load(Ordering::Relaxed), misplaced)
         })
     }
 }
@@ -243,10 +250,10 @@ pub enum Failure {
 }
 
 impl Failure {
-    fn installing(error: &Error, verified: bool, in_disk_image: bool) -> Self {
+    fn installing(error: &Error, verified: bool, misplaced: bool) -> Self {
         match error {
             Error::AppTranslocated { .. } => Self::Misplaced,
-            Error::InstallPathNotWritable { .. } if in_disk_image => Self::Misplaced,
+            Error::InstallPathNotWritable { .. } if misplaced => Self::Misplaced,
             Error::InstallPathNotWritable { .. } => Self::ReadOnly,
             Error::Io(io) if io.kind() == ErrorKind::StorageFull => Self::NoSpace,
             Error::Signature(_)
@@ -469,6 +476,24 @@ fn opening(program: &Path, workspace: Option<&Path>) -> (OsString, Vec<OsString>
 fn app_bundle(program: &Path) -> Option<PathBuf> {
     let app = program.ancestors().nth(3)?;
     (app.extension()? == "app" && program == app.join(APP_PROGRAM)).then(|| app.to_owned())
+}
+
+/// Abierta desde el dmg, o desde donde macOS la aísla mientras no se mueva a Aplicaciones.
+fn is_misplaced(place: &Path) -> bool {
+    let isolated = place.iter().any(|part| part == "AppTranslocation");
+    place.extension().is_some_and(|e| e == "app") && (isolated || place.starts_with("/Volumes"))
+}
+
+/// Reemplazar un archivo cambia su carpeta: no basta con poder escribir en el archivo.
+fn can_replace(place: &Path) -> bool {
+    let probe = place.with_file_name(format!(".repodeck-{}", std::process::id()));
+    let result = File::create(&probe).and_then(|_| fs::remove_file(&probe));
+    !result.is_err_and(|err| {
+        matches!(
+            err.kind(),
+            ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem
+        )
+    })
 }
 
 fn reported_version(program: &Path) -> Option<String> {
