@@ -1,0 +1,398 @@
+//! Programas que la persona ya tiene instalados (`git`, `claude`, `gh`), corridos sin pantalla y
+//! con el entorno de su shell.
+
+use std::io::{self, Read};
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread;
+use std::time::Duration;
+
+use crate::services::terminal::{self, login_shell, user_shell};
+
+/// Separa lo que el shell imprime al abrirse de la salida del programa.
+const MARK: &str = "__repodeck_7c1e4f__";
+const SCRIPT: &str = "printf '%s\\n' __repodeck_7c1e4f__; \
+                      printf '%s\\n' __repodeck_7c1e4f__ >&2; exec \"$@\"";
+
+/// Cuánto se espera a un programa que no escribe nada.
+const SILENCE: Duration = Duration::from_secs(20);
+
+/// Con esto ningún programa se queda esperando una respuesta que nadie le va a dar.
+const QUIET: [(&str, &str); 7] = [
+    ("GH_PROMPT_DISABLED", "1"),
+    ("GH_NO_UPDATE_NOTIFIER", "1"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+    ("GIT_ASKPASS", "true"),
+    ("SSH_ASKPASS", "true"),
+    ("GCM_INTERACTIVE", "never"),
+    ("NO_COLOR", "1"),
+];
+
+/// Los programas que RepoDeck necesita.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tool {
+    Git,
+    Claude,
+    GitHub,
+}
+
+impl Tool {
+    pub const ALL: [Self; 3] = [Self::Git, Self::Claude, Self::GitHub];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Git => "Git",
+            Self::Claude => "Claude Code",
+            Self::GitHub => "GitHub CLI",
+        }
+    }
+
+    /// Dónde se explica cómo instalarlo.
+    pub fn install_url(self) -> &'static str {
+        match self {
+            Self::Git => "https://git-scm.com/downloads",
+            Self::Claude => "https://code.claude.com/docs/en/setup",
+            Self::GitHub => "https://cli.github.com",
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct Output {
+    pub code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
+impl Output {
+    pub fn ok(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    /// El programa no está en el PATH de la persona.
+    pub fn is_missing(&self) -> bool {
+        self.code == Some(127)
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.stdout).into_owned()
+    }
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    /// Pasó el límite sin escribir nada.
+    Silent,
+    /// Quien esperaba la respuesta ya no la quiere.
+    Dropped,
+    /// No se pudo correr, ni siquiera el shell.
+    Shell(String),
+}
+
+/// Con qué shell se corren los programas.
+#[derive(Clone, Debug)]
+pub struct Tools {
+    shell: String,
+    silence: Duration,
+}
+
+impl Default for Tools {
+    fn default() -> Self {
+        Self::new(user_shell(), SILENCE)
+    }
+}
+
+impl Tools {
+    pub fn new(shell: String, silence: Duration) -> Self {
+        Self { shell, silence }
+    }
+
+    /// Para lo que puede pasar un buen rato sin escribir: una firma, un hook o una subida.
+    pub fn patient(&self) -> Self {
+        Self::new(self.shell.clone(), self.silence * 6)
+    }
+
+    /// El programa en una terminal, para que la persona lo vea y le responda.
+    pub fn command(&self, argv: &[&str]) -> terminal::Command {
+        terminal::Command::with_shell(&self.shell, argv)
+    }
+
+    pub fn run(&self, argv: &[&str]) -> Result<Output, Failure> {
+        self.stream(argv, |_| true)
+    }
+
+    /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
+    /// `false`, lo corta.
+    pub fn stream(
+        &self,
+        argv: &[&str],
+        mut on_line: impl FnMut(&str) -> bool,
+    ) -> Result<Output, Failure> {
+        let (program, args) = login_shell(&self.shell, SCRIPT, argv);
+        let mut command = Command::new(program);
+        command
+            .args(args)
+            .envs(QUIET)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
+        // una, y así se puede cortar junto con lo que haya lanzado.
+        // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
+        unsafe {
+            command.pre_exec(|| match libc::setsid() {
+                -1 => Err(io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let child = command
+            .spawn()
+            .map_err(|err| Failure::Shell(err.to_string()))?;
+        let mut child = Group(child);
+
+        let (sender, receiver) = channel();
+        read(child.0.stdout.take(), Chunk::Out, sender.clone());
+        read(child.0.stderr.take(), Chunk::Err, sender);
+
+        let (mut out, mut err) = (Vec::new(), Vec::new());
+        // Desde dónde falta entregar líneas. Nada, hasta que aparece la marca.
+        let mut next: Option<usize> = None;
+        loop {
+            match receiver.recv_timeout(self.silence) {
+                Ok(Chunk::Out(bytes)) => {
+                    out.extend(bytes);
+                    next = next.or_else(|| after_mark(&out));
+                    while let Some(at) = next
+                        && let Some(length) = out[at..].iter().position(|byte| *byte == b'\n')
+                    {
+                        next = Some(at + length + 1);
+                        if !on_line(&String::from_utf8_lossy(&out[at..at + length])) {
+                            return Err(Failure::Dropped);
+                        }
+                    }
+                }
+                Ok(Chunk::Err(bytes)) => err.extend(bytes),
+                Err(RecvTimeoutError::Timeout) => return Err(Failure::Silent),
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        let status = child
+            .0
+            .wait()
+            .map_err(|err| Failure::Shell(err.to_string()))?;
+        let Some(start) = after_mark(&out) else {
+            return Err(Failure::Shell(
+                String::from_utf8_lossy(&err).trim().to_owned(),
+            ));
+        };
+        let err = &err[after_mark(&err).unwrap_or(0)..];
+        Ok(Output {
+            code: status.code(),
+            stdout: out[start..].to_vec(),
+            stderr: String::from_utf8_lossy(err).trim().to_owned(),
+        })
+    }
+
+    /// Los programas que faltan.
+    pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
+        let checks = Tool::ALL.map(|tool| {
+            let tools = self.clone();
+            thread::spawn(move || tools.run(&probe(tool, cfg!(target_os = "macos"))))
+        });
+        let mut missing = Vec::new();
+        for (tool, check) in Tool::ALL.into_iter().zip(checks) {
+            let output = check
+                .join()
+                .unwrap_or_else(|_| Err(Failure::Shell(String::new())))?;
+            if !output.ok() {
+                missing.push(tool);
+            }
+        }
+        Ok(missing)
+    }
+}
+
+/// Cómo saber si un programa está y funciona. El `git` de Apple es un señuelo hasta que se instalan
+/// sus herramientas, y llamarlo antes abre un diálogo del sistema.
+fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
+    const APPLE_GIT: &str = "case \"$(command -v git)\" in \
+         /usr/bin/git) xcode-select -p >/dev/null 2>&1 || exit 127 ;; esac; exec git --version";
+    match tool {
+        Tool::Git if apple => vec!["/bin/sh", "-c", APPLE_GIT],
+        Tool::Git => vec!["git", "--version"],
+        Tool::Claude => vec!["claude", "--version"],
+        Tool::GitHub => vec!["gh", "--version"],
+    }
+}
+
+/// Dónde empieza lo que escribió el programa: después de la línea de la marca.
+fn after_mark(output: &[u8]) -> Option<usize> {
+    let line = [MARK.as_bytes(), b"\n"].concat();
+    output
+        .windows(line.len())
+        .position(|window| window == line)
+        .map(|at| at + line.len())
+}
+
+enum Chunk {
+    Out(Vec<u8>),
+    Err(Vec<u8>),
+}
+
+fn read(
+    pipe: Option<impl Read + Send + 'static>,
+    wrap: fn(Vec<u8>) -> Chunk,
+    sender: Sender<Chunk>,
+) {
+    let Some(mut pipe) = pipe else { return };
+    thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        while let Ok(length @ 1..) = pipe.read(&mut buffer) {
+            if sender.send(wrap(buffer[..length].to_vec())).is_err() {
+                break;
+            }
+        }
+    });
+}
+
+/// Un proceso que encabeza su propia sesión. Al soltarlo se corta con todo lo que lanzó.
+struct Group(Child);
+
+impl Drop for Group {
+    fn drop(&mut self) {
+        if let Ok(None) = self.0.try_wait() {
+            if let Ok(pid) = libc::pid_t::try_from(self.0.id()) {
+                // SAFETY: el proceso sigue sin recogerse, así que su número no se ha reutilizado.
+                unsafe { libc::kill(-pid, libc::SIGKILL) };
+            }
+            let _ = self.0.wait();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::time::Instant;
+
+    fn script(path: &Path, text: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Un shell que, como el de una persona, agrega una carpeta al PATH e imprime un saludo.
+    fn tools(dir: &Path) -> Tools {
+        let shell = dir.join("bash");
+        let bin = dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        script(
+            &shell,
+            &format!(
+                "PATH={}:/usr/bin:/bin; export PATH; echo hola; echo aviso >&2; shift 2; \
+                 exec /bin/sh \"$@\"",
+                bin.display()
+            ),
+        );
+        // Con el límite de siempre: macOS revisa cada programa nuevo la primera vez que se corre, y
+        // con varias pruebas a la vez eso solo ya toma más que un límite corto.
+        Tools::new(shell.display().to_string(), SILENCE)
+    }
+
+    #[test]
+    fn finds_programs_only_the_shell_knows_and_ignores_its_greeting() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        script(
+            &dir.path().join("bin/solo-aqui"),
+            "printf '%s|' \"$@\"; echo mal >&2; exit 3",
+        );
+        let output = tools.run(&["solo-aqui", "a  b", "$HOME; exit 9"]).unwrap();
+        assert_eq!(output.text(), "a  b|$HOME; exit 9|");
+        assert_eq!(output.stderr, "mal");
+        assert_eq!(output.code, Some(3));
+        assert!(tools.run(&["no-existe"]).unwrap().is_missing());
+    }
+
+    #[test]
+    fn a_program_that_goes_silent_is_cut_with_its_children() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools {
+            silence: Duration::from_millis(700),
+            ..tools(dir.path())
+        };
+        let alive = dir.path().join("vivo");
+        script(
+            &dir.path().join("bin/lento"),
+            &format!("(sleep 2; touch {}) & sleep 60", alive.display()),
+        );
+        let start = Instant::now();
+        assert!(matches!(tools.run(&["lento"]), Err(Failure::Silent)));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        thread::sleep(Duration::from_millis(2500));
+        assert!(!alive.exists());
+
+        // Uno que tarda más que el límite, pero sigue escribiendo, termina. El límite es más holgado,
+        // para que el arranque de un programa nuevo no cuente como silencio.
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools
+        };
+        let slow = "for i in 1 2 3 4 5 6; do echo $i; sleep 0.5; done";
+        script(&dir.path().join("bin/constante"), slow);
+        assert_eq!(
+            tools.run(&["constante"]).unwrap().text(),
+            "1\n2\n3\n4\n5\n6\n"
+        );
+    }
+
+    #[test]
+    fn lines_arrive_as_they_are_written_and_can_be_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        script(&dir.path().join("bin/filas"), "echo a; echo b; sleep 60");
+        let mut lines = Vec::new();
+        let result = tools.stream(&["filas"], |line| {
+            lines.push(line.to_owned());
+            line != "b"
+        });
+        assert!(matches!(result, Err(Failure::Dropped)));
+        assert_eq!(lines, ["a", "b"]);
+    }
+
+    #[test]
+    fn says_what_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        script(&dir.path().join("bin/git"), "echo git version 2");
+        script(&dir.path().join("bin/gh"), "echo gh version 2");
+        assert_eq!(tools.missing().unwrap(), [Tool::Claude]);
+        script(&dir.path().join("bin/claude"), "echo 2");
+        assert!(tools.missing().unwrap().is_empty());
+    }
+
+    #[test]
+    fn apple_git_without_its_tools_counts_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let installed = || tools.run(&probe(Tool::Git, true)).unwrap().ok();
+        script(&dir.path().join("bin/xcode-select"), "exit 2");
+        assert!(!installed());
+        script(&dir.path().join("bin/xcode-select"), "exit 0");
+        assert!(installed());
+        // Con otro git antes en el PATH, el de Apple no importa.
+        script(&dir.path().join("bin/xcode-select"), "exit 2");
+        script(&dir.path().join("bin/git"), "echo git version 2");
+        assert!(installed());
+    }
+
+    #[test]
+    fn a_shell_that_does_not_open_is_reported() {
+        let tools = Tools::new("/no/existe/bash".into(), SILENCE);
+        assert!(matches!(tools.run(&["true"]), Err(Failure::Shell(_))));
+    }
+}

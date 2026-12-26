@@ -1,0 +1,39 @@
+# Lee la versión de Cargo.toml y dice si le toca publicarse. Lo usan la revisión y la publicación.
+name: Versión
+
+on:
+  workflow_call:
+    outputs:
+      version:
+        value: ${{ jobs.leer.outputs.version }}
+      publish:
+        value: ${{ jobs.leer.outputs.publish }}
+
+permissions:
+  contents: read
+
+jobs:
+  leer:
+    name: Leer
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/tags" --jq '.[].name' > "$RUNNER_TEMP/etiquetas"
+          if sh scripts/version.sh < "$RUNNER_TEMP/etiquetas" > "$RUNNER_TEMP/version" 2> "$RUNNER_TEMP/problema"; then
+            cat "$RUNNER_TEMP/version" >> "$GITHUB_OUTPUT"
+            sed -n 's/^message=/### /p' "$RUNNER_TEMP/version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::$(cat "$RUNNER_TEMP/problema")"
+            echo "### $(cat "$RUNNER_TEMP/problema")" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

@@ -1,20 +1,53 @@
 //! Lo que comparten las pruebas de punta a punta.
+#![allow(dead_code, reason = "cada prueba usa una parte")]
 
-use std::collections::HashMap;
+pub mod github;
+pub mod inicio;
+pub mod repos;
+
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
 use eframe::Storage;
+use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
-use repodeck::app::App;
+use egui_kittest::kittest::{NodeT, Queryable};
+use repodeck::app::{App, Environment};
 
 /// Los datos guardados de la app, en memoria.
-#[derive(Default)]
 pub struct Saved(HashMap<String, String>);
 
+/// Los de alguien que ya pasó por la bienvenida.
+impl Default for Saved {
+    fn default() -> Self {
+        let mut saved = Self::first_time();
+        eframe::set_value(&mut saved, "welcomed", &true);
+        saved
+    }
+}
+
 impl Saved {
+    /// Los de quien abre RepoDeck por primera vez.
+    pub fn first_time() -> Self {
+        let mut saved = Self(HashMap::new());
+        // «Empezar» crea la carpeta para los workspaces: en las pruebas, nunca la personal.
+        let folder = std::env::temp_dir().join(format!("repodeck-pruebas-{}", std::process::id()));
+        eframe::set_value(
+            &mut saved,
+            "workspaces_folder",
+            &folder.display().to_string(),
+        );
+        saved
+    }
+
+    /// Todo lo guardado, para buscar algo que no debería estar.
+    pub fn dump(&self) -> String {
+        format!("{:?}", self.0)
+    }
+
     /// Los de alguien que ya eligió idioma. Sin elección, la app sigue al sistema y las pruebas
     /// dependerían del equipo donde corren.
     pub fn with_language(code: &str) -> Self {
@@ -83,8 +116,106 @@ pub fn wait(mut done: impl FnMut() -> bool) -> bool {
     false
 }
 
+/// La app con programas de mentira: ninguna prueba usa la cuenta de quien la corre.
 pub fn app(saved: &Saved, root: Option<PathBuf>, size: [f32; 2]) -> Harness<'static, App> {
+    app_with(saved, root, size, github::nobody().environment())
+}
+
+pub fn app_with(
+    saved: &Saved,
+    root: Option<PathBuf>,
+    size: [f32; 2],
+    environment: Environment,
+) -> Harness<'static, App> {
     Harness::builder()
         .with_size(size)
-        .build_eframe(|cc| App::new(&cc.egui_ctx, Some(saved), root))
+        .build_eframe(|cc| App::with_environment(&cc.egui_ctx, Some(saved), root, environment))
+}
+
+pub fn has(harness: &Harness<'_, App>, label: &str) -> bool {
+    harness.query_all_by_label(label).next().is_some()
+}
+
+/// Espera el texto y falla con lo que había en pantalla.
+pub fn expect(harness: &mut Harness<'_, App>, label: &str) {
+    let found = wait(|| {
+        harness.step();
+        has(harness, label)
+    });
+    assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
+}
+
+pub fn click(harness: &mut Harness<'_, App>, label: &str) {
+    expect(harness, label);
+    // Lo que llega de otro hilo puede mover el botón: el clic espera a que se quede quieto.
+    let mut quiet = (None, 0);
+    let settled = wait(|| {
+        harness.run_steps(2);
+        let place = harness.query_all_by_label(label).next().map(|it| it.rect());
+        quiet = (place, if place == quiet.0 { quiet.1 + 1 } else { 0 });
+        place.is_some() && quiet.1 >= 4
+    });
+    assert!(settled, "«{label}» no se queda quieto");
+    harness.get_all_by_label(label).next().unwrap().click();
+    harness.run_steps(3);
+}
+
+pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
+    harness
+        .root()
+        .children_recursive()
+        .flat_map(|node| {
+            let node = node.accesskit_node();
+            [node.label(), node.value()]
+        })
+        .flatten()
+        .collect()
+}
+
+/// Empieza un agente desde la ventana, con este pedido, en un repo o en todo el workspace.
+pub fn start_agent(harness: &mut Harness<'_, App>, prompt: &str, repo: Option<&str>) {
+    click(harness, "Nuevo agente");
+    expect(harness, "¿Qué quieres que haga?");
+    harness.run_steps(3);
+    if !prompt.is_empty() {
+        harness
+            .get_all_by_role(Role::MultilineTextInput)
+            .last()
+            .unwrap()
+            .type_text(prompt);
+        harness.run_steps(2);
+    }
+    if let Some(repo) = repo {
+        choose(harness, "Dónde trabaja", repo);
+    }
+    let start = harness.get_all_by_label("Empezar").last().unwrap();
+    start.click();
+    harness.run_steps(3);
+}
+
+/// Elige una opción de una lista de la ventana.
+pub fn choose(harness: &mut Harness<'_, App>, list: &str, option: &str) {
+    harness
+        .get_all_by_label(list)
+        // La pantalla de atrás tiene las mismas listas.
+        .rfind(|node| node.accesskit_node().role() == Role::ComboBox)
+        .unwrap()
+        .click();
+    harness.run_steps(3);
+    harness.get_all_by_label(option).last().unwrap().click();
+    harness.run_steps(3);
+}
+
+/// Todos los archivos de una carpeta, con su contenido.
+pub fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(contents(&path));
+        } else {
+            files.insert(path.clone(), fs::read(path).unwrap());
+        }
+    }
+    files
 }

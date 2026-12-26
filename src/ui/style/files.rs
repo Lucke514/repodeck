@@ -1,0 +1,179 @@
+//! Archivos, cambios y Markdown en letra de ancho fijo.
+
+use std::collections::BTreeSet;
+
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, FontId, Frame, Margin, RichText, Stroke, Ui};
+
+use super::RADIUS;
+use crate::core::diff::{Change, Line};
+use crate::ui::theme::colors;
+
+/// El fondo de lo que va en letra de ancho fijo: un archivo, un comando, un cambio.
+pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
+    Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, colors().line))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            content(ui)
+        })
+        .inner
+}
+
+/// Un archivo completo, con un alto máximo.
+pub fn file_view(ui: &mut Ui, id: &str, text: &str, height: f32) {
+    marked_file(ui, id, text, &BTreeSet::new(), height);
+}
+
+/// Un archivo con algunas líneas marcadas, contadas desde 1.
+pub fn marked_file(ui: &mut Ui, id: &str, text: &str, marked: &BTreeSet<usize>, height: f32) {
+    code_block(ui, |ui| {
+        egui::ScrollArea::both()
+            .id_salt(id)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut job = LayoutJob::default();
+                for (index, line) in text.split_inclusive('\n').enumerate() {
+                    let mut format = TextFormat::simple(FontId::monospace(13.0), colors().text);
+                    if marked.contains(&(index + 1)) {
+                        format.background = colors().ok.gamma_multiply(0.22);
+                        format.color = colors().strong;
+                    }
+                    job.append(line, 0.0, format);
+                }
+                ui.add(egui::Label::new(job).extend().selectable(true));
+            });
+    });
+}
+
+/// Las líneas agregadas y quitadas. El signo dice lo mismo que el color.
+pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
+    code_block(ui, |ui| {
+        egui::ScrollArea::both()
+            .id_salt(id)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut before = 0;
+                for line in lines {
+                    if line.change != Change::Removed {
+                        if before > 0 && line.number > before + 1 {
+                            ui.label("…");
+                        }
+                        before = line.number;
+                    }
+                    let (sign, color) = match line.change {
+                        Change::Same => (' ', colors().text),
+                        Change::Added => ('+', colors().ok),
+                        Change::Removed => ('-', colors().error),
+                    };
+                    let text = format!("{:>4} {sign} {}", line.number, line.text);
+                    let text = RichText::new(text).monospace().size(13.0).color(color);
+                    ui.add(egui::Label::new(text).extend());
+                }
+            });
+    });
+}
+
+/// Markdown con color, para editarlo: `@archivo` en verde y el código en amarillo.
+pub fn markdown(text: &str) -> LayoutJob {
+    let font = FontId::monospace(13.0);
+    let mut job = LayoutJob::default();
+    let mut add = |text: &str, color| {
+        let format = egui::TextFormat::simple(font.clone(), color);
+        job.append(text, 0.0, format);
+    };
+    let mut fenced = false;
+    for line in text.split_inclusive('\n') {
+        let start = line.trim_start();
+        if start.starts_with("```") || start.starts_with("~~~") {
+            fenced = !fenced;
+            add(line, colors().warn);
+        } else if fenced {
+            add(line, colors().warn);
+        } else if start.starts_with('#') {
+            add(line, colors().strong);
+        } else {
+            for (index, part) in split_code(line).into_iter().enumerate() {
+                if index % 2 == 1 {
+                    add(part, colors().warn);
+                    continue;
+                }
+                let mut rest = part;
+                while let Some((at, end)) = import(rest) {
+                    add(&rest[..at], colors().text);
+                    add(&rest[at..end], colors().ok);
+                    rest = &rest[end..];
+                }
+                add(rest, colors().text);
+            }
+        }
+    }
+    job
+}
+
+/// La línea en partes: las impares van entre acentos graves, y los incluyen.
+fn split_code(line: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        let ticks = rest[open..].len() - rest[open..].trim_start_matches('`').len();
+        let mark = &rest[open..open + ticks];
+        let inside = &rest[open + ticks..];
+        let Some(close) = inside.find(mark) else {
+            break;
+        };
+        let end = open + ticks + close + ticks;
+        parts.push(&rest[..open]);
+        parts.push(&rest[open..end]);
+        rest = &rest[end..];
+    }
+    parts.push(rest);
+    parts
+}
+
+/// Dónde está la primera referencia que Claude Code carga: un `@` al comienzo de una palabra.
+fn import(text: &str) -> Option<(usize, usize)> {
+    text.match_indices('@').find_map(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let path = &text[at + 1..];
+        let length = path.find(char::is_whitespace).unwrap_or(path.len());
+        let is_start = before.is_none_or(char::is_whitespace);
+        (is_start && length > 0).then_some((at, at + 1 + length))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui::Color32;
+
+    use super::*;
+
+    fn colored(text: &str, color: Color32) -> Vec<String> {
+        let job = markdown(text);
+        assert_eq!(job.text, text);
+        job.sections
+            .iter()
+            .filter(|section| section.format.color == color)
+            .map(|section| {
+                job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn imports_and_code_have_their_own_color() {
+        let text = "Lee @docs/a.md y `@b.md`.\n@c.md\ncorreo a@b.cl y ``x`y``\n```\n@d.md\n```\n";
+        assert_eq!(colored(text, colors().ok), ["@docs/a.md", "@c.md"]);
+        let code = colored(text, colors().warn);
+        assert_eq!(code[..2], ["`@b.md`", "``x`y``"]);
+        assert_eq!(code[2..].concat(), "```\n@d.md\n```\n");
+        assert_eq!(colored("# `Título`\n", colors().strong), ["# `Título`\n"]);
+        assert_eq!(colored("sin `cierre", colors().warn), [""; 0]);
+    }
+}

@@ -1,0 +1,513 @@
+//! Los workspaces abiertos y lo que se hace con ellos y con sus agentes.
+
+use std::path::PathBuf;
+
+use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+use rust_i18n::t;
+
+use super::dialog::Dialog;
+use super::new_agent::Form;
+use super::profile_card::Card;
+use super::{Desk, Screen, Session, View, Work, agent};
+use crate::core::conversations::{Conversation, Conversations, now};
+use crate::core::git::RepoState;
+use crate::core::workspace::Workspace;
+use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
+use crate::features::panel::Panel;
+use crate::features::specs::SpecsView;
+use crate::services::claude::{self, Options, Place, Start};
+use crate::services::environment::Environment;
+use crate::services::terminal::{Command, Terminal};
+use crate::services::tools::Tools;
+
+#[derive(Default)]
+pub struct Workbench {
+    pub desks: Vec<Desk>,
+    pub screen: Screen,
+    /// El agente que se ve junto al del workspace a la vista.
+    aside: Option<u64>,
+    next_id: u64,
+    /// Un error en el inicio. Los de un workspace van en el suyo.
+    pub error: Option<String>,
+    /// La ventana de la pantalla de trabajo que está encima.
+    pub dialog: Option<Dialog>,
+    /// La tarjeta del perfil, si está abierta.
+    pub card: Option<Card>,
+}
+
+impl Workbench {
+    /// El workspace en que está la persona.
+    pub fn front(&self) -> Option<usize> {
+        self.screen.front()
+    }
+
+    pub fn desk(&mut self) -> Option<&mut Desk> {
+        let front = self.front()?;
+        self.desks.get_mut(front)
+    }
+
+    pub fn session(&mut self, id: u64) -> Option<&mut Session> {
+        self.desks.iter_mut().find_map(|desk| desk.session_mut(id))
+    }
+
+    fn claude(&mut self, id: u64) -> Option<&mut claude::Session> {
+        self.session(id)?.claude_mut()
+    }
+
+    /// Muestra un workspace en su pestaña, o va a la que ya tiene.
+    pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace) {
+        let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
+        let index = self.desks.iter().position(is_open);
+        let index = index.unwrap_or_else(|| {
+            self.desks.push(Desk::new(ctx, workspace));
+            self.desks.len() - 1
+        });
+        self.screen = Screen::Desk(index);
+    }
+
+    /// Suma una sesión al workspace a la vista, y la muestra.
+    fn add(&mut self, work: Work, repo: Option<String>) {
+        let id = self.next_id;
+        let Some(desk) = self.desk() else { return };
+        desk.sessions.push(Session::new(id, work, repo));
+        desk.view = View::Session(id);
+        desk.error = None;
+        self.screen.leave_overview();
+        self.next_id += 1;
+    }
+
+    /// Un error donde la persona está mirando.
+    pub fn say(&mut self, error: String) {
+        match self.desk() {
+            Some(desk) => desk.error = Some(error),
+            None => self.error = Some(error),
+        }
+    }
+
+    fn start_claude(
+        &mut self,
+        ctx: &Context,
+        tools: &Tools,
+        place: Place,
+        options: Options,
+        start: Start,
+    ) {
+        // Una conversación abierta dos veces se pisaría a sí misma.
+        if let Start::Resume { id, .. } = &start
+            && let Some(open) = self.open_conversation(id)
+        {
+            self.select(open);
+            return;
+        }
+        let repo = self.desk().and_then(|desk| desk.repo_at(&place.cwd));
+        match claude::Session::open(ctx, tools, place, options, start) {
+            Ok(session) => self.add(Work::Claude(Box::new(session)), repo),
+            Err(err) => self.say(err),
+        }
+    }
+
+    fn open_conversation(&self, id: &str) -> Option<u64> {
+        let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
+        let open = |session: &&Session| {
+            let claude = session.claude();
+            claude.is_some_and(|claude| claude.id() == id && claude.terminal.is_running())
+        };
+        sessions.find(open).map(|session| session.id)
+    }
+
+    /// Un programa en la terminal, que no es Claude.
+    fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, label: Option<String>) {
+        match Terminal::spawn(ctx, command, &cwd) {
+            Ok(terminal) => {
+                let repo = self.desk().and_then(|desk| desk.repo_at(&cwd));
+                let work = match label {
+                    Some(name) => Work::Script(name, terminal),
+                    None => Work::Shell(terminal),
+                };
+                self.add(work, repo);
+            }
+            Err(err) => self.say(t!("error.terminal", err = err).into_owned()),
+        }
+    }
+
+    /// Un comando del script del workspace a la vista.
+    pub fn run_script(&mut self, ctx: &Context, tools: &Tools, name: &'static str) {
+        let Some(desk) = self.desk() else { return };
+        let root = desk.workspace.root.clone();
+        let Some(script) = desk.workspace.script() else {
+            self.say(t!("error.no_script").into_owned());
+            return;
+        };
+        let argv = ["/bin/sh", &script.to_string_lossy(), name];
+        let command = tools.command(&argv);
+        self.run(ctx, command, root, Some(format!("repos.sh {name}")));
+    }
+
+    /// Los dos agentes a la vista, si se están viendo dos.
+    pub fn pair(&self) -> Option<(u64, u64)> {
+        let shown = self.desks.get(self.front()?)?.shown()?.id;
+        let aside = self.aside?;
+        let exists = self.desks.iter().any(|desk| desk.session(aside).is_some());
+        (exists && shown != aside && !self.screen.is_overview()).then_some((shown, aside))
+    }
+
+    /// Las sesiones que la persona está mirando.
+    fn visible(&self) -> Vec<u64> {
+        if self.screen.is_overview() {
+            return Vec::new();
+        }
+        if let Some((left, right)) = self.pair() {
+            return vec![left, right];
+        }
+        let desk = self.front().and_then(|front| self.desks.get(front));
+        let shown = desk.and_then(Desk::shown);
+        shown.map(|session| session.id).into_iter().collect()
+    }
+
+    /// Saca una de la vista doble, y queda la otra.
+    pub fn unpair(&mut self, id: u64) {
+        if let Some((left, right)) = self.pair() {
+            self.aside = None;
+            if id == left {
+                self.select(right);
+            }
+        }
+    }
+
+    fn select(&mut self, id: u64) {
+        if self.aside == Some(id) {
+            // Ya estaba a un lado: cambian de lugar.
+            self.aside = self.pair().map(|(left, _)| left);
+        }
+        let found = self
+            .desks
+            .iter()
+            .position(|desk| desk.session(id).is_some());
+        if let Some(index) = found {
+            self.screen = Screen::Desk(index);
+            self.desks[index].view = View::Session(id);
+        }
+    }
+
+    pub fn has_unsaved(&self) -> bool {
+        let is_unsaved =
+            |desk: &Desk| matches!(&desk.view, View::Panel(panel) if panel.is_unsaved());
+        self.desks.iter().any(is_unsaved)
+    }
+
+    /// Con cambios sin guardar en un panel, se pregunta antes de hacer algo que lo cierre.
+    pub fn may_leave(&mut self, action: Action) -> Option<Action> {
+        let index = match &action {
+            Action::Nav(NavAction::Close(
+                target @ (Closing::App | Closing::Update | Closing::Erase),
+            )) => {
+                let unsaved =
+                    |desk: &mut Desk| desk.leave(Action::Nav(NavAction::Close(*target))).is_none();
+                let index = self.desks.iter_mut().position(unsaved);
+                self.screen.set_front(index.or(self.front()));
+                return index.is_none().then_some(action);
+            }
+            Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
+            Action::Nav(NavAction::Select(id)) => self
+                .desks
+                .iter()
+                .position(|desk| desk.session(*id).is_some()),
+            Action::Agent(
+                AgentAction::StartClaude { .. }
+                | AgentAction::StartShell(_)
+                | AgentAction::Script(_)
+                | AgentAction::Run { .. },
+            )
+            | Action::View(
+                ViewAction::ShowRepo(_) | ViewAction::Configure(_) | ViewAction::ShowSpecs,
+            ) => self.front(),
+            _ => return Some(action),
+        };
+        let Some(desk) = index.and_then(|index| self.desks.get_mut(index)) else {
+            return Some(action);
+        };
+        let action = desk.leave(action);
+        if action.is_none() {
+            self.screen.set_front(index);
+        }
+        action
+    }
+
+    /// Moverse entre workspaces y agentes. Los cierres llegan por `close_session` y
+    /// `close_workspace`, porque algunos son de toda la app.
+    pub fn navigate(&mut self, action: NavAction) {
+        match action {
+            NavAction::Home => self.screen = Screen::Home,
+            NavAction::Show(index) if index < self.desks.len() => {
+                self.screen = Screen::Desk(index);
+            }
+            NavAction::Show(_) | NavAction::Close(_) => {}
+            NavAction::ShowAll => self.screen = Screen::Overview(self.front()),
+            NavAction::Select(id) => self.select(id),
+            NavAction::Pair(id) => self.aside = Some(id),
+            NavAction::Unpair(id) => self.unpair(id),
+            NavAction::EnterSidebar => {
+                if let Some(desk) = self.desk() {
+                    desk.enter_sidebar = true;
+                }
+            }
+        }
+    }
+
+    /// Lo que se hace con un agente, una terminal o una conversación.
+    pub fn agent(
+        &mut self,
+        ctx: &Context,
+        tools: &Tools,
+        conversations: &mut Conversations,
+        action: AgentAction,
+    ) {
+        match action {
+            AgentAction::AskNew(repo) => {
+                // Desde la vista de todos puede no haber uno a la vista.
+                let first = (!self.desks.is_empty()).then_some(0);
+                self.screen.set_front(self.front().or(first));
+                if let Some(desk) = self.desk() {
+                    let form = Form::new(desk, repo);
+                    self.dialog = Some(Dialog::New(form));
+                }
+            }
+            AgentAction::StartClaude {
+                place,
+                options,
+                start,
+            } => self.start_claude(ctx, tools, place, options, start),
+            AgentAction::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
+            AgentAction::Script(name) => self.run_script(ctx, tools, name),
+            AgentAction::Run { label, argv } => {
+                let Some(root) = self.desk().map(|desk| desk.workspace.root.clone()) else {
+                    return;
+                };
+                let argv: Vec<_> = argv.iter().map(String::as_str).collect();
+                let command = tools.command(&argv);
+                self.run(ctx, command, root, Some(label));
+            }
+            AgentAction::AskSettings(id) => {
+                if let Some(claude) = self.claude(id) {
+                    let options = claude.pending().cloned().unwrap_or(claude.current());
+                    self.dialog = Some(Dialog::Settings { id, options });
+                }
+            }
+            AgentAction::Change(id, options) => {
+                if let Some(claude) = self.claude(id)
+                    && claude.current() != options
+                {
+                    claude.change(options);
+                }
+            }
+            AgentAction::CancelChange(id) => {
+                self.claude(id).map(claude::Session::cancel_change);
+            }
+            AgentAction::AskRestart(id) => {
+                self.dialog = Some(Dialog::Restart { id, over: false });
+            }
+            AgentAction::Resume(id) => {
+                self.claude(id).map(claude::Session::resume);
+            }
+            AgentAction::StartOver(id) => {
+                self.claude(id).map(claude::Session::start_over);
+            }
+            AgentAction::Stop(id) => {
+                self.claude(id).map(claude::Session::stop);
+            }
+            AgentAction::ForgetConversation(id) => conversations.forget(&id),
+        }
+    }
+
+    /// Lo que se ve a la derecha de la barra lateral.
+    pub fn view(&mut self, ctx: &Context, environment: &mut Environment, action: ViewAction) {
+        match action {
+            ViewAction::Configure(section) => {
+                if let Some(desk) = self.desk() {
+                    let panel = Panel::open(&desk.workspace.root, section);
+                    desk.view = View::Panel(Box::new(panel));
+                }
+            }
+            ViewAction::ShowSpecs => {
+                if let Some(desk) = self.desk() {
+                    let specs = SpecsView::open(&desk.workspace.root);
+                    desk.view = View::Specs(Box::new(specs));
+                }
+            }
+            ViewAction::EditFile(path) => {
+                if let Err(err) = (environment.open_file)(&path) {
+                    let text = t!("error.open", path = path.display(), err = err);
+                    self.say(text.into_owned());
+                }
+            }
+            ViewAction::ShowRepo(name) => {
+                if let Some(desk) = self.desk() {
+                    desk.show_repo(name);
+                }
+            }
+            ViewAction::Refresh => {
+                if let Some(desk) = self.desk() {
+                    desk.error = None;
+                    desk.reread(ctx);
+                }
+            }
+        }
+    }
+
+    pub fn close_session(&mut self, id: u64) {
+        self.unpair(id);
+        for desk in &mut self.desks {
+            desk.close(id);
+        }
+    }
+
+    /// Responde si había un workspace con ese número.
+    pub fn close_workspace(&mut self, index: usize) -> bool {
+        if index >= self.desks.len() {
+            return false;
+        }
+        self.desks.remove(index);
+        let front = match self.front() {
+            Some(front) if front > index => Some(front - 1),
+            // Queda a la vista la que ocupó su lugar o, si era la última, la anterior.
+            Some(front) if front == index => {
+                self.desks.len().checked_sub(1).map(|last| last.min(index))
+            }
+            front => front,
+        };
+        self.screen.set_front(front);
+        true
+    }
+
+    /// Cierra todo, al borrar los datos de la persona.
+    pub fn clear(&mut self) {
+        self.desks.clear();
+        self.screen = Screen::Home;
+        self.aside = None;
+        self.card = None;
+        self.error = None;
+    }
+
+    /// Pone al día cada workspace. Responde si quizás falta un programa.
+    pub fn poll(&mut self, ctx: &Context) -> bool {
+        let visible = self.visible();
+        let mut tool_failed = false;
+        for desk in &mut self.desks {
+            tool_failed |= desk.poll(ctx, &visible);
+        }
+        tool_failed
+    }
+
+    /// El pedido que Claude no recibió queda copiado, para pegarlo.
+    pub fn copy_refused_drafts(&mut self, ctx: &Context) {
+        for desk in &mut self.desks {
+            let mut claudes = desk.sessions.iter_mut().filter_map(Session::claude_mut);
+            if let Some(prompt) = claudes.find_map(claude::Session::take_refused_draft) {
+                ctx.copy_text(prompt);
+                desk.error = Some(t!("agent.prompt_copied").into_owned());
+            }
+        }
+    }
+
+    pub fn has_claude(&self) -> bool {
+        let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
+        sessions.any(|session| session.claude().is_some())
+    }
+
+    /// Recuerda las conversaciones que ya tienen algo, para poder retomarlas.
+    pub fn note_conversations(&mut self, conversations: &mut Conversations) {
+        for desk in &mut self.desks {
+            let (root, states) = (&desk.workspace.root, &desk.states);
+            for session in &mut desk.sessions {
+                let Some(claude) = session.claude() else {
+                    continue;
+                };
+                let seen = (claude.id().to_owned(), claude.title().to_owned());
+                if !claude.has_talked()
+                    || seen.1.is_empty()
+                    || session.noted.as_ref() == Some(&seen)
+                {
+                    continue;
+                }
+                let branch = session
+                    .repo
+                    .as_ref()
+                    .and_then(|repo| match states.get(repo) {
+                        Some(RepoState::Ready(status)) => status.branch.clone(),
+                        _ => None,
+                    });
+                conversations.note(Conversation {
+                    id: seen.0.clone(),
+                    title: seen.1.clone(),
+                    workspace: root.clone(),
+                    folder: claude.place().cwd.clone(),
+                    branch,
+                    date: now(),
+                });
+                session.noted = Some(seen);
+            }
+        }
+    }
+
+    pub fn shortcuts(&self, ctx: &Context, actions: &mut Vec<Action>) {
+        // Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al programa de la terminal.
+        let mods = if cfg!(target_os = "macos") {
+            Modifiers::COMMAND
+        } else {
+            Modifiers::CTRL | Modifiers::SHIFT
+        };
+        let pressed =
+            |mods, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
+        let nav = |action| Action::Nav(action);
+
+        // El siguiente workspace o el anterior. Con mayúsculas primero, porque es más específico.
+        let count = self.desks.len();
+        if count > 0 {
+            let front = self.front();
+            if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
+                let before = front.map_or(count - 1, |front| (front + count - 1) % count);
+                actions.push(nav(NavAction::Show(before)));
+            } else if pressed(Modifiers::CTRL, Key::Tab) {
+                let next = front.map_or(0, |front| (front + 1) % count);
+                actions.push(nav(NavAction::Show(next)));
+            }
+        }
+        let Some(desk) = self.front().and_then(|front| self.desks.get(front)) else {
+            return;
+        };
+        if pressed(mods, Key::B) {
+            actions.push(nav(NavAction::EnterSidebar));
+        }
+        if pressed(mods, Key::T) {
+            actions.push(Action::Agent(AgentAction::AskNew(None)));
+        }
+        let focused = ctx.memory(|memory| memory.focused());
+        let visible = self.visible();
+        // De dos a la vista, el que tiene el teclado.
+        let current = visible
+            .iter()
+            .find(|id| focused == Some(agent::keyboard(**id)))
+            .or(visible.first());
+        if let Some(id) = current
+            && pressed(mods, Key::W)
+        {
+            actions.push(nav(NavAction::Close(Closing::Session(*id))));
+        }
+        let digits = [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ];
+        for (session, key) in desk.sessions.iter().zip(digits) {
+            if pressed(mods, key) {
+                actions.push(nav(NavAction::Select(session.id)));
+            }
+        }
+    }
+}

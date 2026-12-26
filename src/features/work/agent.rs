@@ -1,0 +1,282 @@
+//! Una sesión a la vista: su encabezado, su terminal y, si se cortó, qué hacer.
+
+use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
+use rust_i18n::t;
+
+use super::{Desk, Session, settings};
+use crate::features::action::{Action, AgentAction, Closing, NavAction};
+use crate::services::claude::{self, Activity};
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
+
+/// Cómo se está mirando.
+pub struct Look<'a> {
+    /// En falso si hay una ventana encima.
+    pub interactive: bool,
+    /// Es una de las dos mitades.
+    pub is_half: bool,
+    /// Con cuáles se puede ver a la vez. Vacío si no hay o no caben.
+    pub others: &'a [Other],
+}
+
+/// Otro agente, para elegirlo.
+pub struct Other {
+    pub id: u64,
+    pub title: String,
+    pub place: String,
+}
+
+/// El control que tiene el teclado cuando se le escribe a un agente.
+pub fn keyboard(id: u64) -> Id {
+    Id::unique(("terminal", id))
+}
+
+pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mut Vec<Action>) {
+    let Some(session) = desk.session(id) else {
+        return;
+    };
+    let branch = session.repo.as_deref().and_then(|repo| desk.branch(repo));
+    let place = match branch {
+        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.place()),
+        Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
+        None => session.place(),
+    };
+    header(ui, session, &place, look, actions);
+    ended(ui, session, actions);
+    let Some(session) = desk.session_mut(id) else {
+        return;
+    };
+    egui::CentralPanel::no_frame().show(ui, |ui| {
+        let terminal = session.terminal_mut();
+        terminal.show(ui, keyboard(id), look.interactive);
+    });
+}
+
+fn header(ui: &mut Ui, session: &Session, place: &str, look: &Look<'_>, actions: &mut Vec<Action>) {
+    let frame = egui::Frame::new()
+        .fill(colors().panel)
+        .inner_margin(egui::Margin::symmetric(
+            if look.is_half { 16 } else { 20 },
+            12,
+        ));
+    let id = Id::unique(("encabezado", session.id));
+    let size = if look.is_half { 16.0 } else { 18.0 };
+    egui::Panel::top(id).frame(frame).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                buttons(ui, session, look, actions);
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    session.icon().show(ui);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        let title = RichText::new(session.title())
+                            .size(size)
+                            .color(colors().strong);
+                        let line = |text| egui::Label::new(text).wrap_mode(TextWrapMode::Truncate);
+                        ui.add(line(title));
+                        ui.add(line(RichText::new(place)));
+                    });
+                });
+            });
+        });
+        if let Some(claude) = session.claude() {
+            facts(ui, session.id, claude, look.is_half, actions);
+        }
+    });
+}
+
+fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Action>) {
+    let id = session.id;
+    if look.is_half {
+        let name = t!("agent.unpair", title = session.title());
+        if Icon::Close.button(ui, &name).clicked() {
+            actions.push(Action::Nav(NavAction::Unpair(id)));
+        }
+    }
+    let running = session.terminal().is_running();
+    if session.claude().is_none() || !running {
+        if look.is_half {
+            return;
+        }
+        if style::secondary(ui, t!("work.close")).clicked() {
+            actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
+        }
+        pair(ui, look.others, actions);
+        return;
+    }
+    if !look.is_half && style::secondary(ui, t!("agent.stop")).clicked() {
+        actions.push(Action::Agent(AgentAction::Stop(id)));
+    }
+    if style::secondary(ui, t!("agent.restart")).clicked() {
+        actions.push(Action::Agent(AgentAction::AskRestart(id)));
+    }
+    pair(ui, look.others, actions);
+}
+
+/// Elige con cuál verlo a la vez.
+fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
+    if others.is_empty() {
+        return;
+    }
+    let button = style::secondary(ui, t!("agent.pair"));
+    Popup::menu(&button).show(|ui| {
+        for other in others {
+            let text = format!("{}. {}", other.title, other.place);
+            if ui.button(text).clicked() {
+                actions.push(Action::Nav(NavAction::Pair(other.id)));
+            }
+        }
+    });
+}
+
+/// El modelo, el esfuerzo, los permisos y el contexto usado.
+fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions: &mut Vec<Action>) {
+    let current = claude.current();
+    // Mientras Claude Code no lo diga ni la persona lo elija, no se inventa.
+    let unknown = || t!("settings.unknown").into_owned();
+    let model = match &claude.facts().model {
+        Some(model) => model.name.clone(),
+        None => current
+            .model
+            .as_deref()
+            .map_or_else(unknown, settings::model),
+    };
+    let running = claude.terminal.is_running();
+    let effort = current.effort.map(settings::effort);
+    let mode = current.mode.map(settings::mode);
+    if is_half {
+        let effort = effort.map(|effort| t!("agent.effort", effort = effort.to_lowercase()));
+        let rest = [effort.map(Into::into), mode.map(|mode| mode.to_lowercase())];
+        let rest = rest.into_iter().flatten();
+        let all: Vec<_> = std::iter::once(model).chain(rest).collect();
+        // Si no se sabe nada de él, «de siempre» solo no se entiende.
+        let name = if all == [unknown()] {
+            t!("settings.model").into_owned()
+        } else {
+            String::new()
+        };
+        let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &all.join(", ")));
+        if button.inner.clicked() {
+            actions.push(Action::Agent(AgentAction::AskSettings(id)));
+        }
+        notes(ui, id, claude, actions);
+        return;
+    }
+    ui.horizontal_wrapped(|ui| {
+        for (name, value) in [
+            (t!("settings.model"), model),
+            (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
+            (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
+        ] {
+            let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &value));
+            if button.inner.clicked() {
+                actions.push(Action::Agent(AgentAction::AskSettings(id)));
+            }
+        }
+        if let Some(used) = claude.facts().context {
+            context(ui, used);
+        }
+    });
+    notes(ui, id, claude, actions);
+}
+
+/// Lo que hay que saber de sus ajustes.
+fn notes(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Action>) {
+    if claude.pending().is_some() {
+        ui.horizontal(|ui| {
+            ui.label(t!("agent.pending"));
+            if style::quiet(ui, t!("agent.cancel_change")).clicked() {
+                actions.push(Action::Agent(AgentAction::CancelChange(id)));
+            }
+        });
+    } else if claude.is_unmet() {
+        ui.colored_label(colors().warn, t!("agent.unmet"));
+    }
+    if let Some(warning) = &claude.warning {
+        ui.colored_label(colors().error, warning);
+    }
+}
+
+fn context(ui: &mut Ui, used: u8) {
+    ui.label(t!("agent.context"));
+    let bar = ProgressBar::new(f32::from(used) / 100.0)
+        .desired_width(72.0)
+        .desired_height(6.0)
+        .fill(colors().busy);
+    ui.add(bar);
+    let (text, hint) = (format!("{used}%"), t!("agent.context_hint"));
+    ui.label(text).on_hover_text(hint);
+}
+
+/// Lo que se puede hacer con un agente que ya no sigue.
+fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
+    let Some(claude) = session.claude() else {
+        return;
+    };
+    let activity = session.activity();
+    if claude.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
+        return;
+    }
+    let forgotten = claude.is_forgotten();
+    let title = match activity {
+        Activity::Cut => t!("agent.was_cut"),
+        _ => t!("agent.was_closed"),
+    };
+    let detail = if forgotten {
+        t!("agent.forgotten").into_owned()
+    } else {
+        let reason = (activity == Activity::Cut)
+            .then(|| claude.reason())
+            .flatten();
+        let saved = claude
+            .has_talked()
+            .then(|| t!("agent.is_saved").into_owned());
+        let reason = reason.map(|text| match text.ends_with(['.', '!', '?', '…']) {
+            true => text,
+            false => text + ".",
+        });
+        let parts: Vec<_> = [reason, saved].into_iter().flatten().collect();
+        parts.join(" ")
+    };
+    let frame = egui::Frame::new()
+        .fill(colors().panel)
+        .inner_margin(egui::Margin::symmetric(20, 14));
+    let id = Id::unique(("cortada", session.id));
+    egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
+        ui.horizontal_wrapped(|ui| {
+            session.icon().show(ui);
+            ui.label(style::strong(title));
+            ui.label(detail);
+        });
+        ui.horizontal(|ui| {
+            let id = session.id;
+            if style::secondary(ui, t!("work.close")).clicked() {
+                actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
+            }
+            if forgotten && style::secondary(ui, t!("agent.forget")).clicked() {
+                actions.push(Action::Agent(AgentAction::ForgetConversation(
+                    claude.id().to_owned(),
+                )));
+                actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let can_resume = claude.has_talked() && !forgotten;
+                if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {
+                    actions.push(Action::Agent(AgentAction::Resume(id)));
+                }
+                if style::secondary(ui, t!("agent.start_over")).clicked() {
+                    actions.push(Action::Agent(AgentAction::StartOver(id)));
+                }
+            });
+        });
+    });
+}
+
+/// La carpeta del workspace ya no está.
+pub fn gone(ui: &mut Ui, desk: &Desk) {
+    egui::Frame::new().inner_margin(40).show(ui, |ui| {
+        style::title(ui, t!("work.gone"));
+        ui.label(t!("work.gone_detail", path = desk.workspace.root.display()));
+    });
+}

@@ -1,0 +1,262 @@
+//! Un workspace abierto y lo que se ve de él.
+
+use std::collections::HashMap;
+use std::time::Instant;
+
+use eframe::egui::Context;
+
+use super::new_agent::Form;
+use super::{REFRESH_EVERY, Session, Work};
+use crate::core::git::{self, RepoState};
+use crate::core::workspace::{Repo, Workspace};
+use crate::features::action::{Action, AgentAction};
+use crate::features::panel::Panel;
+use crate::features::publish::state::WorkspaceState;
+use crate::features::repo::detail::RepoView;
+use crate::features::specs::SpecsView;
+use crate::services::claude::{Options, Place, Start};
+use crate::services::task::Task;
+use crate::services::terminal::Status;
+
+/// Lo que se ve a la derecha de la barra lateral.
+pub enum View {
+    /// Empezar un agente o retomar una conversación.
+    Start,
+    Session(u64),
+    Repo(String),
+    Panel(Box<Panel>),
+    Specs(Box<SpecsView>),
+}
+
+impl View {
+    pub fn is_session(&self, id: u64) -> bool {
+        matches!(self, Self::Session(shown) if *shown == id)
+    }
+
+    pub fn is_repo(&self, name: &str) -> bool {
+        matches!(self, Self::Repo(shown) if shown == name)
+    }
+}
+
+/// Un workspace abierto.
+pub struct Desk {
+    pub workspace: Workspace,
+    /// Lo que se está escribiendo en la pantalla para empezar.
+    pub form: Form,
+    pub states: HashMap<String, RepoState>,
+    /// La vista de cada repo que se ha abierto. Se conserva para que lo que está en marcha siga.
+    pub repos: HashMap<String, RepoView>,
+    /// El repo de la barra lateral que recibe el teclado la próxima vez que se dibuje.
+    pub focus_repo: Option<String>,
+    /// Si el workspace está solo en este computador o publicado.
+    pub published: WorkspaceState,
+    refreshing: Task<HashMap<String, RepoState>>,
+    refreshed_at: Instant,
+    pub sessions: Vec<Session>,
+    pub view: View,
+    /// La última sesión que se vio, para volver a ella.
+    last: Option<u64>,
+    /// Lo que se pidió cuando el panel preguntó por los cambios sin guardar.
+    pub after_panel: Option<Action>,
+    pub error: Option<String>,
+    /// El teclado va a la barra lateral la próxima vez que se dibuje.
+    pub enter_sidebar: bool,
+    /// La carpeta ya no está.
+    pub is_gone: bool,
+}
+
+impl Desk {
+    pub fn new(ctx: &Context, workspace: Workspace) -> Self {
+        let mut desk = Self {
+            error: workspace.warning.clone(),
+            workspace,
+            form: Form::default(),
+            states: HashMap::new(),
+            repos: HashMap::new(),
+            focus_repo: None,
+            published: WorkspaceState::default(),
+            refreshing: Task::default(),
+            refreshed_at: Instant::now(),
+            sessions: Vec::new(),
+            view: View::Start,
+            last: None,
+            after_panel: None,
+            enter_sidebar: false,
+            is_gone: false,
+        };
+        desk.form = Form::new(&desk, None);
+        desk.refresh(ctx);
+        desk
+    }
+
+    /// Lee en otro hilo el estado de cada repo. También relee el manifiesto, que se puede editar a
+    /// mano o desde una sesión de Claude.
+    pub fn refresh(&mut self, ctx: &Context) {
+        if self.refreshing.is_running() {
+            return;
+        }
+        self.refreshed_at = Instant::now();
+        self.is_gone = !self.workspace.root.is_dir();
+        if self.is_gone {
+            return;
+        }
+        match Workspace::open(&self.workspace.root) {
+            Ok(fresh) => self.workspace = fresh,
+            Err(err) => self.error = Some(err),
+        }
+        self.published.refresh(ctx, &self.workspace.root);
+        let repos: Vec<_> = self
+            .workspace
+            .repos
+            .iter()
+            .map(|repo| (repo.name.clone(), self.workspace.path_of(repo)))
+            .collect();
+        self.refreshing = Task::spawn(ctx, move || {
+            repos
+                .into_iter()
+                .map(|(name, path)| (name, git::read(&path)))
+                .collect()
+        });
+    }
+
+    /// Relee los repos ahora, aunque haya una lectura en curso que empezó antes de un cambio.
+    pub fn reread(&mut self, ctx: &Context) {
+        self.refreshing = Task::default();
+        self.refresh(ctx);
+    }
+
+    /// Pone todo al día. `visible` son las sesiones a la vista. Responde si quizás falta un
+    /// programa: algo terminó como terminan los que no están.
+    pub fn poll(&mut self, ctx: &Context, visible: &[u64]) -> bool {
+        if let View::Session(id) = self.view {
+            self.last = Some(id);
+        }
+        let (mut script_ended, mut tool_failed) = (false, false);
+        for session in &mut self.sessions {
+            let was_running = session.terminal().is_running();
+            session.poll(ctx, visible.contains(&session.id));
+            if !was_running || session.terminal().is_running() {
+                continue;
+            }
+            let is_script = matches!(session.work, Work::Script(..));
+            script_ended |= is_script;
+            tool_failed |= match session.terminal().status() {
+                Status::Exited(Some(127)) => true,
+                Status::Exited(code) => is_script && code != Some(0),
+                Status::Running => false,
+            };
+        }
+        if let Some(states) = self.refreshing.poll() {
+            self.states = states;
+        }
+        let mut pulled = false;
+        for view in self.repos.values_mut() {
+            pulled |= view.poll();
+        }
+        if script_ended || pulled {
+            self.reread(ctx);
+        } else if self.refreshed_at.elapsed() >= REFRESH_EVERY {
+            self.refresh(ctx);
+        }
+        tool_failed
+    }
+
+    pub fn waiting(&self) -> usize {
+        self.sessions
+            .iter()
+            .filter(|session| session.waits())
+            .count()
+    }
+
+    pub fn session(&self, id: u64) -> Option<&Session> {
+        self.sessions.iter().find(|session| session.id == id)
+    }
+
+    pub fn session_mut(&mut self, id: u64) -> Option<&mut Session> {
+        self.sessions.iter_mut().find(|session| session.id == id)
+    }
+
+    /// La sesión que se ve.
+    pub fn shown(&self) -> Option<&Session> {
+        match self.view {
+            View::Session(id) => self.session(id),
+            _ => None,
+        }
+    }
+
+    /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
+    pub fn ask(&self, prompt: String) -> Action {
+        Action::Agent(AgentAction::StartClaude {
+            place: self.place(None),
+            options: Options::default(),
+            start: Start::Draft(prompt),
+        })
+    }
+
+    /// Muestra un repo, desde sus cambios.
+    pub fn show_repo(&mut self, name: String) {
+        if let Some(repo) = self.repo(&name) {
+            let path = self.workspace.path_of(repo);
+            let view = self.repos.entry(name.clone());
+            view.or_insert_with(|| RepoView::new(path)).enter();
+            self.view = View::Repo(name);
+        }
+    }
+
+    pub fn repo(&self, name: &str) -> Option<&Repo> {
+        self.workspace.repos.iter().find(|repo| repo.name == name)
+    }
+
+    /// Dónde se trabaja: en un repo o, sin uno, en la raíz.
+    pub fn place(&self, repo: Option<&str>) -> Place {
+        let root = self.workspace.root.clone();
+        let cwd = repo.map_or_else(|| root.clone(), |repo| root.join(repo));
+        Place { root, cwd }
+    }
+
+    /// El repo de una carpeta del workspace.
+    pub fn repo_at(&self, folder: &std::path::Path) -> Option<String> {
+        let mut repos = self.workspace.repos.iter();
+        let found = repos.find(|repo| self.workspace.path_of(repo) == folder);
+        found.map(|repo| repo.name.clone())
+    }
+
+    /// La rama en que está un repo.
+    pub fn branch(&self, repo: &str) -> Option<&str> {
+        match self.states.get(repo) {
+            Some(RepoState::Ready(status)) => status.branch.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Vuelve de una pantalla del workspace a la última sesión o, sin ninguna, al comienzo.
+    pub fn show_last(&mut self) {
+        let last = self.last.and_then(|id| self.session(id));
+        let last = last.or(self.sessions.last());
+        self.view = last.map_or(View::Start, |last| View::Session(last.id));
+    }
+
+    /// Si se puede dejar lo que está a la vista. Con cambios sin guardar, el panel pregunta, y al
+    /// resolverlo se hace lo de `then`.
+    pub fn leave(&mut self, then: Action) -> Option<Action> {
+        if let View::Panel(panel) = &mut self.view
+            && !panel.ask_to_close()
+        {
+            self.after_panel = Some(then);
+            return None;
+        }
+        Some(then)
+    }
+
+    pub fn close(&mut self, id: u64) {
+        let Some(index) = self.sessions.iter().position(|s| s.id == id) else {
+            return;
+        };
+        self.sessions.remove(index);
+        if self.view.is_session(id) {
+            // La que ocupó su lugar o, si era la última, la anterior.
+            let next = self.sessions.get(index).or(self.sessions.last());
+            self.view = next.map_or(View::Start, |next| View::Session(next.id));
+        }
+    }
+}

@@ -104,10 +104,10 @@ fn every_text_the_app_uses_exists() {
 #[test]
 fn the_picker_offers_exactly_the_files_in_locales() {
     let files: BTreeSet<_> = textos::all().into_keys().collect();
-    let offered: BTreeSet<_> = repodeck::i18n::available().into_iter().collect();
+    let offered: BTreeSet<_> = repodeck::core::i18n::available().into_iter().collect();
     assert_eq!(offered, files);
     for (code, texts) in textos::all() {
-        assert_eq!(repodeck::i18n::name(&code), texts["language.name"]);
+        assert_eq!(repodeck::core::i18n::name(&code), texts["language.name"]);
     }
 }
 

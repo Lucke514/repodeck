@@ -6,31 +6,68 @@ Un **workspace** es una carpeta con la lista de sus repos (`workspace.repos`) y 
 compartida para Claude (`CLAUDE.md`, `.claude/`). Cada repo se clona adentro y conserva su propio
 historial; el workspace los ignora en git.
 
-> En desarrollo. Esta es la primera fase.
+> En desarrollo. Esta es la primera beta.
 
 ## Qué hace hoy
 
 - Abre un workspace existente o crea uno desde la plantilla de `template/`.
-- Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
-- Agrega repos, clona los que falten y los actualiza solo en fast-forward.
-- Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
+- Muestra tus workspaces en tarjetas, con las líneas sin commit de cada uno, y se deja a tu gusto: nombre, idioma,
+  carpeta y seis temas de color. Más en [Bienvenida, inicio y Ajustes](docs/inicio.md).
+- Muestra la rama, los commits por subir o traer y los cambios locales de cada repo. En la
+  [vista de un repo](docs/repo.md) ves qué código cambió, haces pull y retomas conversaciones.
+- Configura lo que Claude recibe en cada workspace (atribución, permisos, instrucciones, skills, subagentes, scripts y
+  SDD) y muestra sus specs. Más en [Configurar un workspace](docs/configurar.md).
+- Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
+- Publica el workspace en GitHub, privado o público, si quieres.
+- Clona los repos que falten y los actualiza solo en fast-forward.
+- Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
+  dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
 - Se usa en español o en inglés.
+- Avisa cuando hay una versión nueva y se actualiza con un botón.
 
-## Requisitos
+## Instalar
 
-macOS o Linux (solo se ha probado en macOS), Rust 1.95 o superior, `git` y
-[Claude Code](https://code.claude.com) (`claude` en el PATH de tu shell).
+Baja el archivo de tu sistema desde [Releases](https://github.com/Lucke514/repodeck/releases). Necesitas `git`,
+[Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu
+shell, además de una cuenta de GitHub.
+
+La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede empezar.
+Tu nombre y tu foto quedan solo en tu computador.
+
+**macOS 11 o posterior.** Abre el `.dmg` y arrastra RepoDeck a Aplicaciones. La primera vez, macOS avisa que no pudo
+comprobar la app, porque no lleva la firma pagada de Apple: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa
+**Abrir igualmente**.
+
+**Linux x86_64, Ubuntu 22.04 o posterior.** En la carpeta donde bajaste el `.tar.gz`:
+
+```bash
+tar -xzf repodeck-*-linux-x86_64.tar.gz
+cd repodeck-*-linux-x86_64
+install -Dm755 repodeck ~/.local/bin/repodeck
+install -Dm644 repodeck.png ~/.local/share/icons/hicolor/512x512/apps/repodeck.png
+install -Dm644 repodeck.desktop ~/.local/share/applications/repodeck.desktop
+sed -i "s|^Exec=.*|Exec=$HOME/.local/bin/repodeck|" ~/.local/share/applications/repodeck.desktop
+```
+
+Cuando salga otra versión, RepoDeck muestra un botón para actualizarse. Si tienes sesiones abiertas, no las corta.
+Cómo se publica y se firma cada una está en [docs/actualizaciones.md](docs/actualizaciones.md).
 
 ## Desarrollo
+
+Para compilarla necesitas también Rust 1.96 o superior.
 
 ```bash
 sh dev.sh [workspace]           # levanta la app y la recarga al guardar
 cargo run --release             # versión optimizada
 cargo test
 cargo clippy --all-targets
+cargo test --test claude_real -- --ignored   # con Claude Code instalado; no usa tu cuenta
+cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee tu cuenta
 ```
 
 La recarga reinicia la app: corta las sesiones que tenga abiertas.
+
+Cómo está ordenado el código y dónde va cada cosa: [docs/arquitectura.md](docs/arquitectura.md).
 
 ## Diseño
 
@@ -44,26 +81,56 @@ mi-workspace/
   workspace.repos   una línea "<carpeta> <url>" por repo
   repos.sh          clone, pull y status, también sin la app
   CLAUDE.md         instrucciones compartidas para Claude
+  .claude/          ajustes compartidos de Claude Code, en settings.json
+  specs/            especificaciones por estado: backlog, in-progress y archive
   api/  web/ ...    los repos, ignorados por el .gitignore
 ```
 
 Los botones de clonar y de pull ejecutan `repos.sh` (o `workspace.sh`, si el workspace ya tiene
-uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
+uno) en una terminal, que queda en la lista de agentes. Abre solo workspaces en los que confíes: ese script corre en tu máquina.
+
+Al abrir un workspace que ya existe no cambia ningún archivo. Ningún repo puede usar la carpeta `specs`.
+
+Un workspace nuevo parte como repo de Git. Más detalles en [Conexión con GitHub](docs/conexion-github.md) y
+[Workspace en GitHub](docs/workspace-en-github.md).
+
+### Qué llega a cada repo
+
+Claude Code lee los ajustes solo de la carpeta donde parte la sesión, así que un repo no ve los del
+workspace. Cuando abres Claude en un repo desde RepoDeck, la app le pasa estos, si el repo no los define:
+
+- la atribución de commits, de PR y del enlace a la sesión, cada una por separado;
+- el modelo y el idioma en que responde Claude.
+
+Por ejemplo, para quitar la firma de los commits en todos los repos, en `.claude/settings.json`:
+
+```json
+{
+  "attribution": { "commit": "" }
+}
+```
+
+Lo que pongas en `.claude/settings.local.json` vale solo para ti y manda sobre lo compartido. Un cambio
+rige en las sesiones que abras después. Si abres `claude` en otra terminal, el repo no los recibe.
+
+Un repo que solo tiene `AGENTS.md` lo conserva: la app le pide a Claude que lea los dos archivos, salvo
+que ya hayas elegido otra cosa en tu configuración personal.
 
 ## Atajos
 
 | macOS | Linux | |
 |---|---|---|
-| ⌘T | Ctrl+Shift+T | Claude en la raíz del workspace |
-| ⌘W | Ctrl+Shift+W | Cerrar la pestaña |
-| ⌘1–9 | Ctrl+Shift+1–9 | Ir a una pestaña |
+| ⌘T | Ctrl+Shift+T | Nuevo agente |
+| ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
+| ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente |
+| Ctrl+Tab | Ctrl+Tab | Workspace siguiente |
 | Shift+Enter | Shift+Enter | Salto de línea en Claude |
 | Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
 
 ## Idiomas
 
-La app parte en el idioma del sistema, o en inglés si no lo trae. Se cambia arriba a la derecha en el
-inicio, o al pie de la barra lateral con un workspace abierto. La elección queda en tu computador.
+La app parte en el idioma del sistema, o en inglés si no lo trae. Se cambia en la bienvenida, en Ajustes, arriba a
+la derecha en el inicio o al pie de la barra lateral. La elección queda en tu computador.
 
 Cada idioma es un archivo de `locales/`. Para agregar uno:
 

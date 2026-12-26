@@ -11,7 +11,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use egui_system_font_provider::SystemFontProvider;
 use repodeck::app::App;
-use repodeck::terminal::{Command, Status, Terminal};
+use repodeck::services::terminal::{Command, Status, Terminal};
 
 use comun::{Saved, origin, wait};
 
@@ -58,35 +58,30 @@ fn clones_missing_repos_from_the_sidebar() {
     origin(&remote);
     let root = dir.path().join("ws");
     fs::create_dir(&root).unwrap();
-    let mut workspace = repodeck::workspace::Workspace::create(&root).unwrap();
+    let mut workspace = repodeck::core::workspace::Workspace::create(&root).unwrap();
     workspace.add_repo(remote.to_str().unwrap(), "").unwrap();
 
     let saved = Saved::with_language("es");
     let mut harness = comun::app(&saved, Some(root.clone()), [1200.0, 760.0]);
     assert!(wait(|| {
         harness.step();
-        harness
-            .query_by_label_contains("Clonar los que faltan (1)")
-            .is_some()
+        harness.query_by_label("Clonar el que falta").is_some()
     }));
-    harness
-        .get_by_label_contains("Clonar los que faltan")
-        .click();
+    harness.get_by_label("Clonar el que falta").click();
     assert!(wait(|| {
         harness.step();
-        harness.query_by_label("limpio").is_some()
+        harness.query_by_label("api. main, limpio").is_some()
     }));
     assert!(root.join("api/README.md").exists());
     assert!(
         harness
-            .query_by_label_contains("repos · clone (listo)")
+            .query_by_label("repos.sh clone. Terminó, todo el workspace")
             .is_some()
     );
-    assert!(harness.query_by_label("main").is_some());
 }
 
 /// Guarda una imagen de la ventana para mirarla:
-/// `REPODECK_WS=<workspace> REPODECK_CLICK=Claude cargo test --test app -- --ignored`
+/// `REPODECK_WS=<workspace> REPODECK_CLICK="Nuevo agente" cargo test --test app -- --ignored`
 #[test]
 #[ignore = "genera una captura, no comprueba nada"]
 fn screenshot() {
@@ -101,7 +96,7 @@ fn screenshot() {
                 .add_font_provider(Arc::new(SystemFontProvider::new()));
             cc.egui_ctx
                 .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-            App::new(&cc.egui_ctx, None, root)
+            App::new(&cc.egui_ctx, Some(&Saved::with_language("es")), root)
         });
     let settle = |harness: &mut Harness<'_, App>, seconds: u64| {
         let start = Instant::now();
@@ -111,9 +106,12 @@ fn screenshot() {
         }
     };
     settle(&mut harness, 1);
-    if let Ok(label) = std::env::var("REPODECK_CLICK") {
-        harness.get_all_by_label(&label).next().unwrap().click();
-        settle(&mut harness, 8);
+    for label in std::env::var("REPODECK_CLICK")
+        .iter()
+        .flat_map(|labels| labels.split('|'))
+    {
+        harness.get_all_by_label(label).next().unwrap().click();
+        settle(&mut harness, 3);
     }
     harness
         .render()
