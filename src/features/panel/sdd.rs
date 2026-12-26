@@ -307,12 +307,14 @@ impl SddSection {
                     style::title(ui, t!("sdd.turn_on_title"));
                     ui.label(t!("sdd.turn_on_detail"));
                     for path in &paths {
+                        ui.add_space(4.0);
                         ui.label(style::code(path.display().to_string()));
+                        style::rule(ui);
                     }
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                    style::buttons(ui, |ui| {
                         go = style::primary(ui, true, t!("sdd.turn_on")).clicked();
+                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
                     });
                 });
                 if go {
@@ -344,9 +346,9 @@ impl SddSection {
                         let lines = crate::core::diff::changes(&old, new, 2);
                         style::diff_view(ui, "versión nueva", &lines, height);
                     }
-                    ui.horizontal(|ui| {
-                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
+                    style::buttons(ui, |ui| {
                         go = style::primary(ui, true, t!("sdd.update")).clicked();
+                        close = style::secondary(ui, t!("confirm.cancel")).clicked();
                     });
                 });
                 if go {

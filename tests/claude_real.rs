@@ -291,7 +291,7 @@ fn a_conversation_writes_only_in_its_draft() {
         "claude".into(),
     ];
     let id = "11111111-2222-4333-8444-555555555555";
-    argv.extend(draft.arguments(&["--session-id", id], Some("crea una skill")));
+    argv.extend(draft.arguments(&["--session-id", id], Some("crea una skill"), None));
     let argv: Vec<_> = argv.iter().map(String::as_str).collect();
     let command = terminal::Command::direct("/usr/bin/env", &argv);
     let mut claude = Terminal::spawn(&eframe::egui::Context::default(), command, &ws).unwrap();

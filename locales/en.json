@@ -354,7 +354,7 @@
     "pick": "Choose the subagent's file",
     "only_reads": "Only read",
     "reads_and_runs": "Read and run commands",
-    "all_tools": "All of the agent's",
+    "all_tools": "Everything the agent can",
     "chosen_tools": "Choose one by one",
     "back": "Back to the list",
     "edit": "Edit %{name}",
@@ -365,9 +365,9 @@
     "review": "Review %{name} before loading it",
     "load": "Load subagent",
     "same_model": "The agent's model",
-    "when": "When Claude uses it",
+    "when": "When to use it",
     "when_hint": "Before opening a pull request",
-    "can_use": "What it can use",
+    "can_use": "What it can do",
     "tools": "Tools",
     "instructions": "Instructions",
     "full_instructions": "See the full instructions",
@@ -379,7 +379,13 @@
     "asks_mode": "It asks for its own permission mode",
     "mode_note": "If the session already accepts changes on its own, the session's mode applies.",
     "bypass_note": "It only applies if the session already uses that mode.",
-    "add": "Add a subagent"
+    "add": "Add a subagent",
+    "change": "Change it with Claude",
+    "tool_read": "Read files",
+    "tool_search": "Search",
+    "tool_edit": "Change files",
+    "tool_run": "Run commands",
+    "shared": "Shared with the team when you push the workspace."
   },
   "scripts": {
     "bad_name": "“%{name}” can't be the name: use letters, numbers, “-” or “_”, and end in .py, .sh or .rs",
@@ -405,7 +411,8 @@
     "load_detail": "It's copied to the workspace. Running it is another step.",
     "load": "Load script",
     "add": "Add a script",
-    "changed_outside": "It changed outside RepoDeck, so you review it before running it"
+    "changed_outside": "It changed outside RepoDeck, so you review it before running it",
+    "review_once": "If it doesn't change again, we won't ask you again."
   },
   "config": {
     "changed": "The file changed while you were editing it"
@@ -623,9 +630,9 @@
     "in_history": "It stays in the Git history, in case you need it later.",
     "not_text": "%{file} isn't a text file.",
     "can_run": "What it can run",
-    "runs_nothing": "Nothing on its own: it's only instructions",
+    "runs_nothing": "It doesn't run commands or use tools without asking you.",
     "uses_without_asking": "Uses without asking you",
-    "runs_when_used": "Runs every time it's used",
+    "runs_when_used": "Runs a command every time it is used",
     "brings_scripts": "Includes scripts",
     "brings_hooks": "Includes hooks, which run on their own",
     "brings_plugin": "Includes a plugin, which can add more tools",
@@ -633,7 +640,8 @@
     "choose_whole_version": "The file changed while you were editing it. Choose which one stays.",
     "see_changes": "See what changes",
     "suggestions": "Suggestions",
-    "more": "More options for %{name}"
+    "more": "More options for %{name}",
+    "copied_to": "Copied in full to %{folder} for the whole team. RepoDeck shows you what it brings and you decide whether to trust it."
   },
   "sdd": {
     "title": "Write the spec before the code (SDD)",
@@ -673,14 +681,14 @@
     "title": "Specs",
     "new": "New spec",
     "sdd_off": "SDD is off in this workspace",
-    "turn_on": "Go turn it on",
+    "turn_on": "Turn it on",
     "missing_folder": "The folder %{folder} doesn't exist",
-    "none": "No specs yet. Tell Claude your idea and it will write the first one with you.",
+    "none": "Tell Claude your idea and write the first one together.",
     "empty_backlog": "Ideas start here with their spec.",
     "empty_in_progress": "They move here when work starts.",
     "empty_archive": "They end up here when finished or dropped.",
     "unsorted": "Unsorted",
-    "ask_to_organize": "Ask Claude to organize them:",
+    "ask_to_organize": "Ask Claude to organize them",
     "copy": "Copy",
     "open_claude": "Open Claude",
     "unknown_folders": "We don't know which folder it belongs in",
@@ -698,15 +706,11 @@
     "no_status": "No status written",
     "no_spec_file": "It has no spec.md",
     "repeated": "It's in more than one folder",
-    "today": "today",
-    "days_ago": {
-      "one": "%{count} day ago",
-      "other": "%{count} days ago"
-    }
+    "in_folder": "in %{folder}"
   },
   "draft": {
     "guide": "You're in RepoDeck, an app that shows this conversation next to a draft. You help the person define something for their workspace, which is at %{root}.\n\nRules:\n- Read the workspace and its repos to understand how they work. Start with %{root}/CLAUDE.md, because it isn't loaded on its own.\n- Write only in %{dir}. RepoDeck shows the draft there and saves it to the workspace when the person accepts. Don't try to write in the workspace or any other folder.\n- If you're missing something that changes the result, ask before writing, with a few clear options. One question at a time.\n- Write the draft as soon as you have enough, and change it when asked. Read it again before changing it: the person edits it too.\n- Keep answers short, in the language they write to you in. Don't repeat the draft's content in the conversation.",
-    "guide_suggest": "You're going to suggest changes to the configuration. %{dir} holds a copy of CLAUDE.md, the instructions every session gets, and of settings.json, Claude Code's shared settings. Change only what the request needs there, and keep everything else as it is. If there's nothing to improve, say so and change nothing. settings.json has to stay valid JSON. Add permissions, hooks, MCP servers or environment variables only if asked.",
+    "guide_suggest": "You're going to suggest changes to the configuration. %{dir} holds a copy of CLAUDE.md, the instructions every session gets, and of settings.json, Claude Code's shared settings. Change only what the request needs there, and keep everything else as it is. If there's nothing to improve, say so and change nothing. settings.json has to stay valid JSON. Add permissions, hooks, MCP servers or environment variables only if asked. When you finish, also write %{dir}/resumen.json: a JSON object with the name of each file you changed and, in one short sentence, what changes. For example: {\"CLAUDE.md\": \"Adds two rules for commits.\"}.",
     "guide_skill": "You're going to create a Claude Code skill. Write it in %{dir}/<name>/SKILL.md, with a short lowercase name with hyphens. Its YAML header has name and description, and the description says what it does and when to use it. Then come the instructions, brief and specific to how their repos work. Add other files to that folder only if they help. Don't use allowed-tools, hooks or commands that run on their own unless asked.",
     "guide_agent": "You're going to create a Claude Code subagent. Write it in %{dir}/<name>.md, with a short lowercase name with hyphens. Its YAML header has name, description (when Claude uses it), tools and, if needed, model. Give it only the tools its work needs: if it reviews and changes nothing, only Read, Grep and Glob. If you propose more, say what for. The text has these three sections, with these exact headings: “## %{role}”, “## %{steps}” and “## %{result}”.",
     "guide_script": "You're going to create a script that runs from the workspace root. Write it in %{dir}, in a single .py, .sh or .rs file: choose the language that fits best, or the one they ask for. If they ask for another one, explain that the app runs those three and suggest one. Use only the standard library. The first comment says what it does in one sentence. You can't run it: check it carefully, and explain how to use it if it takes arguments.",
@@ -739,7 +743,6 @@
     "api_key": "This is charged to your API key",
     "api_key_detail": "Your terminal has ANTHROPIC_API_KEY, so this conversation may not use your plan.",
     "improve": "Suggest improvements to CLAUDE.md",
-    "improve_detail": "Or let Claude review it and propose what to change.",
     "improve_prompt": "Review the workspace's CLAUDE.md and suggest improvements: what's outdated, what's repeated and what's missing given how the repos work. If it's fine as it is, say so and change nothing.",
     "cannot_start": "We couldn't start the conversation",
     "cancel": "Cancel",
@@ -750,7 +753,6 @@
     "draft": "Draft",
     "working": "Claude is responding",
     "no_draft": "What Claude writes will show here. Answer on the left.",
-    "no_suggestions": "No changes to review yet. Claude answers on the left.",
     "not_ready": "The draft isn't ready yet",
     "nothing_yet": "Your files stay the same until you apply.",
     "does_not_run": "Saving it doesn't run it.",
@@ -769,12 +771,27 @@
     "review": "Review %{name} before saving",
     "same_lines": "%{file} changed while Claude was thinking, and the suggestion touches the same lines. Ask for it again.",
     "cannot_apply": "This suggestion can't be applied",
-    "include": "Include %{file}",
-    "include_anyway": "I understand and want to include %{file}",
+    "include": "Include",
+    "include_anyway": "I understand and want to include this file",
     "grants_allow": "Claude will be able to do more without asking. This applies to the whole team.",
     "grants_hooks": "Adds or changes something that runs on its own: a hook, a plugin or a command.",
     "grants_mcp": "Changes which MCP servers Claude can use.",
-    "grants_env": "Changes the environment variables of every session."
+    "grants_env": "Changes the environment variables of every session.",
+    "message": "Your message",
+    "reply": "Reply or ask for a change",
+    "ask_for_change": "Ask for a change",
+    "send": "Send",
+    "you": "You: %{text}",
+    "claude": "Claude: %{text}",
+    "reading": "Claude is reading your setup",
+    "one_change": "Claude suggests 1 change",
+    "many_changes": "Claude suggests %{count} changes",
+    "you_asked": "You asked: “%{text}”.",
+    "include_file": "Include %{file}",
+    "include_anyway_file": "I understand and want to include %{file}",
+    "back": "Back to %{place}",
+    "discard": "Discard",
+    "review_first": "Review before saving"
   },
   "error": {
     "terminal": "Couldn't open the terminal: %{err}",
@@ -1000,13 +1017,15 @@
   "restart": {
     "title": "Restart “%{name}”",
     "same": "Keep the same conversation",
-    "same_detail": "With the same model and permissions.",
+    "same_detail": "Claude comes back with the whole conversation, the same model and the same permissions.",
     "new": "Start over",
-    "new_detail": "Opens a new conversation. You can resume the previous one.",
-    "same_keeps": "Kept: the conversation and the files it already changed.",
-    "same_cuts": "Lost: whatever it's doing now and the permissions you gave for this session.",
-    "new_keeps": "Kept: the files it already changed, and the previous conversation stays saved.",
-    "new_cuts": "Lost: whatever it's doing now. Claude starts without knowing what you discussed."
+    "new_detail": "Opens a new conversation. The previous one is saved and you can resume it.",
+    "same_keeps": "the conversation and the files it already changed.",
+    "same_cuts": "whatever it's doing now and the permissions you gave for this session.",
+    "new_keeps": "the files it already changed, and the previous conversation stays saved.",
+    "new_cuts": "whatever it's doing now. Claude starts without knowing what you discussed.",
+    "keeps": "Kept:",
+    "cuts": "Lost:"
   },
   "closing": {
     "title": {

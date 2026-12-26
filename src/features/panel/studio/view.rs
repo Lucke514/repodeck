@@ -1,104 +1,82 @@
 //! Cómo se ve la conversación con su borrador.
 
-use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use eframe::egui::{
     self, Align, Context, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Ui,
+    accesskit::Role,
 };
 use rust_i18n::t;
 
 use super::super::review::{self, Editor};
-use super::super::{Cx, Note, Request, agents as agents_section};
-use super::READ_EVERY;
+use super::super::{Cx, Note, agents as agents_section};
 use super::talk::{Talk, What, new_lines};
 use crate::core::agents;
 use crate::core::diff;
-use crate::core::skills::{self, File, Review};
-use crate::services::draft::{Content, Goal, Grant, Suggestion};
+use crate::core::skills::{self, Review};
+use crate::services::draft::{Content, Goal};
+use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 impl Talk {
-    /// Los botones de arriba.
-    pub(super) fn actions(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+    /// Los botones de arriba. Devuelve si la persona quiere salir.
+    pub(super) fn actions(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) -> bool {
         let keys = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let by_key = self.saving.is_none() && ui.input_mut(|input| input.consume_shortcut(&keys));
-        if self.draft.goal == Goal::Suggest {
-            let count = self.chosen().len();
-            let text = match count {
-                0 => t!("studio.nothing_to_apply"),
-                1 => t!("studio.apply_one"),
-                _ => t!("studio.apply_many", count = count),
-            };
-            if style::primary(ui, count > 0, text).clicked() || (by_key && count > 0) {
-                self.apply(cx);
-            }
-            if style::secondary(ui, t!("studio.in_session")).clicked() {
-                *cx.request = Some(Request::Claude(self.prompt.clone()));
-            }
-            return;
+        if !self.is_ready() {
+            return style::secondary(ui, t!("studio.cancel")).clicked();
         }
         let text = match self.draft.goal {
-            Goal::Skill => t!("studio.save_skill"),
             Goal::Agent => t!("studio.save_agent"),
-            _ => t!("studio.save_script"),
+            Goal::Script { .. } => t!("studio.save_script"),
+            _ => t!("studio.save_skill"),
         };
-        let ready = matches!(self.content, Content::Skill(_) | Content::File { .. })
-            && self.editor.is_none();
-        if style::primary(ui, ready, text).clicked() || (by_key && ready) {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        if style::primary(ui, true, text).clicked() || by_key {
+            let seen = self.texts.clone();
             self.read();
-            self.review();
+            // Si Claude alcanzó a cambiarlo, la persona lo mira de nuevo.
+            if self.texts == seen && self.is_ready() {
+                self.error = None;
+                self.review();
+                // Lo nuevo ya se revisó al lado; de un cambio falta ver qué se pierde.
+                if self.draft.existing.is_none() && self.saving.is_some() {
+                    self.applied = self.keep(cx);
+                    if let Some(saving) = self.saving.take() {
+                        self.error = saving.error;
+                    }
+                }
+            }
         }
+        style::secondary(ui, t!("studio.discard")).clicked()
     }
 
     pub(super) fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, is_covered: bool) {
-        self.terminal.poll();
-        if self.read_at.elapsed() >= READ_EVERY {
-            self.read();
-        }
-        ui.ctx().request_repaint_after(READ_EVERY);
         let width = ui.available_width();
+        let is_free = !is_covered && self.saving.is_none() && self.editor.is_none();
         egui::Panel::left("conversación con Claude")
             .resizable(true)
-            .default_size(width * 0.55)
+            .default_size(width * 0.5)
             .size_range(320.0..=(width - 300.0).max(320.0))
-            .frame(Frame::new().inner_margin(Margin {
-                right: 12,
-                ..Margin::ZERO
-            }))
+            .frame(Frame::NONE)
             .show(ui, |ui| {
-                if !self.terminal.is_running() {
-                    let retry = t!("studio.retry");
-                    let detail = t!("studio.closed_detail");
-                    if style::notice(ui, colors().warn, t!("studio.closed"), detail, &[&retry])
-                        .is_some()
-                    {
-                        self.retry(ui.ctx(), cx);
-                    }
-                    ui.add_space(8.0);
-                }
-                let is_free = !is_covered && self.saving.is_none();
-                self.terminal
-                    .show(ui, egui::Id::unique("terminal del borrador"), is_free);
+                style::apply(ui);
+                self.conversation(ui, cx, is_free, 20);
             });
-        let beside = Margin {
-            left: 14,
-            ..Margin::ZERO
-        };
-        Frame::new().inner_margin(beside).show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .id_salt("borrador")
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.add_space(2.0);
+        egui::ScrollArea::vertical()
+            .id_salt("borrador")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
+                    style::apply(ui);
                     if let Some(err) = &self.error {
                         style::notice(ui, colors().error, t!("panel.not_saved"), err.clone(), &[]);
                         ui.add_space(8.0);
                     }
                     self.draft(ui);
                 });
-        });
+            });
     }
 
     /// Lo que Claude lleva escrito.
@@ -109,66 +87,72 @@ impl Talk {
             return;
         }
         let mut edit = None;
+        let title = match &self.content {
+            Content::File { name, .. } if self.draft.goal != Goal::Agent => name.clone(),
+            Content::Skill(_) if self.is_ready() => t!("studio.review_first").into_owned(),
+            _ => t!("studio.draft").into_owned(),
+        };
         ui.horizontal(|ui| {
-            style::heading(ui, t!("studio.draft"));
+            ui.spacing_mut().item_spacing.x = 10.0;
             if self.is_working {
-                ui.spinner();
-                ui.label(t!("studio.working"));
+                let icon = Icon::Working.show(ui);
+                style::name(&icon, Role::Status, &t!("studio.working"));
             }
+            style::heading(ui, title);
             let path = self.shown_file();
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if path.is_some() && style::secondary(ui, t!("panel.edit")).clicked() {
+                if path.is_some() && style::compact(ui, t!("panel.edit")).clicked() {
                     edit = path;
                 }
             });
         });
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         match &self.content {
-            Content::Empty => {
-                ui.label(match self.draft.goal {
-                    Goal::Suggest => t!("studio.no_suggestions"),
-                    _ => t!("studio.no_draft"),
-                });
+            Content::Empty | Content::Suggestions(_) => {
+                ui.label(t!("studio.no_draft"));
             }
             Content::Problem(err) => {
                 style::notice(ui, colors().error, t!("studio.not_ready"), err.clone(), &[]);
             }
             Content::Skill(skill) => {
-                ui.label(style::code(&skill.name));
-                let changed = |file: &File| {
-                    let path = Path::new(&skill.name).join(&file.path);
-                    let text = file.text.as_deref()?;
-                    Some(new_lines(&self.before, &path, text))
-                };
                 let mut file = self.file.min(skill.files.len() - 1);
-                review::files_with(ui, &skill.files, &mut file, height, &changed);
+                if skill.files.len() > 1 {
+                    let names = skill.files.iter().map(|file| file.path.display());
+                    let names: Vec<_> = names.map(|name| name.to_string()).collect();
+                    let names: Vec<_> = names.iter().map(|name| &name[..]).collect();
+                    if let Some(chosen) = style::small_choices(ui, &names, Some(file)) {
+                        file = chosen;
+                    }
+                    ui.add_space(8.0);
+                }
+                let shown = &skill.files[file];
                 self.file = file;
+                if let Some(text) = &shown.text {
+                    let path = Path::new(&skill.name).join(&shown.path);
+                    let new = new_lines(&self.before, &path, text);
+                    let is_markdown = shown.path.extension().is_some_and(|ext| ext == "md");
+                    style::draft_view(ui, text, &new, is_markdown);
+                } else {
+                    let name = shown.path.display();
+                    ui.label(t!("panel.not_text", file = name));
+                }
+                ui.add_space(8.0);
                 about_skill(ui, skill);
             }
             Content::File { name, text } => {
-                ui.label(style::code(name));
                 if self.draft.goal == Goal::Agent {
                     let agent = agents::parse(name.into(), text);
                     if let Some(problem) = &agent.problem {
                         style::notice(ui, colors().warn, problem.clone(), "", &[]);
+                        ui.add_space(8.0);
                     }
-                    agents_section::details(ui, &agent);
+                    agents_section::heading(ui, &agent);
+                    agents_section::details(ui, &agent, !self.is_working);
                 } else {
                     let new = new_lines(&self.before, Path::new(name), text);
-                    style::marked_file(ui, name, text, &new, height);
+                    style::draft_view(ui, text, &new, false);
+                    ui.add_space(8.0);
                     ui.label(t!("studio.does_not_run"));
-                }
-            }
-            Content::Suggestions(found) => {
-                ui.label(t!("studio.nothing_yet"));
-                ui.add_space(8.0);
-                for suggestion in found {
-                    let card = Card {
-                        left_out: &mut self.left_out,
-                        granted: &mut self.granted,
-                    };
-                    card.show(ui, suggestion);
-                    ui.add_space(12.0);
                 }
             }
         }
@@ -213,7 +197,33 @@ impl Talk {
         }
     }
 
-    /// La última revisión. Devuelve si quedó guardado.
+    /// Guarda lo que quedó quieto para revisarlo. Devuelve si se pudo.
+    fn keep(&mut self, cx: &mut Cx<'_>) -> bool {
+        let Some(saving) = &mut self.saving else {
+            return false;
+        };
+        let saved = match &saving.what {
+            What::Skill(skill) => self.draft.save_skill(skill),
+            What::File { name, text } => self.draft.save_file(name, text).map(|path| {
+                if matches!(self.draft.goal, Goal::Script { .. }) {
+                    cx.wrote(&path, text);
+                }
+            }),
+        };
+        match saved {
+            Ok(()) => {
+                *cx.note = Some(Note::saved(t!("panel.applies_later")));
+                self.saving = None;
+                true
+            }
+            Err(err) => {
+                saving.error = Some(err);
+                false
+            }
+        }
+    }
+
+    /// La última revisión de un cambio. Devuelve si quedó guardado.
     pub(super) fn confirm(&mut self, ctx: &Context, cx: &mut Cx<'_>) -> bool {
         let Some(saving) = &mut self.saving else {
             return false;
@@ -246,83 +256,17 @@ impl Talk {
                 style::notice(ui, colors().error, t!("panel.not_saved"), err.clone(), &[]);
             }
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
+            style::buttons(ui, |ui| {
                 save = style::primary(ui, true, t!("panel.save")).clicked();
                 close = style::secondary(ui, t!("studio.keep_talking")).clicked();
             });
         });
         if save {
-            let saved = match &saving.what {
-                What::Skill(skill) => self.draft.save_skill(skill),
-                What::File { name, text } => self.draft.save_file(name, text).map(|path| {
-                    if matches!(self.draft.goal, Goal::Script { .. }) {
-                        cx.wrote(&path, text);
-                    }
-                }),
-            };
-            match saved {
-                Ok(()) => {
-                    *cx.note = Some(Note::saved(t!("panel.applies_later")));
-                    self.saving = None;
-                    return true;
-                }
-                Err(err) => saving.error = Some(err),
-            }
+            return self.keep(cx);
         } else if close || modal.should_close() {
             self.saving = None;
         }
         false
-    }
-}
-
-/// Una sugerencia para un archivo, con sus cambios y si se incluye.
-struct Card<'a> {
-    left_out: &'a mut BTreeSet<PathBuf>,
-    granted: &'a mut BTreeSet<PathBuf>,
-}
-
-impl Card<'_> {
-    fn show(self, ui: &mut Ui, suggestion: &Suggestion) {
-        let path = suggestion.path.display().to_string();
-        let set = |set: &mut BTreeSet<PathBuf>, on: bool| {
-            if on {
-                set.insert(suggestion.path.clone());
-            } else {
-                set.remove(&suggestion.path);
-            }
-        };
-        ui.push_id(&path, |ui| {
-            ui.label(style::code(&path));
-            let lines = diff::changes(&suggestion.before, &suggestion.after, 2);
-            style::diff_view(ui, &path, &lines, 320.0);
-            if let Some(problem) = &suggestion.problem {
-                let title = t!("studio.cannot_apply");
-                style::notice(ui, colors().error, title, problem.clone(), &[]);
-            } else if suggestion.grants.is_empty() {
-                let mut on = !self.left_out.contains(&suggestion.path);
-                if ui
-                    .checkbox(&mut on, t!("studio.include", file = path))
-                    .changed()
-                {
-                    set(self.left_out, !on);
-                }
-            } else {
-                for grant in &suggestion.grants {
-                    let text = match grant {
-                        Grant::Allow => t!("studio.grants_allow"),
-                        Grant::Hooks => t!("studio.grants_hooks"),
-                        Grant::Mcp => t!("studio.grants_mcp"),
-                        Grant::Environment => t!("studio.grants_env"),
-                    };
-                    review::mark(ui, colors().warn, text, "");
-                }
-                let mut on = self.granted.contains(&suggestion.path);
-                let text = t!("studio.include_anyway", file = path);
-                if ui.checkbox(&mut on, text).changed() {
-                    set(self.granted, on);
-                }
-            }
-        });
     }
 }
 
