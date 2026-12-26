@@ -391,9 +391,9 @@ mod tests {
         let limit = Duration::from_secs(20);
         assert_eq!(read_changes(dir.path(), limit), Ok(None));
 
-        fs::write(dir.path().join(".git"), "gitdir: no-existe\n").unwrap();
+        fs::write(dir.path().join(".git"), "esto no apunta a nada\n").unwrap();
         let broken = read_changes(dir.path(), limit);
-        assert!(matches!(broken, Err(Failure::Git(err)) if err.contains("no-existe")));
+        assert!(matches!(broken, Err(Failure::Git(err)) if err.contains("invalid gitfile format")));
 
         let repo = tempfile::tempdir().unwrap();
         git(repo.path(), &["init", "-q"]);
