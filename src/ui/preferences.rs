@@ -18,21 +18,19 @@ impl Preferences {
     pub fn language_list(&mut self, ui: &mut Ui) {
         let current = i18n::current();
         let mut chosen_by_keyboard = false;
-        let picker = egui::ComboBox::from_id_salt("idioma")
-            .selected_text(i18n::name(&current))
-            .show_ui(ui, |ui| {
-                for code in i18n::available() {
-                    if ui
-                        .selectable_label(code == current, i18n::name(&code))
-                        .clicked()
-                    {
-                        chosen_by_keyboard = !ui.input(|i| i.pointer.any_click());
-                        self.set_language(ui.ctx(), code);
-                    }
+        let shown = i18n::name(&current);
+        let picker = style::list(ui, "idioma", style::Closed::Button, shown, |ui| {
+            for code in i18n::available() {
+                if ui
+                    .selectable_label(code == current, i18n::name(&code))
+                    .clicked()
+                {
+                    chosen_by_keyboard = !ui.input(|i| i.pointer.any_click());
+                    self.set_language(ui.ctx(), code);
                 }
-            })
-            .response
-            .on_hover_text(t!("language.label"));
+            }
+        })
+        .on_hover_text(t!("language.label"));
         if chosen_by_keyboard {
             // La opción desaparece con la lista; sin esto, el foco se iría a la terminal.
             picker.request_focus();
@@ -48,7 +46,7 @@ impl Preferences {
         let names: Vec<_> = codes.iter().map(|code| i18n::name(code)).collect();
         let names: Vec<_> = names.iter().map(String::as_str).collect();
         let on = codes.iter().position(|code| *code == current);
-        if let Some(index) = style::choices(ui, &names, on) {
+        if let Some(index) = style::segmented(ui, &names, on, 32.0) {
             self.set_language(ui.ctx(), codes[index].clone());
         }
     }

@@ -20,11 +20,32 @@ enum Block<'a> {
     Rule,
 }
 
+/// Con qué letra se escribe.
+#[derive(Clone, Copy)]
+struct Look {
+    size: f32,
+    family: fn() -> FontFamily,
+}
+
+/// Para leerlo como documento.
 pub fn show(ui: &mut Ui, text: &str) {
+    let family = || FontFamily::Proportional;
+    draw(ui, text, Look { size: 14.0, family });
+}
+
+/// Con letra de ancho fijo, como en la terminal.
+pub fn show_fixed(ui: &mut Ui, text: &str) {
+    let family = || FontFamily::Monospace;
+    draw(ui, text, Look { size: 13.0, family });
+}
+
+fn draw(ui: &mut Ui, text: &str, look: Look) {
     for (index, block) in blocks(text).into_iter().enumerate() {
         match block {
             Block::Heading(level, text) => {
+                let is_document = (look.family)() == FontFamily::Proportional;
                 let size = match level {
+                    _ if !is_document => look.size,
                     1 => 22.0,
                     2 => 18.0,
                     _ => 16.0,
@@ -32,22 +53,27 @@ pub fn show(ui: &mut Ui, text: &str) {
                 if index > 0 {
                     ui.add_space(8.0);
                 }
-                let job = inline(text, size, colors().strong, ui.available_width());
+                let job = inline(
+                    text,
+                    Look { size, ..look },
+                    colors().strong,
+                    ui.available_width(),
+                );
                 ui.label(job);
             }
             Block::Text(text) => {
-                ui.label(inline(&text, 14.0, colors().text, ui.available_width()));
+                ui.label(inline(&text, look, colors().text, ui.available_width()));
             }
             Block::Item(level, mark, text) => {
                 ui.horizontal_top(|ui| {
                     ui.add_space(16.0 * level as f32);
                     ui.label(style::strong(mark));
-                    let job = inline(&text, 14.0, colors().text, ui.available_width());
+                    let job = inline(&text, look, colors().text, ui.available_width());
                     ui.label(job);
                 });
             }
             Block::Quote(text) => {
-                let job = inline(&text, 14.0, colors().text, ui.available_width() - 14.0);
+                let job = inline(&text, look, colors().text, ui.available_width() - 14.0);
                 ui.indent(index, |ui| ui.label(job));
             }
             Block::Code(text) => {
@@ -55,7 +81,7 @@ pub fn show(ui: &mut Ui, text: &str) {
                     ui.add(egui::Label::new(style::code(text)).wrap());
                 });
             }
-            Block::Table(rows) => table(ui, index, &rows),
+            Block::Table(rows) => table(ui, index, &rows, look),
             Block::Rule => {
                 ui.separator();
             }
@@ -63,7 +89,7 @@ pub fn show(ui: &mut Ui, text: &str) {
     }
 }
 
-fn table(ui: &mut Ui, index: usize, rows: &[Vec<&str>]) {
+fn table(ui: &mut Ui, index: usize, rows: &[Vec<&str>], look: Look) {
     let columns = rows.iter().map(Vec::len).max().unwrap_or_default().max(1);
     let width = (ui.available_width() / columns as f32 - 16.0).max(90.0);
     egui::ScrollArea::horizontal()
@@ -82,7 +108,7 @@ fn table(ui: &mut Ui, index: usize, rows: &[Vec<&str>]) {
                         for cell in cells {
                             ui.vertical(|ui| {
                                 ui.set_max_width(width);
-                                ui.label(inline(cell, 14.0, color, width));
+                                ui.label(inline(cell, look, color, width));
                             });
                         }
                         ui.end_row();
@@ -184,16 +210,18 @@ fn cells(line: &str) -> Vec<&str> {
 
 /// Un tramo de texto con sus negritas, su código y sus enlaces. Un enlace muestra su texto: la spec
 /// se lee aquí, y no abre direcciones.
-fn inline(text: &str, size: f32, color: egui::Color32, width: f32) -> LayoutJob {
+fn inline(text: &str, look: Look, color: egui::Color32, width: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     for (kind, part) in spans(text) {
         let (family, color) = match kind {
-            Span::Plain => (FontFamily::Proportional, color),
-            Span::Strong => (FontFamily::Proportional, colors().strong),
+            Span::Plain => ((look.family)(), color),
+            Span::Strong => ((look.family)(), colors().strong),
             Span::Code => (FontFamily::Monospace, colors().warn),
         };
-        let size = if kind == Span::Code { size - 1.0 } else { size };
+        // Entre letras de otro ancho, la de ancho fijo se ve más grande.
+        let is_mixed = family != (look.family)();
+        let size = if is_mixed { look.size - 1.0 } else { look.size };
         let format = TextFormat::simple(FontId::new(size, family), color);
         job.append(part, 0.0, format);
     }

@@ -80,12 +80,17 @@ pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
     });
 }
 
-/// Markdown con color, para editarlo: `@archivo` en verde y el código en amarillo.
+/// Markdown con color, para editarlo: los títulos y las viñetas en azul, `@archivo` en verde y
+/// subrayado, y el código en amarillo.
 pub fn markdown(text: &str) -> LayoutJob {
     let font = FontId::monospace(13.0);
     let mut job = LayoutJob::default();
     let mut add = |text: &str, color| {
-        let format = egui::TextFormat::simple(font.clone(), color);
+        let mut format = egui::TextFormat::simple(font.clone(), color);
+        format.line_height = Some(20.0);
+        if color == colors().ok {
+            format.underline = egui::Stroke::new(1.0, color);
+        }
         job.append(text, 0.0, format);
     };
     let mut fenced = false;
@@ -97,8 +102,17 @@ pub fn markdown(text: &str) -> LayoutJob {
         } else if fenced {
             add(line, colors().warn);
         } else if start.starts_with('#') {
-            add(line, colors().strong);
+            add(line, colors().accent);
         } else {
+            let mut line = line;
+            if ["- ", "* ", "+ "]
+                .iter()
+                .any(|mark| start.starts_with(mark))
+            {
+                let (mark, rest) = line.split_at(line.len() - start.len() + 1);
+                add(mark, colors().accent);
+                line = rest;
+            }
             for (index, part) in split_code(line).into_iter().enumerate() {
                 if index % 2 == 1 {
                     add(part, colors().warn);
@@ -173,7 +187,8 @@ mod tests {
         let code = colored(text, colors().warn);
         assert_eq!(code[..2], ["`@b.md`", "``x`y``"]);
         assert_eq!(code[2..].concat(), "```\n@d.md\n```\n");
-        assert_eq!(colored("# `Título`\n", colors().strong), ["# `Título`\n"]);
+        assert_eq!(colored("# `Título`\n", colors().accent), ["# `Título`\n"]);
+        assert_eq!(colored("  - `uno`\n", colors().accent), ["  -"]);
         assert_eq!(colored("sin `cierre", colors().warn), [""; 0]);
     }
 }

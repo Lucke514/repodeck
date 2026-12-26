@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect,
-    Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong};
@@ -28,6 +28,15 @@ pub fn modal<T>(
             ui.set_width(width.min(ctx.content_rect().width() - 72.0));
             content(ui)
         })
+}
+
+/// Una línea de lado a lado de la pantalla, aunque el contenido tenga margen.
+pub fn rule_across(ui: &mut Ui) {
+    ui.add_space(4.0);
+    let y = ui.cursor().top();
+    let stroke = Stroke::new(1.0, colors().line);
+    ui.painter().hline(ui.clip_rect().x_range(), y, stroke);
+    ui.add_space(4.0);
 }
 
 pub fn card<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
@@ -86,6 +95,92 @@ pub fn trailing<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
         ui.with_layout(layout, content).inner
     };
     ui.horizontal(row).inner
+}
+
+/// La línea que separa dos filas, sin espacio propio.
+pub fn rule(ui: &mut Ui) {
+    let size = vec2(ui.available_width(), 1.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    ui.painter().rect_filled(rect, 0.0, colors().line);
+}
+
+/// Un marco punteado, para el lugar donde todavía no hay nada.
+pub fn blank(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let frame = Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        content(ui);
+    });
+    let rect = frame.response.rect.shrink(0.5);
+    let corners = [
+        rect.left_top(),
+        rect.right_top(),
+        rect.right_bottom(),
+        rect.left_bottom(),
+        rect.left_top(),
+    ];
+    let line = Stroke::new(1.0, colors().control_line);
+    ui.painter()
+        .extend(Shape::dashed_line(&corners, line, 4.0, 3.0));
+}
+
+/// Lo que hay a la izquierda y cómo agregar más a la derecha. Si no caben, uno bajo el otro.
+pub fn beside<S>(
+    ui: &mut Ui,
+    state: &mut S,
+    main: impl FnOnce(&mut Ui, &mut S),
+    side: impl FnOnce(&mut Ui, &mut S),
+) {
+    const MAIN: f32 = 480.0;
+    const SIDE: f32 = 280.0;
+    const GAP: f32 = 24.0;
+    let spare = ui.available_width() - MAIN - SIDE - GAP;
+    if spare < 0.0 {
+        main(ui, state);
+        ui.add_space(16.0);
+        card(ui, |ui| side(ui, state));
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = GAP;
+        ui.vertical(|ui| {
+            apply(ui);
+            ui.set_width((MAIN + spare / 2.0).floor());
+            main(ui, state);
+        });
+        ui.vertical(|ui| {
+            apply(ui);
+            card(ui, |ui| side(ui, state));
+        });
+    });
+}
+
+/// Una fila de una lista: qué es a la izquierda y sus acciones a la derecha, que ocupan `room`.
+/// Si no caben, van debajo.
+pub fn entry<T>(
+    ui: &mut Ui,
+    room: f32,
+    content: impl FnOnce(&mut Ui),
+    actions: impl FnOnce(&mut Ui) -> T,
+) -> T {
+    const GAP: f32 = 16.0;
+    let width = ui.available_width() - room - GAP;
+    let content = |ui: &mut Ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        content(ui);
+    };
+    if width < 200.0 {
+        ui.scope(content);
+        return ui.horizontal_wrapped(actions).inner;
+    }
+    let row = ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(width);
+            content(ui);
+        });
+        ui.add_space(GAP - ui.spacing().item_spacing.x);
+        actions(ui)
+    });
+    row.inner
 }
 
 /// Una fila que se marca completa, con una nota a la derecha.

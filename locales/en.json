@@ -104,7 +104,8 @@
       "other": "Clone the %{count} missing"
     },
     "no_repos": "No repos yet. Add the first one below.",
-    "configure": "Configure"
+    "configure": "Configure",
+    "in_progress": "%{count} in progress"
   },
   "add_repo": {
     "title": "Add repo",
@@ -377,7 +378,8 @@
     "uses_mcp": "It can use MCP servers",
     "asks_mode": "It asks for its own permission mode",
     "mode_note": "If the session already accepts changes on its own, the session's mode applies.",
-    "bypass_note": "It only applies if the session already uses that mode."
+    "bypass_note": "It only applies if the session already uses that mode.",
+    "add": "Add a subagent"
   },
   "scripts": {
     "bad_name": "“%{name}” can't be the name: use letters, numbers, “-” or “_”, and end in .py, .sh or .rs",
@@ -386,7 +388,7 @@
     "none_detail": "Keep the tasks you repeat across repos here.",
     "here": "Scripts in this workspace",
     "unknown_to_claude": "Claude doesn't know these scripts exist yet.",
-    "tell_claude": "Tell it in CLAUDE.md",
+    "tell_claude": "Tell Claude",
     "pick": "Choose the script",
     "other_kind": "RepoDeck doesn't run this kind of file.",
     "run": "Run",
@@ -401,7 +403,9 @@
     "no_cache": "We couldn't find where to keep compiled files on this computer.",
     "load_title": "Load %{name}",
     "load_detail": "It's copied to the workspace. Running it is another step.",
-    "load": "Load script"
+    "load": "Load script",
+    "add": "Add a script",
+    "changed_outside": "It changed outside RepoDeck, so you review it before running it"
   },
   "config": {
     "changed": "The file changed while you were editing it"
@@ -628,13 +632,13 @@
     "no_hooks_or_plugin": "No hooks or plugins",
     "choose_whole_version": "The file changed while you were editing it. Choose which one stays.",
     "see_changes": "See what changes",
-    "suggestions": "Suggestions"
+    "suggestions": "Suggestions",
+    "more": "More options for %{name}"
   },
   "sdd": {
-    "title": "Spec-driven development",
-    "detail": "Claude writes and approves the spec with you before the code, and keeps it in specs.",
-    "on": "On for the whole team",
-    "off": "Off for the whole team",
+    "title": "Write the spec before the code (SDD)",
+    "on": "On",
+    "off": "Off",
     "missing": "The %{name} skill is missing",
     "missing_detail": "SDD is on, but its folder isn't in the workspace.",
     "put_back": "Put it back",
@@ -643,13 +647,11 @@
     "versions": "Yours: %{mine}. The workspace's: %{theirs}.",
     "newer": "There's a newer version of spec-driven: %{version}",
     "newer_detail": "You see which files change before accepting.",
-    "which_skill": "SDD skill",
-    "no_others": "To use another one, load it in the skills section first.",
-    "load_another": "Go to skills",
-    "where_specs": "Which folder does it keep each state's specs in?",
+    "which_skill": "Skill",
+    "load_another": "Load another",
+    "where_specs": "Where does it keep its specs?",
     "no_folder": "No folder",
     "outside": "It has to be a folder in this workspace",
-    "use_this": "Use this skill",
     "turn_on_title": "Turn on SDD",
     "turn_on_detail": "This gets added. Your files don't change.",
     "turn_on": "Turn on",
@@ -658,7 +660,14 @@
     "update": "Update",
     "backlog": "Backlog",
     "in_progress": "In progress",
-    "archive": "Archived"
+    "archive": "Archived",
+    "use": "Use SDD in this workspace",
+    "ours_detail": "The one RepoDeck brings",
+    "other": "Another skill",
+    "other_detail": "One you load in this workspace",
+    "choose_one": "Choose one from this workspace",
+    "stay": "Your specs stay where they are.",
+    "for_all": "Applies to the whole team, in the sessions you open from now on."
   },
   "specs": {
     "title": "Specs",
@@ -870,7 +879,7 @@
   "work": {
     "new_agent": "New agent",
     "agents": "Agents",
-    "no_agents": "None open.",
+    "no_agents": "None yet",
     "open_terminal": "Open a shell in the workspace",
     "terminal": "Shell",
     "untitled": "Claude",
@@ -912,6 +921,43 @@
     "pair": "View two at once",
     "unpair": "Remove “%{title}” from view",
     "effort": "%{effort} effort"
+  },
+  "chat": {
+    "title": "Conversation",
+    "trust": "Answer here. Claude Code asks you to trust this folder.",
+    "only_there": "Answer here. Claude Code asks something that can only be answered in its terminal.",
+    "back": "Back to the conversation",
+    "earlier": "Show earlier",
+    "interrupted": "You interrupted Claude",
+    "read": "Read",
+    "search": "Search",
+    "edit": "Edit",
+    "run": "Run",
+    "in": "in %{folder}",
+    "plan": "My plan:",
+    "no_errors": "no errors",
+    "failed": "ended with an error",
+    "copy": "Copy",
+    "all": "Show all",
+    "less": "Show less",
+    "missing": {
+      "one": "1 more line",
+      "other": "%{count} more lines"
+    },
+    "yes": "Yes",
+    "yes_in_session": "Yes, and don't ask again in this session",
+    "no": "No, tell me what to change",
+    "other_answer": "Write another answer",
+    "answer": "Answer",
+    "ask_edit": "Edit {}?",
+    "ask_read": "Read {}?",
+    "ask_run": "Run {}?",
+    "ask_search": "Search {}?",
+    "ask_plan": "Go ahead with this plan?",
+    "ask_other": "Use {}?",
+    "hint": "Write to continue",
+    "hint_permission": "Choose an option or write to answer",
+    "hint_question": "Choose an option or write your answer"
   },
   "settings": {
     "title": "Only for this agent",
@@ -976,7 +1022,14 @@
     "title": "What are we working on?",
     "none_open": "There are no open agents in this workspace.",
     "what": "What do you want it to do?",
-    "hint": "Tell Claude what you need, or leave it empty and write later",
+    "hint": "Tell Claude what you need",
+    "example": "Add the currency field to orders and show it on the web",
+    "settings": "Model, effort and permissions",
+    "usual_settings": "The usual settings",
+    "note": {
+      "one": "You can leave the request empty and write it in the session. In the whole workspace, Claude sees %{count} repo.",
+      "other": "You can leave the request empty and write it in the session. In the whole workspace, Claude sees all %{count} repos."
+    },
     "where": "Where it works",
     "whole": "The whole workspace",
     "from_workspace": "%{name}, from the workspace",

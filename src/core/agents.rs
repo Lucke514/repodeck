@@ -34,6 +34,8 @@ pub struct Agent {
     /// `None`: no las limita, así que tiene todas.
     pub tools: Option<Vec<String>>,
     pub model: Option<String>,
+    /// Con qué color lo muestra Claude Code.
+    pub color: Option<String>,
     pub body: String,
     /// Por qué Claude Code lo ignora.
     pub problem: Option<String>,
@@ -109,6 +111,7 @@ pub fn parse(file: PathBuf, text: &str) -> Agent {
         None => {}
     }
     agent.model = text("model").map(str::to_owned);
+    agent.color = text("color").map(str::to_owned);
     agent.tools = fields.get("tools").map(|tools| words(Some(tools)));
     agent
 }
