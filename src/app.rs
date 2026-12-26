@@ -18,6 +18,7 @@ use crate::panel::{self, Panel};
 use crate::profile::{self, Profile};
 use crate::repo_picker::{Picker, Request, UrlForm};
 use crate::scripts::Reviewed;
+use crate::signin::{Outcome, SignIn};
 use crate::specs_view::{self, SpecsView};
 use crate::style;
 use crate::terminal::{Command, Terminal};
@@ -26,8 +27,10 @@ use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
 use crate::work::closing::{self, Restart};
 use crate::work::new_agent::{self, Form};
+use crate::work::profile_card::{self, Card};
 use crate::work::{
-    Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, repo, settings, sidebar, tabs,
+    Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings,
+    sidebar, tabs,
 };
 use crate::workspace::{NewRepo, Workspace, check_folders};
 
@@ -37,6 +40,9 @@ const LANGUAGE_KEY: &str = "language";
 const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
+
+/// Con menos espacio que esto, dos agentes no caben uno al lado del otro.
+const MIN_FOR_TWO: f32 = 760.0;
 
 /// Lo que se pide desde el inicio.
 enum HomeAction {
@@ -51,6 +57,7 @@ enum Dialog {
     Settings { id: u64, options: Options },
     Restart { id: u64, over: bool },
     Closing(Closing),
+    SignIn(SignIn),
 }
 
 type PickFolder = Box<dyn FnMut(&str, bool) -> Option<PathBuf>>;
@@ -120,6 +127,12 @@ pub struct App {
     /// Qué scripts revisó la persona en este computador.
     reviewed: Reviewed,
     dialog: Option<Dialog>,
+    /// Se ven los agentes de todos los workspaces, en lugar del de `front`.
+    all: bool,
+    /// El agente que se ve junto al del workspace a la vista.
+    aside: Option<u64>,
+    /// La tarjeta del perfil, si está abierta.
+    card: Option<Card>,
     next_id: u64,
     /// En el inicio. Los de un workspace van en el suyo.
     error: Option<String>,
@@ -172,6 +185,9 @@ impl App {
                 .and_then(|storage| eframe::get_value(storage, REVIEWED_KEY))
                 .unwrap_or_default(),
             dialog: None,
+            all: false,
+            aside: None,
+            card: None,
             next_id: 0,
             error: None,
             quitting: false,
@@ -194,6 +210,7 @@ impl App {
             }
         };
         self.error = None;
+        self.all = false;
         self.recents.retain(|path| *path != workspace.root);
         self.recents.insert(0, workspace.root.clone());
         self.recents.truncate(MAX_RECENTS);
@@ -227,6 +244,7 @@ impl App {
         desk.sessions.push(Session::new(id, work, repo));
         desk.view = View::Session(id);
         desk.error = None;
+        self.all = false;
         self.next_id += 1;
     }
 
@@ -278,13 +296,49 @@ impl App {
         }
     }
 
+    /// Los dos agentes a la vista, si se están viendo dos.
+    fn pair(&self) -> Option<(u64, u64)> {
+        let shown = self.desks.get(self.front?)?.shown()?.id;
+        let aside = self.aside?;
+        let exists = self.desks.iter().any(|desk| desk.session(aside).is_some());
+        (exists && shown != aside && !self.all).then_some((shown, aside))
+    }
+
+    /// Las sesiones que la persona está mirando.
+    fn visible(&self) -> Vec<u64> {
+        if self.all {
+            return Vec::new();
+        }
+        if let Some((left, right)) = self.pair() {
+            return vec![left, right];
+        }
+        let desk = self.front.and_then(|front| self.desks.get(front));
+        let shown = desk.and_then(Desk::shown);
+        shown.map(|session| session.id).into_iter().collect()
+    }
+
+    /// Saca una de la vista doble, y queda la otra.
+    fn unpair(&mut self, id: u64) {
+        if let Some((left, right)) = self.pair() {
+            self.aside = None;
+            if id == left {
+                self.select(right);
+            }
+        }
+    }
+
     fn select(&mut self, id: u64) {
+        if self.aside == Some(id) {
+            // Ya estaba a un lado: cambian de lugar.
+            self.aside = self.pair().map(|(left, _)| left);
+        }
         let found = self
             .desks
             .iter()
             .position(|desk| desk.session(id).is_some());
         if let Some(index) = found {
             self.front = Some(index);
+            self.all = false;
             self.desks[index].view = View::Session(id);
         }
     }
@@ -344,8 +398,14 @@ impl App {
             return;
         };
         match action {
-            Action::Home => self.front = None,
-            Action::Show(index) if index < self.desks.len() => self.front = Some(index),
+            Action::Home => {
+                self.front = None;
+                self.all = false;
+            }
+            Action::Show(index) if index < self.desks.len() => {
+                self.front = Some(index);
+                self.all = false;
+            }
             Action::Show(_) => {}
             Action::Close(target) => {
                 if closing::interrupted(&self.desks, target).is_empty() {
@@ -354,8 +414,18 @@ impl App {
                     self.dialog = Some(Dialog::Closing(target));
                 }
             }
+            Action::ShowAll => self.all = true,
             Action::Select(id) => self.select(id),
+            Action::Pair(id) => self.aside = Some(id),
+            Action::Unpair(id) => self.unpair(id),
+            Action::EnterSidebar => {
+                if let Some(desk) = self.desk() {
+                    desk.enter_sidebar = true;
+                }
+            }
             Action::AskNew(repo) => {
+                // Desde la vista de todos puede no haber uno a la vista.
+                self.front = self.front.or((!self.desks.is_empty()).then_some(0));
                 if let Some(desk) = self.desk() {
                     self.dialog = Some(Dialog::New(Form::new(desk, repo)));
                 }
@@ -460,6 +530,7 @@ impl App {
     fn close(&mut self, ctx: &Context, target: Closing) {
         match target {
             Closing::Session(id) => {
+                self.unpair(id);
                 for desk in &mut self.desks {
                     desk.close(id);
                 }
@@ -666,13 +737,23 @@ impl App {
         let Some(desk) = self.front.and_then(|front| self.desks.get(front)) else {
             return;
         };
+        if pressed(mods, Key::B) {
+            actions.push(Action::EnterSidebar);
+        }
         if pressed(mods, Key::T) {
             actions.push(Action::AskNew(None));
         }
-        if let Some(session) = desk.shown()
+        let focused = ctx.memory(|memory| memory.focused());
+        let visible = self.visible();
+        // De dos a la vista, el que tiene el teclado.
+        let current = visible
+            .iter()
+            .find(|id| focused == Some(agent::keyboard(**id)))
+            .or(visible.first());
+        if let Some(id) = current
             && pressed(mods, Key::W)
         {
-            actions.push(Action::Close(Closing::Session(session.id)));
+            actions.push(Action::Close(Closing::Session(*id)));
         }
         let digits = [
             Key::Num1,
@@ -757,6 +838,63 @@ impl App {
         });
     }
 
+    /// Dos agentes, uno al lado del otro.
+    fn show_pair(
+        &mut self,
+        ui: &mut Ui,
+        pair: (u64, u64),
+        interactive: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let rect = ui.available_rect_before_wrap();
+        let (left, right) = rect.split_left_right_at_fraction(0.5);
+        let look = agent::Look {
+            interactive,
+            is_half: true,
+            others: &[],
+        };
+        for (id, half) in [(pair.0, left), (pair.1, right)] {
+            let mut desks = self.desks.iter_mut();
+            if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
+                let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
+                ui.scope_builder(half, |ui| agent::show(ui, desk, id, &look, actions));
+            }
+        }
+        let line = egui::Stroke::new(1.0, colors().line);
+        ui.painter().vline(rect.center().x, rect.y_range(), line);
+    }
+
+    /// Los demás agentes, para ver uno a la vez que `id`.
+    fn others(&self, id: u64) -> Vec<agent::Other> {
+        let sessions = self
+            .desks
+            .iter()
+            .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)));
+        sessions
+            .filter(|(_, session)| session.id != id && session.claude().is_some())
+            .map(|(desk, session)| agent::Other {
+                id: session.id,
+                title: session.title(),
+                place: format!("{}, {}", desk.workspace.name(), session.place()),
+            })
+            .collect()
+    }
+
+    /// El pie de la barra lateral: quién usa la app y en qué idioma.
+    fn footer(
+        ui: &mut Ui,
+        profile: &Profile,
+        photo: Option<&TextureHandle>,
+        card: Option<&mut Card>,
+        actions: &mut Vec<Action>,
+    ) -> Option<profile_card::Request> {
+        style::trailing(ui, |ui| {
+            language_picker(ui, actions);
+            let width = ui.available_width();
+            profile_card::show(ui, width, profile, photo, card)
+        })
+    }
+
     /// La pantalla de un workspace: su barra lateral y lo que se eligió ver.
     fn show_desk(
         &mut self,
@@ -766,22 +904,57 @@ impl App {
         actions: &mut Vec<Action>,
     ) {
         let desk = &mut self.desks[index];
+        let mut asked = None;
         egui::Panel::left("repos")
             .default_size(272.0)
             .min_size(220.0)
             .show(ui, |ui| {
                 let mut footer = |ui: &mut Ui, actions: &mut Vec<Action>| {
-                    style::trailing(ui, |ui| language_picker(ui, actions));
+                    let (photo, card) = (self.photo.as_ref(), self.card.as_mut());
+                    asked = Self::footer(ui, &self.profile, photo, card, actions);
                 };
                 sidebar::show(ui, desk, &mut footer, actions);
             });
+        match asked {
+            Some(profile_card::Request::Open) => {
+                self.card = Some(Card::open(ui.ctx(), &self.environment.tools));
+            }
+            Some(profile_card::Request::Close) => self.card = None,
+            Some(profile_card::Request::Connect) => {
+                self.card = None;
+                let signin = SignIn::start(ui.ctx(), &self.environment.tools);
+                self.dialog = Some(Dialog::SignIn(signin));
+            }
+            None => {}
+        }
         let frame = egui::Frame::new().fill(colors().panel);
         let content = egui::CentralPanel::default().frame(frame);
+        let fits_two = ui.available_width() >= MIN_FOR_TWO;
+        if let Some(pair) = self.pair() {
+            if fits_two {
+                content.show(ui, |ui| self.show_pair(ui, pair, interactive, actions));
+                return;
+            }
+            // Al achicarse la ventana queda el que tiene el teclado.
+            let right = agent::keyboard(pair.1);
+            let has_right = ui.memory(|memory| memory.has_focus(right));
+            self.unpair(if has_right { pair.0 } else { pair.1 });
+        }
+        let index = self.front.unwrap_or(index);
+        let shown = self.desks[index].shown().map(|session| session.id);
+        let others = shown.filter(|_| fits_two).map(|id| self.others(id));
+        let others = others.unwrap_or_default();
+        let desk = &mut self.desks[index];
         content.show(ui, |ui| match &mut desk.view {
             _ if desk.is_gone => agent::gone(ui, desk),
             View::Session(id) => {
                 let id = *id;
-                agent::show(ui, desk, id, interactive, actions);
+                let look = agent::Look {
+                    interactive,
+                    is_half: false,
+                    others: &others,
+                };
+                agent::show(ui, desk, id, &look, actions);
             }
             View::Repo(name) => {
                 let name = name.clone();
@@ -827,6 +1000,12 @@ impl App {
                         false
                     }
                     Some(settings::Answer::Cancel) => false,
+                    Some(settings::Answer::Workspace) => {
+                        let mut desks = self.desks.iter();
+                        self.front = desks.position(|desk| desk.session(id).is_some());
+                        actions.push(Action::Configure(panel::Section::Permissions));
+                        false
+                    }
                     None => true,
                 }
             }
@@ -845,6 +1024,15 @@ impl App {
                     }
                 }
                 false
+            }
+            Dialog::SignIn(signin) => {
+                let tools = &self.environment.tools;
+                let modal = style::modal(ctx, "conectar", 520.0, |ui| signin.show(ui, tools));
+                if modal.inner == Outcome::Done {
+                    self.connection.check(ctx, tools);
+                    self.card = Some(Card::open(ctx, tools));
+                }
+                modal.inner == Outcome::Pending
             }
             Dialog::Closing(target) => {
                 let target = *target;
@@ -919,11 +1107,9 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.receive(ctx);
-        let front = self.front;
+        let visible = self.visible();
         let mut tool_failed = false;
-        for (index, desk) in self.desks.iter_mut().enumerate() {
-            let shown = desk.shown().map(|session| session.id);
-            let visible: Vec<_> = shown.filter(|_| front == Some(index)).into_iter().collect();
+        for desk in &mut self.desks {
             tool_failed |= desk.poll(ctx, &visible);
         }
         if tool_failed {
@@ -972,10 +1158,16 @@ impl eframe::App for App {
             if !self.desks.is_empty() {
                 let frame = egui::Frame::new().fill(colors().panel);
                 egui::Panel::top("workspaces").frame(frame).show(ui, |ui| {
-                    tabs::show(ui, &self.desks, self.front, &mut actions);
+                    let front = self.front.filter(|_| !self.all);
+                    tabs::show(ui, &self.desks, front, self.all, &mut actions);
                 });
             }
             match self.front {
+                _ if self.all && !self.desks.is_empty() => {
+                    let frame = egui::Frame::new().fill(colors().panel);
+                    let content = egui::CentralPanel::default().frame(frame);
+                    content.show(ui, |ui| overview::show(ui, &self.desks, &mut actions));
+                }
                 Some(index) => self.show_desk(ui, index, interactive, &mut actions),
                 None => self.show_home(ui, &mut actions),
             }

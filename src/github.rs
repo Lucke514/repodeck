@@ -144,6 +144,28 @@ pub fn account(tools: &Tools) -> Result<Account, Failure> {
     parse(output.text().trim())
 }
 
+/// Lo que la tarjeta del perfil muestra y RepoDeck no guarda.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Details {
+    pub bio: Option<String>,
+    pub public_repos: usize,
+    pub followers: usize,
+    #[serde(skip)]
+    pub organizations: Vec<String>,
+}
+
+pub fn details(tools: &Tools) -> Result<Details, Failure> {
+    let args = ["user", "--jq", "{bio, public_repos, followers}"];
+    let output = api(tools, &args, |_| true)?;
+    let mut details: Details = parse(output.text().trim())?;
+    let args = ["--paginate", "user/orgs?per_page=100", "--jq", ".[].login"];
+    // Una sesión sin permiso para verlas muestra el resto igual.
+    if let Ok(output) = api(tools, &args, |_| true) {
+        details.organizations = output.text().lines().map(str::to_owned).collect();
+    }
+    Ok(details)
+}
+
 /// Todos los repos a los que la cuenta tiene acceso, a medida que llegan. `on_repo` responde si
 /// todavía los quiere.
 pub fn repos(tools: &Tools, mut on_repo: impl FnMut(Listed) -> bool) -> Result<(), Failure> {

@@ -6,7 +6,7 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Action, Closing, Desk};
+use super::{Action, Closing, Desk, overview};
 use crate::i18n;
 use crate::icons::Icon;
 use crate::style;
@@ -15,7 +15,14 @@ use crate::theme::colors;
 const HEIGHT: f32 = 44.0;
 
 /// `front` es el workspace a la vista; ninguno, en el inicio.
-pub fn show(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut Vec<Action>) {
+/// `all` si se ven los agentes de todos los workspaces.
+pub fn show(
+    ui: &mut Ui,
+    desks: &[Desk],
+    front: Option<usize>,
+    all: bool,
+    actions: &mut Vec<Action>,
+) {
     ui.spacing_mut().item_spacing.x = 0.0;
     ui.horizontal(|ui| {
         ui.set_height(HEIGHT);
@@ -23,22 +30,70 @@ pub fn show(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut Vec
         if home.on_hover_text(t!("tabs.home")).clicked() {
             actions.push(Action::Home);
         }
-        egui::ScrollArea::horizontal()
-            .id_salt("workspaces")
-            .show(ui, |ui| {
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    for (index, desk) in desks.iter().enumerate() {
-                        ui.push_id(&desk.workspace.root, |ui| {
-                            tab(ui, desk, index, front == Some(index), actions);
-                        });
-                    }
-                    let add = Icon::Add.button(ui, &t!("tabs.open_other"));
-                    if add.clicked() {
-                        actions.push(Action::Home);
-                    }
-                });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_space(12.0);
+            if all_agents(ui, overview::waiting(desks), all).clicked() {
+                actions.push(Action::ShowAll);
+            }
+            ui.add_space(12.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                workspaces(ui, desks, front, actions);
             });
+        });
     });
+}
+
+fn workspaces(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut Vec<Action>) {
+    egui::ScrollArea::horizontal()
+        .id_salt("workspaces")
+        .show(ui, |ui| {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                for (index, desk) in desks.iter().enumerate() {
+                    ui.push_id(&desk.workspace.root, |ui| {
+                        tab(ui, desk, index, front == Some(index), actions);
+                    });
+                }
+                let add = Icon::Add.button(ui, &t!("tabs.open_other"));
+                if add.clicked() {
+                    actions.push(Action::Home);
+                }
+            });
+        });
+}
+
+/// El acceso a los agentes de todos los workspaces, con cuántos esperan.
+fn all_agents(ui: &mut Ui, waiting: usize, on: bool) -> Response {
+    let text = t!("overview.title");
+    let font = FontId::proportional(14.0);
+    let name = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), font, colors().strong);
+    let badge = if waiting > 0 { 26.0 } else { 0.0 };
+    let size = vec2(name.size().x + badge + 24.0, 32.0);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| {
+        let label = match waiting {
+            0 => text.to_string(),
+            count => format!("{text}, {}", i18n::count("tabs.waiting", count)),
+        };
+        WidgetInfo::selected(Role::Button, true, on, label)
+    });
+    let color = if on {
+        colors().selected
+    } else {
+        colors().button
+    };
+    let painter = ui.painter();
+    painter.rect_filled(rect, 6.0, color);
+    let middle = rect.center().y;
+    let right = rect.left() + 12.0 + name.size().x;
+    let at = pos2(rect.left() + 12.0, middle - name.size().y / 2.0);
+    painter.galley(at, name, colors().strong);
+    if waiting > 0 {
+        style::counter(painter, pos2(right + 17.0, middle), waiting);
+    }
+    style::focus_ring(ui, rect, &response);
+    response
 }
 
 fn brand(ui: &mut Ui) -> Response {

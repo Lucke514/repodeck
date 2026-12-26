@@ -13,6 +13,7 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
+use repodeck::profile::Profile;
 use tempfile::TempDir;
 
 use comun::github::Computer;
@@ -449,12 +450,116 @@ fn everything_works_without_a_mouse() {
 /// Guarda imágenes de la pantalla para compararlas con el diseño:
 /// `cargo test --test work -- --ignored`
 #[test]
+fn all_the_agents_are_together_and_each_can_be_handled_from_its_row() {
+    let setup = Setup::new();
+    let first = setup.workspace("uno", &["api"]);
+    let second = setup.workspace("dos", &["web"]);
+    let mut harness = setup.open(&first);
+    start(&mut harness, "Moneda", Some("api"));
+    setup.order("api", "permiso");
+    click(&mut harness, "Abrir otro workspace");
+    setup.computer.will_pick(&second);
+    click(&mut harness, "Abrir workspace");
+    start(&mut harness, "Pagos", Some("web"));
+    setup.order("web", "trabaja");
+
+    click(&mut harness, "Todos los agentes, 1 agente te espera");
+    for text in ["Te esperan", "Trabajando", "Pide permiso", "uno", "recién"] {
+        expect(&mut harness, text);
+    }
+    assert!(!has(&harness, "Terminaron"));
+
+    click(&mut harness, "Detener, Pagos");
+    expect(&mut harness, "Terminaron");
+    click(&mut harness, "Retomar, Pagos");
+    let arguments = setup.arguments(&mut harness, "web", 2);
+    assert!(value_after(&arguments, "--resume").is_some());
+    assert!(has(&harness, "Te esperan"), "sigue en la misma vista");
+
+    // Va al agente, aunque sea de otro workspace.
+    click(&mut harness, "Ir, Moneda");
+    expect(&mut harness, "api, rama main");
+}
+
+#[test]
+fn two_agents_of_different_workspaces_are_seen_at_once() {
+    let setup = Setup::new();
+    let first = setup.workspace("uno", &["api"]);
+    let second = setup.workspace("dos", &["web"]);
+    let mut harness = setup.open(&first);
+    start(&mut harness, "Moneda", Some("api"));
+    assert!(!has(&harness, "Ver dos a la vez"), "no hay con quién");
+    click(&mut harness, "Abrir otro workspace");
+    setup.computer.will_pick(&second);
+    click(&mut harness, "Abrir workspace");
+    start(&mut harness, "Pagos", Some("web"));
+
+    let pair = |harness: &mut Harness<'_, App>| {
+        click(harness, "Ver dos a la vez");
+        click(harness, "Moneda. uno, api");
+        expect(harness, "uno, api");
+        expect(harness, "dos, web");
+    };
+    pair(&mut harness);
+    click(&mut harness, "Sacar «Moneda» de la vista");
+    expect(&mut harness, "web, rama main");
+    // Al sacarlo no se detiene.
+    click(&mut harness, "uno");
+    expect(&mut harness, &row("Moneda", "Sin actividad, api"));
+    click(&mut harness, "dos");
+
+    pair(&mut harness);
+    click(&mut harness, "Sacar «Pagos» de la vista");
+    expect(&mut harness, "api, rama main");
+    click(&mut harness, "dos");
+    pair(&mut harness);
+    // Ya no caben los dos: queda el de la izquierda, que tiene el teclado.
+    harness.set_size([900.0, 700.0].into());
+    expect(&mut harness, "web, rama main");
+    assert!(!has(&harness, "Ver dos a la vez"));
+}
+
+#[test]
+fn everything_is_reached_with_the_keyboard() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "Moneda", Some("api"));
+    let mods = if cfg!(target_os = "macos") {
+        Modifiers::COMMAND
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    // La terminal se queda con Tab; este atajo sale de ella.
+    harness.key_press_modifiers(mods, Key::B);
+    harness.run_steps(3);
+    let new = harness.get_all_by_label("Nuevo agente").next().unwrap();
+    assert!(new.is_focused());
+    harness.key_press(Key::Tab);
+    harness.run_steps(3);
+    assert!(harness.get_by_label("Specs").is_focused());
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    assert!(!harness.get_by_label("Specs").is_focused());
+}
+
+#[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn screenshots() {
     let setup = Setup::new();
     let root = setup.workspace("mi-workspace", &["api", "web", "landing", "infra"]);
     fs::write(root.join("api/nuevo.ts"), "").unwrap();
-    let saved = Saved::with_language("es");
+    let mut saved = Saved::with_language("es");
+    let profile = Profile {
+        name: "Ana Rojas".into(),
+        login: Some("ana".into()),
+        ..Profile::default()
+    };
+    eframe::set_value(&mut saved, "profile", &profile);
+    setup.computer.set("signed-in", true);
+    let account = r#"{"login":"ana","id":7,"bio":"Construyo herramientas para equipos de producto. Valparaíso.","public_repos":24,"followers":132}"#;
+    fs::write(setup.computer.path("account"), account).unwrap();
+    fs::write(setup.computer.path("orgs"), "acme\nequipo-datos\n").unwrap();
     let environment = setup.computer.environment();
     let mut harness = Harness::builder()
         .with_size(SIZE)
@@ -494,6 +599,16 @@ fn screenshots() {
     setup.order("api", "permiso");
     setup.order("mi-workspace", "termina");
     shot(&mut harness, "agente");
+    click(&mut harness, "@ana");
+    shot(&mut harness, "perfil");
+    click(&mut harness, "@ana");
+    click(&mut harness, "Todos los agentes, 2 agentes te esperan");
+    shot(&mut harness, "todos");
+    click(&mut harness, "mi-workspace, 2 agentes te esperan");
+    click(&mut harness, "Ver dos a la vez");
+    click(&mut harness, "Pruebas de pago. mi-workspace, web");
+    shot(&mut harness, "dos");
+    click(&mut harness, "Sacar «Pruebas de pago» de la vista");
     click(&mut harness, "Modelo Opus 5.6");
     shot(&mut harness, "ajustes");
     click(&mut harness, "Cancelar");

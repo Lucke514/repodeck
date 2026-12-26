@@ -559,7 +559,10 @@
     "forget": "Quitar de la lista",
     "resume": "Retomar",
     "start_over": "Empezar de cero",
-    "prompt_copied": "Esta versión de Claude Code no abre con un pedido escrito. Lo copiamos para que lo pegues."
+    "prompt_copied": "Esta versión de Claude Code no abre con un pedido escrito. Lo copiamos para que lo pegues.",
+    "pair": "Ver dos a la vez",
+    "unpair": "Sacar «%{title}» de la vista",
+    "effort": "esfuerzo %{effort}"
   },
   "settings": {
     "title": "Solo para este agente",
@@ -596,7 +599,8 @@
     },
     "when_done": "Se aplica cuando Claude termine lo que está haciendo. La sesión se cierra y se vuelve a abrir con la misma conversación, y los permisos que diste para esta sesión se piden de nuevo.",
     "reopens": "La sesión se cierra y se vuelve a abrir con la misma conversación. Los permisos que diste para esta sesión se piden de nuevo.",
-    "apply": "Aplicar"
+    "apply": "Aplicar",
+    "for_workspace": "Cambiar para todo el workspace"
   },
   "restart": {
     "title": "Reiniciar «%{name}»",
@@ -660,5 +664,31 @@
     "month_10": "oct",
     "month_11": "nov",
     "month_12": "dic"
+  },
+  "overview": {
+    "title": "Todos los agentes",
+    "waiting": "Te esperan",
+    "working": "Trabajando",
+    "ended": "Terminaron",
+    "nobody_waits": "Ningún agente te espera",
+    "none": "No hay agentes abiertos.",
+    "go": "Ir"
+  },
+  "profile": {
+    "title": "Tu perfil de GitHub",
+    "see": "Ver tu perfil de GitHub",
+    "see_on_github": "Ver en GitHub",
+    "asking": "Leyendo tu perfil…",
+    "connect_again": "Conectar de nuevo",
+    "organizations": "Organizaciones",
+    "repos": {
+      "one": "%{count} repo público",
+      "other": "%{count} repos públicos"
+    },
+    "followers": {
+      "one": "%{count} seguidor",
+      "other": "%{count} seguidores"
+    },
+    "not_connected": "GitHub sin conectar"
   }
 }

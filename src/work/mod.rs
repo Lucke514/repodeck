@@ -3,6 +3,8 @@
 pub mod agent;
 pub mod closing;
 pub mod new_agent;
+pub mod overview;
+pub mod profile_card;
 pub mod repo;
 pub mod settings;
 pub mod sidebar;
@@ -33,7 +35,15 @@ pub enum Action {
     /// Al workspace número tanto.
     Show(usize),
     Close(Closing),
+    /// Los agentes de todos los workspaces.
+    ShowAll,
     Select(u64),
+    /// Ver este agente junto al que está a la vista.
+    Pair(u64),
+    /// Sacar este de la vista doble. Sigue trabajando.
+    Unpair(u64),
+    /// Llevar el teclado a la barra lateral.
+    EnterSidebar,
     /// La pantalla para empezar un agente, con el repo ya elegido.
     AskNew(Option<String>),
     StartClaude {
@@ -270,6 +280,8 @@ pub struct Desk {
     /// Lo que se pidió cuando el panel preguntó por los cambios sin guardar.
     pub after_panel: Option<Action>,
     pub error: Option<String>,
+    /// El teclado va a la barra lateral la próxima vez que se dibuje.
+    pub enter_sidebar: bool,
     /// La carpeta ya no está.
     pub is_gone: bool,
 }
@@ -286,6 +298,7 @@ impl Desk {
             view: View::Start,
             last: None,
             after_panel: None,
+            enter_sidebar: false,
             is_gone: false,
         };
         desk.refresh(ctx);
