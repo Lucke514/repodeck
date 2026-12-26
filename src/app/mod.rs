@@ -219,8 +219,9 @@ impl App {
             conversations: &self.conversations,
             reviewed: &mut self.reviewed,
         };
-        if screen::show(ui, &mut self.bench, shell, index, interactive, actions) {
-            self.open_settings(ui.ctx(), None);
+        let opener = screen::show(ui, &mut self.bench, shell, index, interactive, actions);
+        if opener.is_some() {
+            self.open_settings(ui.ctx(), opener);
         }
     }
 

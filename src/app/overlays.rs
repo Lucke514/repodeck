@@ -50,8 +50,9 @@ impl App {
     }
 
     /// Devuelve el teclado cuando el fondo ya no está tapado por Ajustes: recién al segundo cuadro.
+    /// Si quedó una pregunta abierta, como al borrar con agentes trabajando, espera a que se cierre.
     pub(super) fn return_focus(&mut self, ctx: &Context) {
-        if self.is_in_settings() {
+        if self.is_in_settings() || self.bench.dialog.is_some() {
             return;
         }
         if let Some((button, frames)) = &mut self.opener

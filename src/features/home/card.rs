@@ -37,6 +37,8 @@ pub struct Card<'a> {
     pub is_first: bool,
     /// Ya tiene su pestaña.
     pub is_open: bool,
+    /// Recibe el teclado, porque se quitó la que estaba en su lugar.
+    pub takes_focus: bool,
 }
 
 /// El marco de una tarjeta, y dónde va su contenido.
@@ -82,7 +84,7 @@ pub fn show(ui: &mut Ui, rect: Rect, card: &Card<'_>, request: &mut Option<Reque
     );
     if let Some(problem) = problem {
         explain(ui, problem, card.root);
-        problem_buttons(ui, bottom, problem, card.root, request);
+        problem_buttons(ui, bottom, problem, card, request);
         return;
     }
     match (card.state, names) {
@@ -162,10 +164,10 @@ fn problem_buttons(
     ui: &mut Ui,
     place: Rect,
     problem: &Problem,
-    root: &Path,
+    card: &Card<'_>,
     request: &mut Option<Request>,
 ) {
-    let root = || root.to_owned();
+    let root = || card.root.to_owned();
     let (text, action) = match problem {
         Problem::Gone => (t!("home.find"), Request::Find(root())),
         Problem::NoPermission => (t!("home.retry"), Request::Retry(root())),
@@ -179,10 +181,15 @@ fn problem_buttons(
     );
     row.spacing_mut().button_padding.x = 14.0;
     row.spacing_mut().interact_size.y = BUTTON;
-    if style::secondary(&mut row, text).clicked() {
+    let main = style::secondary(&mut row, text);
+    // Nunca en «Quitar»: con otro Enter se iría también esta.
+    if card.takes_focus {
+        take_focus(&main);
+    }
+    if revealed(main).clicked() {
         *request = Some(action);
     }
-    if style::secondary(&mut row, t!("home.remove")).clicked() {
+    if revealed(style::secondary(&mut row, t!("home.remove"))).clicked() {
         *request = Some(Request::Forget(root()));
     }
 }
@@ -212,7 +219,11 @@ fn buttons(ui: &mut Ui, place: Rect, card: &Card<'_>, request: &mut Option<Reque
         t!("home.card_open")
     };
     let open = Button::new(style::strong(text)).fill(colors().button);
-    if revealed(ui.put(second, open)).clicked() {
+    let open = ui.put(second, open);
+    if card.takes_focus {
+        take_focus(&open);
+    }
+    if revealed(open).clicked() {
         *request = Some(Request::Open(card.root.to_owned()));
     }
     more(ui, third, card.root, request);
@@ -254,12 +265,20 @@ fn more(ui: &mut Ui, place: Rect, root: &Path, request: &mut Option<Request>) {
             ui.close();
         }
     });
-    let open = menu.is_some();
+    // Si se quitó la tarjeta, no queda un botón al que volver.
+    let chosen = matches!(request, Some(Request::Forget(path)) if path == root);
+    let open = menu.is_some() && !chosen;
     // Al cerrarlo sin elegir, el teclado vuelve al botón.
     if before && !open {
         response.request_focus();
     }
     ui.data_mut(|data| data.insert_temp(was_open, open));
+}
+
+/// Le da el teclado y lo trae a la vista.
+fn take_focus(response: &Response) {
+    response.request_focus();
+    response.scroll_to_me(None);
 }
 
 /// Trae a la vista lo que recibe el teclado.

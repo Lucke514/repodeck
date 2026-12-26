@@ -77,6 +77,8 @@ pub struct Contents<'a> {
 #[derive(Default)]
 pub struct Home {
     reader: reader::Reader,
+    /// La casilla que recibe el teclado porque se quitó la que estaba ahí.
+    focus: Option<usize>,
 }
 
 impl Home {
@@ -87,6 +89,11 @@ impl Home {
 
     pub fn retry(&mut self, root: &Path) {
         self.reader.retry(root);
+    }
+
+    /// Se quitó la tarjeta número `index`: el teclado pasa a la que quede en su lugar.
+    pub fn removed(&mut self, index: usize) {
+        self.focus = Some(index);
     }
 
     /// `language` dibuja el selector de idioma y `notice`, el aviso de una versión nueva.
@@ -185,7 +192,7 @@ impl Home {
                 heading(ui, &title, &t!("home.empty_detail"));
             }
             ui.add_space(18.0);
-            ways_to_start(ui, request);
+            ways_to_start(ui, self.focus.take().is_some(), request);
             return;
         }
         if greet {
@@ -214,6 +221,11 @@ impl Home {
     ) {
         let now = dates::now();
         let paths = recents.paths();
+        // Si se quitó la última, el teclado queda en la anterior.
+        let focus = self
+            .focus
+            .take()
+            .map(|index| index.min(paths.len().saturating_sub(1)));
         grid(ui, paths.len() + 1, card::HEIGHT, |ui, index, rect| {
             let Some(root) = paths.get(index) else {
                 new_workspace(ui, rect, request);
@@ -229,6 +241,7 @@ impl Home {
                 state: self.reader.state(root),
                 is_first: index == 0,
                 is_open: open.contains(&root.as_path()),
+                takes_focus: focus == Some(index),
             };
             ui.push_id(root, |ui| card::show(ui, rect, &card, request));
         });
@@ -328,7 +341,7 @@ fn new_workspace(ui: &mut Ui, rect: Rect, request: &mut Option<Request>) {
 }
 
 /// Sin workspaces, las tres maneras de tener el primero.
-fn ways_to_start(ui: &mut Ui, request: &mut Option<Request>) {
+fn ways_to_start(ui: &mut Ui, takes_focus: bool, request: &mut Option<Request>) {
     let ways = [
         (
             Icon::Branch,
@@ -368,7 +381,11 @@ fn ways_to_start(ui: &mut Ui, request: &mut Option<Request>) {
         ui.add_space(4.0);
         ui.add(Label::new(muted(detail.as_ref())).wrap());
         ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
-            if revealed(style::wide(ui, index == 0, None, button.as_ref())).clicked() {
+            let button = style::wide(ui, index == 0, None, button.as_ref());
+            if takes_focus && index == 0 {
+                button.request_focus();
+            }
+            if revealed(button).clicked() {
                 *request = Some(action.clone());
             }
         });

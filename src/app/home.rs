@@ -64,7 +64,13 @@ impl App {
                     }));
                 }
             }
-            home::Request::Forget(path) => self.recents.forget(&path),
+            home::Request::Forget(path) => {
+                let at = self.recents.paths().iter().position(|other| *other == path);
+                self.recents.forget(&path);
+                if let Some(at) = at {
+                    self.home.removed(at);
+                }
+            }
             home::Request::Find(from) => self.find(ctx, from),
             home::Request::Convert(path) => {
                 self.moving = match self.banner.take() {

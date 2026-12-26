@@ -1,9 +1,9 @@
 //! Quién usa este RepoDeck, al pie de la barra lateral, y su tarjeta con lo que dice GitHub.
 
 use eframe::egui::{
-    self, Align, Context, FontId, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText,
-    Sense, TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2,
-    text::LayoutJob, vec2,
+    self, Align, Context, FontId, Id, Layout, Popup, PopupCloseBehavior, RectAlign, Response,
+    RichText, Sense, TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role,
+    pos2, text::LayoutJob, vec2,
 };
 use rust_i18n::t;
 
@@ -39,8 +39,8 @@ pub enum Request {
     Close,
     /// Iniciar sesión en GitHub de nuevo.
     Connect,
-    /// Abrir Ajustes.
-    Settings,
+    /// Abrir Ajustes. Lleva el botón de la persona, para devolverle el teclado.
+    Settings(Id),
 }
 
 /// El botón con la foto y el usuario y, sobre él, la tarjeta si está abierta.
@@ -77,7 +77,7 @@ pub fn show(
             style::apply(ui);
             ui.set_width(284.0);
             ui.spacing_mut().item_spacing.y = 14.0;
-            if let Some(asked) = content(ui, profile, photo, card.answer.as_ref()) {
+            if let Some(asked) = content(ui, profile, photo, card.answer.as_ref(), button.id) {
                 request = Some(asked);
             }
         });
@@ -103,7 +103,9 @@ fn button(
     photo: Option<&TextureHandle>,
     open: bool,
 ) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    // Con nombre fijo, sigue siendo el mismo al volver de Ajustes.
+    let response = ui.interact(rect, Id::unique("perfil"), Sense::click());
     let text = handle(profile);
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, open, &text));
     if response.hovered() || open {
@@ -132,6 +134,7 @@ fn content(
     profile: &Profile,
     photo: Option<&TextureHandle>,
     answer: Option<&Result<Details, Failure>>,
+    opener: Id,
 ) -> Option<Request> {
     ui.horizontal(|ui| {
         style::avatar(ui, photo, &profile.name, 56.0);
@@ -167,7 +170,7 @@ fn content(
         ui.spacing_mut().interact_size.y = 34.0;
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if style::secondary(ui, t!("profile.settings")).clicked() {
-                asked = Some(Request::Settings);
+                asked = Some(Request::Settings(opener));
             }
             if let Some(login) = &profile.login {
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {

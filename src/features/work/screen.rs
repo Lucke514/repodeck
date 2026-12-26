@@ -32,7 +32,8 @@ pub struct Shell<'a> {
     pub reviewed: &'a mut Reviewed,
 }
 
-/// Dibuja el workspace número `index`. Responde `true` si la persona pidió Ajustes.
+/// Dibuja el workspace número `index`. Si la persona pidió Ajustes, responde con el botón del que
+/// salió el pedido.
 pub fn show(
     ui: &mut Ui,
     bench: &mut Workbench,
@@ -40,7 +41,7 @@ pub fn show(
     index: usize,
     interactive: bool,
     actions: &mut Vec<Action>,
-) -> bool {
+) -> Option<egui::Id> {
     let Shell {
         environment,
         updater,
@@ -63,7 +64,7 @@ pub fn show(
             };
             sidebar::show(ui, desk, &mut footer, actions);
         });
-    let mut settings = false;
+    let mut settings = None;
     match asked {
         Some(profile_card::Request::Open) => {
             bench.card = Some(Card::open(ui.ctx(), &environment.tools));
@@ -74,7 +75,7 @@ pub fn show(
             let signin = SignIn::start(ui.ctx(), &environment.tools);
             bench.dialog = Some(Dialog::SignIn(signin));
         }
-        Some(profile_card::Request::Settings) => settings = true,
+        Some(profile_card::Request::Settings(opener)) => settings = Some(opener),
         None => {}
     }
     let frame = egui::Frame::new().fill(colors().panel);

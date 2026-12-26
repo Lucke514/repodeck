@@ -136,6 +136,51 @@ fn a_card_is_removed_with_the_keyboard_and_the_folder_stays() {
     assert!(!saved.dump().contains("uno"), "{}", saved.dump());
 }
 
+/// Quitar no deja el teclado perdido: pasa a la tarjeta que ocupa el lugar.
+#[test]
+fn removing_a_card_leaves_the_keyboard_on_the_one_that_takes_its_place() {
+    let computer = Computer::new();
+    let dir = tempfile::tempdir().unwrap();
+    let one = workspace(dir.path(), "uno", &["api"]);
+    let gone = dir.path().join("se-fue");
+    let two = workspace(dir.path(), "dos", &["web"]);
+    let mut saved = saved_with(&[one, gone, two.clone()]);
+    let mut harness = open(&computer, &saved);
+    expect(&mut harness, "api, main, limpio");
+    expect(&mut harness, "web, main, limpio");
+    expect(&mut harness, "No encontramos esta carpeta");
+
+    // La primera: sigue la que no está, en su botón principal y no en «Quitar».
+    harness
+        .get_all_by_label("Más opciones")
+        .next()
+        .unwrap()
+        .focus();
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    assert!(is_focused(&mut harness, "Quitar de recientes"));
+    harness.key_press(Key::Enter);
+    assert!(is_focused(&mut harness, "Buscarla"));
+
+    // «Quitar» con el teclado: queda en la siguiente.
+    harness.key_press(Key::Tab);
+    assert!(is_focused(&mut harness, "Quitar"));
+    harness.key_press(Key::Enter);
+    assert!(is_focused(&mut harness, "Abrir"));
+    save(&mut harness, &mut saved);
+    let recents: Vec<PathBuf> = eframe::get_value(&saved, "recents").unwrap();
+    assert_eq!(recents, [two]);
+
+    // La última: queda en la primera manera de tener otra.
+    harness.key_press(Key::Tab);
+    assert!(is_focused(&mut harness, "Más opciones"));
+    harness.key_press(Key::Enter);
+    assert!(is_focused(&mut harness, "Quitar de recientes"));
+    harness.key_press(Key::Enter);
+    expect(&mut harness, "Armemos tu primer workspace");
+    assert!(is_focused(&mut harness, "Elegir repos de GitHub"));
+}
+
 #[test]
 fn a_moved_folder_is_found_again_and_keeps_its_place() {
     let computer = Computer::new();

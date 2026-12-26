@@ -128,6 +128,36 @@ fn settings_open_over_the_work_screen_from_the_profile_card() {
     assert!(has(&harness, "¿En qué trabajamos?"), "vuelve donde estaba");
 }
 
+/// Ajustes abierto desde la tarjeta del perfil: al cerrar, el teclado vuelve a quien la abre.
+#[test]
+fn closing_settings_from_the_profile_card_returns_the_keyboard_to_the_profile() {
+    let _lock = one_at_a_time();
+    let computer = Computer::signed_in();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path(), "uno", &["api"]);
+    let saved = person(&[]);
+    let mut harness = app_with(&saved, Some(root), SIZE, computer.environment());
+    expect(&mut harness, "@ana");
+    for close in ["Escape", "Cancelar", "Guardar"] {
+        harness.get_by_role_and_label(Role::Button, "@ana").focus();
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        expect(&mut harness, "Ajustes");
+        harness
+            .get_by_role_and_label(Role::Button, "Ajustes")
+            .focus();
+        harness.run_steps(2);
+        harness.key_press(Key::Enter);
+        expect(&mut harness, "@ana en GitHub");
+        if close == "Escape" {
+            harness.key_press(Key::Escape);
+        } else {
+            click(&mut harness, close);
+        }
+        assert!(is_focused(&mut harness, "@ana"), "{close}");
+    }
+}
+
 #[test]
 fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     let _lock = one_at_a_time();
