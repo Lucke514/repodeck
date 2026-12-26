@@ -55,7 +55,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { sistema: macos, os: macos-15 }
+          # Las máquinas con Apple Silicon escasean. Esta arma la app para los dos procesadores.
+          - { sistema: macos, os: macos-15-intel }
           # El sistema más antiguo con que parte el programa es el que lo compila.
           - { sistema: linux, os: ubuntu-22.04 }
     steps:
