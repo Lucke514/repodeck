@@ -20,10 +20,31 @@ jobs:
     name: Versión
     uses: ./.github/workflows/version.yml
 
-  pruebas:
-    name: Pruebas
+  # Las máquinas macOS escasean: lo que ya probó el PR no se prueba otra vez.
+  revisado:
+    name: Ya probado en el PR
     needs: version
     if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      tested: ${{ steps.revisado.outputs.tested }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: revisado
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/tested.sh "$GITHUB_SHA" | tee -a "$GITHUB_OUTPUT"
+
+  pruebas:
+    name: Pruebas
+    needs: [version, revisado]
+    if: needs.version.outputs.publish == 'true' && needs.revisado.outputs.tested != 'true'
     uses: ./.github/workflows/pruebas.yml
 
   paquetes:
@@ -55,7 +76,12 @@ jobs:
 
   publicar:
     name: Publicar
-    needs: [version, pruebas, paquetes]
+    needs: [version, revisado, pruebas, paquetes]
+    # Sin pruebas aprobadas, aquí o en el PR, no se publica.
+    if: >-
+      !cancelled() && needs.version.outputs.publish == 'true' && needs.paquetes.result == 'success' &&
+      (needs.pruebas.result == 'success' ||
+      (needs.pruebas.result == 'skipped' && needs.revisado.outputs.tested == 'true'))
     runs-on: ubuntu-24.04
     # Guarda la llave que firma, y solo acepta la rama main.
     environment: publicar
