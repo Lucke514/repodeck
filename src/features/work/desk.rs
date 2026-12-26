@@ -5,14 +5,15 @@ use std::time::Instant;
 
 use eframe::egui::Context;
 
+use super::new_agent::Form;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
 use crate::core::workspace::{Repo, Workspace};
-use crate::features::action::Action;
+use crate::features::action::{Action, AgentAction};
 use crate::features::panel::Panel;
 use crate::features::publish::state::WorkspaceState;
 use crate::features::specs::SpecsView;
-use crate::services::claude::Place;
+use crate::services::claude::{Options, Place, Start};
 use crate::services::task::Task;
 use crate::services::terminal::Status;
 
@@ -39,6 +40,8 @@ impl View {
 /// Un workspace abierto.
 pub struct Desk {
     pub workspace: Workspace,
+    /// Lo que se está escribiendo en la pantalla para empezar.
+    pub form: Form,
     pub states: HashMap<String, RepoState>,
     /// Si el workspace está solo en este computador o publicado.
     pub published: WorkspaceState,
@@ -62,6 +65,7 @@ impl Desk {
         let mut desk = Self {
             error: workspace.warning.clone(),
             workspace,
+            form: Form::default(),
             states: HashMap::new(),
             published: WorkspaceState::default(),
             refreshing: Task::default(),
@@ -73,6 +77,7 @@ impl Desk {
             enter_sidebar: false,
             is_gone: false,
         };
+        desk.form = Form::new(&desk, None);
         desk.refresh(ctx);
         desk
     }
@@ -166,6 +171,15 @@ impl Desk {
             View::Session(id) => self.session(id),
             _ => None,
         }
+    }
+
+    /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
+    pub fn ask(&self, prompt: String) -> Action {
+        Action::Agent(AgentAction::StartClaude {
+            place: self.place(None),
+            options: Options::default(),
+            start: Start::Draft(prompt),
+        })
     }
 
     pub fn repo(&self, name: &str) -> Option<&Repo> {

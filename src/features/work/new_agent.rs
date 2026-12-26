@@ -236,6 +236,18 @@ fn submitted(ui: &Ui) -> bool {
 /// Lo que se ve en un workspace cuando no hay nada elegido.
 pub fn start_view<'a>(
     ui: &mut Ui,
+    desk: &mut Desk,
+    last: impl Iterator<Item = &'a Conversation>,
+    actions: &mut Vec<Action>,
+) {
+    // El formulario es del workspace: se aparta mientras se dibuja, que también lo lee.
+    let mut form = std::mem::take(&mut desk.form);
+    start_form(ui, &mut form, desk, last, actions);
+    desk.form = form;
+}
+
+fn start_form<'a>(
+    ui: &mut Ui,
     form: &mut Form,
     desk: &Desk,
     last: impl Iterator<Item = &'a Conversation>,

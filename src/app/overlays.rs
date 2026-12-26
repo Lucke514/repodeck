@@ -1,0 +1,196 @@
+//! Lo que va encima de la pantalla: las ventanas y la bienvenida.
+
+use eframe::egui::{self, Context, Ui};
+use rust_i18n::t;
+
+use super::App;
+use crate::features::action::{Action, Closing, NavAction};
+use crate::features::publish::creation::{Answer, Pending};
+use crate::features::publish::dialog::{self as publish_dialog, Publish};
+use crate::features::repo::picker::{Picker, Request};
+use crate::features::settings::{self as preferences_screen, Settings};
+use crate::features::welcome;
+
+/// La ventana que la persona abrió sobre la pantalla. Hay una a la vez.
+pub(super) enum Overlay {
+    Settings(Box<Settings>),
+    Picker(Box<Picker>),
+    Publish(Box<Publish>),
+}
+
+impl App {
+    pub(super) fn is_in_settings(&self) -> bool {
+        matches!(self.overlay, Some(Overlay::Settings(_)))
+    }
+
+    pub(super) fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
+        self.bench.card = None;
+        self.opener = opener.map(|button| (button, 0));
+        let settings = Settings::open(
+            ctx,
+            &self.environment.tools,
+            &mut self.connection,
+            &self.profile,
+            &self.preferences,
+        );
+        self.overlay = Some(Overlay::Settings(Box::new(settings)));
+    }
+
+    /// Vuelve a donde estaba la persona, con lo guardado.
+    fn close_settings(&mut self, ctx: &Context) {
+        if !self.is_in_settings() {
+            return;
+        }
+        self.overlay = None;
+        self.preferences.apply(ctx);
+        if let Some((_, frames)) = &mut self.opener {
+            *frames = 2;
+        }
+        ctx.request_repaint();
+    }
+
+    /// Devuelve el teclado cuando el fondo ya no está tapado por Ajustes: recién al segundo cuadro.
+    pub(super) fn return_focus(&mut self, ctx: &Context) {
+        if self.is_in_settings() {
+            return;
+        }
+        if let Some((button, frames)) = &mut self.opener
+            && *frames > 0
+        {
+            *frames -= 1;
+            if *frames == 0 {
+                ctx.memory_mut(|memory| memory.request_focus(*button));
+                self.opener = None;
+            }
+            ctx.request_repaint();
+        }
+    }
+
+    pub(super) fn show_settings(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(Overlay::Settings(settings)) = &mut self.overlay else {
+            return;
+        };
+        let shown = preferences_screen::Shown {
+            tools: &self.environment.tools,
+            connection: &mut self.connection,
+            profile: &self.profile,
+            photo: self.photo.as_ref(),
+            updater: &self.updater,
+        };
+        match settings.show(ctx, shown) {
+            None => {}
+            Some(preferences_screen::Request::Cancel) => self.close_settings(ctx),
+            Some(preferences_screen::Request::Save) => {
+                self.preferences = settings.preferences.clone();
+                let name = settings.name.clone();
+                self.profile.rename(name, self.connection.account());
+                self.close_settings(ctx);
+            }
+            Some(preferences_screen::Request::PickFolder) => {
+                let start = settings.preferences.start_folder();
+                let title = t!("folder.label");
+                let picked = (self.environment.pick_folder)(&title, true, start.as_deref());
+                if let Some(path) = picked {
+                    settings.preferences.set_folder(&path);
+                }
+            }
+            Some(preferences_screen::Request::Update(press)) => actions.push(Action::Update(press)),
+            Some(preferences_screen::Request::Erase) => {
+                // Sin Ajustes encima: un panel con cambios o un agente pueden tener que preguntar.
+                self.close_settings(ctx);
+                actions.push(Action::Nav(NavAction::Close(Closing::Erase)));
+            }
+        }
+    }
+
+    pub(super) fn show_publish(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(Overlay::Publish(publish)) = &mut self.overlay else {
+            return;
+        };
+        let request = publish.show(ctx, &self.environment.tools, &mut self.connection);
+        if request.is_some() {
+            self.overlay = None;
+        }
+        let Some(desk) = self.bench.desk() else {
+            return;
+        };
+        match request {
+            Some(publish_dialog::Request::Close | publish_dialog::Request::Done) => {
+                desk.reread(ctx);
+            }
+            Some(publish_dialog::Request::AskClaude(prompt)) => actions.push(desk.ask(prompt)),
+            None => {}
+        }
+    }
+
+    pub(super) fn show_picker(&mut self, ctx: &Context) {
+        let front = self.bench.front();
+        let Some(Overlay::Picker(picker)) = &mut self.overlay else {
+            return;
+        };
+        let desk = front.and_then(|front| self.bench.desks.get(front));
+        let name = desk.map(|desk| desk.workspace.name());
+        let repos = desk.map(|desk| &desk.workspace.repos[..]);
+        let request = picker.show(
+            ctx,
+            &self.environment.tools,
+            &mut self.connection,
+            &mut self.url_form,
+            name.as_deref().zip(repos),
+        );
+        match request {
+            Some(Request::Close) => self.overlay = None,
+            Some(Request::AddUrl) => self.add_url(ctx),
+            Some(Request::Add { repos, clone }) => self.add_repos(ctx, &repos, clone),
+            None => {}
+        }
+    }
+
+    /// El aviso de la carpeta dentro de otro repo, y la firma que falta.
+    pub(super) fn show_creation(&mut self, ctx: &Context) {
+        match self.creation.show_nested(ctx) {
+            Some(Answer::Go(place, Pending::Create)) => self.create(ctx, place),
+            // La carpeta ya está en la ventana de repos, que sigue abierta.
+            Some(Answer::Go(_, Pending::AddRepos { repos, clone })) => {
+                self.add_repos(ctx, &repos, clone);
+            }
+            Some(Answer::Cancel) => {
+                if let Some(picker) = self.picker() {
+                    picker.place = None;
+                }
+            }
+            None => {}
+        }
+        if let Some(err) = self.creation.show_signature(ctx, &self.environment.tools) {
+            self.bench.say(err);
+        }
+    }
+
+    pub(super) fn show_welcome(&mut self, ui: &mut Ui) {
+        let Some(welcome) = &mut self.welcome else {
+            return;
+        };
+        let fields = welcome::Fields {
+            connection: &mut self.connection,
+            profile: &mut self.profile,
+            photo: self.photo.as_ref(),
+            preferences: &mut self.preferences,
+        };
+        let request = egui::CentralPanel::default()
+            .show(ui, |ui| welcome.show(ui, &self.environment.tools, fields))
+            .inner;
+        match request {
+            Some(welcome::Request::Start) => {
+                self.welcome = None;
+                ui.ctx().request_repaint();
+            }
+            Some(welcome::Request::PickFolder) => {
+                let title = t!("folder.label");
+                if let Some(path) = self.ask_folder(&title, true, None) {
+                    self.preferences.set_folder(&path);
+                }
+            }
+            None => {}
+        }
+    }
+}

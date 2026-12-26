@@ -1,0 +1,83 @@
+//! Reparte las acciones: cada función atiende las suyas.
+
+use eframe::egui::{self, Context};
+
+use super::{App, Overlay};
+use crate::features::action::{Action, Closing, NavAction};
+use crate::features::publish::request;
+use crate::features::publish::state::StateRequest;
+use crate::features::repo::picker::Picker;
+use crate::features::work::closing;
+use crate::features::work::dialog::Dialog;
+use crate::ui::update_view::Press;
+
+impl App {
+    pub(super) fn apply(&mut self, ctx: &Context, action: Action) {
+        let Some(action) = self.bench.may_leave(action) else {
+            return;
+        };
+        let tools = &self.environment.tools;
+        match action {
+            Action::Nav(NavAction::Close(target)) => {
+                if closing::interrupted(&self.bench.desks, target).is_empty() {
+                    self.close(ctx, target);
+                } else {
+                    self.bench.dialog = Some(Dialog::Closing(target));
+                }
+            }
+            Action::Nav(action) => self.bench.navigate(action),
+            Action::Agent(action) => {
+                let conversations = &mut self.conversations;
+                self.bench.agent(ctx, tools, conversations, action);
+            }
+            Action::View(action) => self.bench.view(ctx, &mut self.environment, action),
+            Action::PickRepos => self.pick_repos(ctx),
+            Action::Publish(request) => self.publish(ctx, request),
+            Action::Update(Press::Search) => self.updater.search(),
+            Action::Update(Press::Install) => self.updater.install(),
+            Action::Update(Press::Restart) => {
+                self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)));
+            }
+        }
+    }
+
+    pub(super) fn close(&mut self, ctx: &Context, target: Closing) {
+        match target {
+            Closing::Session(id) => self.bench.close_session(id),
+            Closing::Workspace(index) => {
+                let closed = self.bench.close_workspace(index);
+                // Lo que se estaba haciendo en él se descarta.
+                if closed && !matches!(self.overlay, Some(Overlay::Settings(_))) {
+                    self.overlay = None;
+                }
+            }
+            Closing::Erase => self.erase(ctx),
+            Closing::App | Closing::Update => {
+                if target == Closing::Update {
+                    let root = self.bench.desk().map(|desk| desk.workspace.root.clone());
+                    self.reopen.request(root);
+                }
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn pick_repos(&mut self, ctx: &Context) {
+        let root = self.bench.desk().map(|desk| desk.workspace.root.clone());
+        if self.connection.account().is_none() {
+            self.connection.check(ctx, &self.environment.tools);
+        }
+        let picker = Picker::open(ctx, &self.environment.tools, root);
+        self.overlay = Some(Overlay::Picker(Box::new(picker)));
+    }
+
+    fn publish(&mut self, ctx: &Context, request: StateRequest) {
+        let Some(desk) = self.bench.desk() else {
+            return;
+        };
+        if let Some(publish) = request::attend(ctx, &self.environment.tools, desk, request) {
+            self.overlay = Some(Overlay::Publish(Box::new(publish)));
+        }
+    }
+}

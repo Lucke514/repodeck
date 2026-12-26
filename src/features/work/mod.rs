@@ -3,18 +3,24 @@
 pub mod agent;
 pub mod closing;
 mod desk;
+pub mod dialog;
 pub mod new_agent;
 pub mod overview;
 pub mod profile_card;
 pub mod repo;
+pub mod screen;
+mod screen_state;
 mod session;
 pub mod settings;
 pub mod sidebar;
 pub mod tabs;
+mod workbench;
 
 use std::time::Duration;
 
 pub use desk::{Desk, View};
+pub use screen_state::Screen;
 pub use session::{Session, Work};
+pub use workbench::Workbench;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(15);

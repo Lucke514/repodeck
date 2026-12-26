@@ -2,10 +2,13 @@
 
 use std::path::PathBuf;
 
+use eframe::egui::Ui;
+
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
 use crate::services::claude::{Options, Place, Start};
-use crate::ui::update_view::Press;
+use crate::services::update::Updater;
+use crate::ui::update_view::{self, Press};
 
 pub enum Action {
     /// Moverse entre workspaces y agentes, o cerrarlos.
@@ -83,4 +86,10 @@ pub enum Closing {
     Update,
     /// Cerrar todo para borrar los datos de la persona.
     Erase,
+}
+
+/// El aviso de una versión nueva, con lo que se pulsó convertido en acción.
+pub fn update_notice(ui: &mut Ui, updater: &Updater, actions: &mut Vec<Action>) {
+    let press = update_view::notice(ui, updater);
+    actions.extend(press.map(Action::Update));
 }
