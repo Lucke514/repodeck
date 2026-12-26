@@ -35,6 +35,12 @@ Code. «De siempre» significa que no lo elegiste y Claude Code todavía no lo d
 
 El modo que nunca pregunta (`bypassPermissions`) no se ofrece.
 
+### La barra lateral
+
+Además de los agentes, tiene **Configurar** y **Specs** ([más](configurar.md)), **Publicar** el workspace
+([más](workspace-en-github.md)), y los repos, con **Refrescar**, **Pull**, clonar los que falten y **Agregar repo**.
+Pulsar un repo abre [su vista](repo.md). Al pie están el idioma y tu perfil.
+
 ### Varios a la vista
 
 - **Todos los agentes**, arriba a la derecha, los junta de todos los workspaces: te esperan, trabajando y
@@ -50,7 +56,8 @@ lista; quitarlas no las borra de Claude Code.
 ### Tu perfil
 
 Al pie de la barra lateral, tu usuario abre una tarjeta con tu descripción, repos públicos, seguidores y
-organizaciones. Se piden a GitHub cada vez que la abres y no se guardan.
+organizaciones. Se piden a GitHub cada vez que la abres y no se guardan. Desde ella se abre
+[Ajustes](inicio.md#ajustes).
 
 ## Atajos
 
@@ -70,7 +77,7 @@ RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
 - el modelo, el esfuerzo y los permisos que elegiste (`--model`, `--effort`, `--permission-mode`);
 - el identificador de la conversación (`--session-id` o `--resume`) y el pedido;
 - lo que el workspace entrega a cada repo (ver el [README](../README.md#qué-llega-a-cada-repo));
-- el tema `dark-ansi`, para que use los colores de la terminal;
+- el tema `dark-ansi` (o `light-ansi` con Catppuccin Latte), para que use los colores de la terminal;
 - avisos (hooks) al enviar un pedido y al terminar, a un servidor que solo escucha en tu computador. Su clave
   va en la variable `REPODECK_KEY`, no en los argumentos;
 - una línea de estado que anota el modelo, el esfuerzo y el contexto en una carpeta temporal solo tuya. Si

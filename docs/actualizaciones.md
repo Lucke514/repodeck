@@ -8,6 +8,7 @@
 Cada versión de RepoDeck se publica desde GitHub Actions, firmada, con los archivos para macOS y Linux.
 La app consulta la última al abrir y cada 24 horas. Si hay una nueva, muestra un botón que la descarga,
 comprueba la firma y la instala. Con sesiones o terminales abiertas no corta nada: espera a que reinicies.
+El botón aparece arriba en el inicio, al pie de la barra lateral y en Ajustes, donde además puedes buscar a mano.
 
 ## Publicar una versión
 

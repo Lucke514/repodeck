@@ -9,6 +9,9 @@ ella, lo dice y no sigue hasta que elijas otra.
 
 ## El inicio
 
+Arriba están el idioma, tu foto (Ajustes) y el aviso cuando hay una versión nueva; si ya tienes workspaces, también
+**Abrir otra carpeta**. Con workspaces abiertos, conserva sus pestañas.
+
 Sin workspaces, ofrece las tres maneras de tener el primero: elegir repos de GitHub, usar una carpeta o abrir un
 workspace que ya tienes.
 
@@ -35,11 +38,17 @@ Una carpeta que no es un workspace se puede convertir en uno: se crean los archi
 igual. Un workspace no puede ser la carpeta que junta a todos: ahí RepoDeck pide el nombre de una carpeta nueva
 adentro.
 
+## Con el teclado
+
+Las tarjetas y sus acciones se recorren con Tab. Al quitar un workspace, el teclado pasa a la tarjeta que ocupa su
+lugar (o a la anterior, si era la última); sin tarjetas, a la primera manera de tener otra.
+
 ## Ajustes
 
 Se abre con tu foto, arriba en el inicio, o desde la tarjeta de tu perfil al pie de la barra lateral. Cambia tu
 nombre, el idioma, la carpeta para los workspaces nuevos y el tema, muestra la cuenta de GitHub y busca versiones
-nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes.
+nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes. Al cerrar, el teclado vuelve al
+botón de tu foto o de tu perfil.
 
 ## Temas
 

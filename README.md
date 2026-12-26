@@ -6,20 +6,24 @@ Un **workspace** es una carpeta con la lista de sus repos (`workspace.repos`) y 
 compartida para Claude (`CLAUDE.md`, `.claude/`). Cada repo se clona adentro y conserva su propio
 historial; el workspace los ignora en git.
 
-> En desarrollo. Esta es la primera fase.
+> En desarrollo. Esta es la primera beta.
 
 ## Qué hace hoy
 
 - Abre un workspace existente o crea uno desde la plantilla de `template/`.
 - Muestra tus workspaces en tarjetas, con las líneas sin commit de cada uno, y se deja a tu gusto: nombre, idioma,
   carpeta y seis temas de color. Más en [Bienvenida, inicio y Ajustes](docs/inicio.md).
-- Muestra la rama, los commits por subir o traer y los cambios locales de cada repo.
+- Muestra la rama, los commits por subir o traer y los cambios locales de cada repo. En la
+  [vista de un repo](docs/repo.md) ves qué código cambió, haces pull y retomas conversaciones.
+- Configura lo que Claude recibe en cada workspace (atribución, permisos, instrucciones, skills, subagentes, scripts y
+  SDD) y muestra sus specs. Más en [Configurar un workspace](docs/configurar.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
 - Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
   dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
 - Se usa en español o en inglés.
+- Avisa cuando hay una versión nueva y se actualiza con un botón.
 
 ## Instalar
 
@@ -119,6 +123,7 @@ que ya hayas elegido otra cosa en tu configuración personal.
 | ⌘T | Ctrl+Shift+T | Nuevo agente |
 | ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
 | ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente |
+| Ctrl+Tab | Ctrl+Tab | Workspace siguiente |
 | Shift+Enter | Shift+Enter | Salto de línea en Claude |
 | Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
 
