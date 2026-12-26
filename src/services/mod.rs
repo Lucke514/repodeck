@@ -7,6 +7,7 @@ pub mod launch;
 mod pool;
 pub mod publish;
 pub(crate) mod publish_flow;
+pub(crate) mod repo_list;
 pub mod storage;
 pub mod task;
 pub mod terminal;
