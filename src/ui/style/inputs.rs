@@ -274,7 +274,14 @@ pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) 
 
 /// Una opción entre varias, con su explicación.
 pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
-    let size = vec2(ui.available_width(), 52.0);
+    const LEFT: f32 = 36.0;
+    let width = ui.available_width();
+    let room = width - LEFT - 12.0;
+    let detail = detail.to_owned();
+    let detail = ui
+        .painter()
+        .layout(detail, font_of(ui), colors().text, room);
+    let size = vec2(width, 27.0 + detail.size().y + 9.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, text));
     let painter = ui.painter_at(rect);
@@ -290,16 +297,10 @@ pub fn option(ui: &mut Ui, on: bool, text: &str, detail: &str) -> Response {
     if on {
         painter.circle_filled(dot, 3.5, colors().accent);
     }
-    let left = rect.left() + 36.0;
+    let left = rect.left() + LEFT;
+    let title = pos2(left, rect.top() + 18.0);
     let font = font_of(ui);
-    let at = |y| pos2(left, rect.top() + y);
-    painter.text(
-        at(18.0),
-        Align2::LEFT_CENTER,
-        text,
-        font.clone(),
-        colors().strong,
-    );
-    painter.text(at(36.0), Align2::LEFT_CENTER, detail, font, colors().text);
+    painter.text(title, Align2::LEFT_CENTER, text, font, colors().strong);
+    painter.galley(pos2(left, rect.top() + 27.0), detail, colors().text);
     response
 }

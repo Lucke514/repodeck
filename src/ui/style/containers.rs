@@ -5,6 +5,7 @@ use eframe::egui::{
     Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
+use super::buttons::HEIGHT;
 use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong};
 use crate::ui::theme::colors;
 
@@ -19,7 +20,7 @@ pub fn modal<T>(
         .fill(colors().card)
         .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(10)
-        .inner_margin(Margin::same(20));
+        .inner_margin(Margin::same(24));
     Modal::new(Id::unique(id))
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(128))
@@ -108,7 +109,8 @@ pub fn rule(ui: &mut Ui) {
 pub fn blank(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     let frame = Frame::new().inner_margin(Margin::same(24)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        content(ui);
+        // Dentro de columnas justificadas, el texto se estiraría.
+        ui.vertical(content);
     });
     let rect = frame.response.rect.shrink(0.5);
     let corners = [
@@ -175,7 +177,12 @@ pub fn entry<T>(
     let row = ui.horizontal(|ui| {
         ui.vertical(|ui| {
             ui.set_width(width);
-            content(ui);
+            // Lo que es más bajo que los botones queda centrado, con la medida del cuadro anterior.
+            let id = ui.next_auto_id().with("alto");
+            let height: f32 = ui.data(|data| data.get_temp(id)).unwrap_or(HEIGHT);
+            ui.add_space(((HEIGHT - height) / 2.0).max(0.0));
+            let used = ui.scope(content).response.rect.height();
+            ui.data_mut(|data| data.insert_temp(id, used));
         });
         ui.add_space(GAP - ui.spacing().item_spacing.x);
         actions(ui)

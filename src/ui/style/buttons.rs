@@ -5,12 +5,12 @@ use eframe::egui::{
     StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-use super::{ICON, RADIUS, focus_ring, font_of, line, strong};
+use super::{ICON, RADIUS, check, focus_ring, font_of, line, strong};
 use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
 /// Alto de un botón, y de uno compacto.
-const HEIGHT: f32 = 34.0;
+pub const HEIGHT: f32 = 34.0;
 const COMPACT: f32 = 26.0;
 /// Lo que «…» suma al ancho de una fila de botones, con su espacio.
 pub const MORE: f32 = HEIGHT + 8.0;
@@ -139,6 +139,48 @@ pub fn icon_button(ui: &mut Ui, sign: &str, label: &str) -> Response {
         .min_size(Vec2::splat(28.0));
     let response = ui.add(button).on_hover_text(label);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    response
+}
+
+/// Volver a lo anterior, al comienzo de un título. `label` dice adónde.
+pub fn back(ui: &mut Ui, label: &str) -> Response {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(HEIGHT), Sense::click());
+    ui.painter().rect_filled(rect, RADIUS, colors().button);
+    Icon::Back.paint(ui.painter(), rect, colors().strong);
+    let line = Stroke::new(1.5, colors().accent);
+    if response.hovered() || response.has_focus() {
+        let shape = rect.shrink(0.75);
+        ui.painter()
+            .rect_stroke(shape, RADIUS, line, StrokeKind::Middle);
+    }
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    response.on_hover_text(label)
+}
+
+/// Un botón con borde y una casilla, para incluir algo o dejarlo fuera.
+pub fn check_button(ui: &mut Ui, on: bool, text: &str) -> Response {
+    let text = line(ui, text, font_of(ui), colors().strong, f32::INFINITY);
+    let size = vec2(12.0 + ICON + 8.0 + text.size().x + 12.0, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let lit = response.hovered() || response.has_focus();
+    let (width, color) = match lit {
+        true => (1.5, colors().accent),
+        false => (1.0, colors().control_line),
+    };
+    let painter = ui.painter();
+    let border = Stroke::new(width, color);
+    painter.rect_stroke(rect.shrink(0.5), RADIUS, border, StrokeKind::Middle);
+    let center = pos2(rect.left() + 12.0 + ICON / 2.0, rect.center().y);
+    let mark = Rect::from_center_size(center, Vec2::splat(ICON));
+    if on {
+        painter.rect_filled(mark, 3.0, colors().accent);
+        check(painter, mark, colors().on_accent);
+    } else {
+        let line = Stroke::new(1.0, colors().control_line);
+        painter.rect_stroke(mark.shrink(0.5), 3.0, line, StrokeKind::Middle);
+    }
+    let at = pos2(mark.right() + 8.0, rect.center().y - text.size().y / 2.0);
+    painter.galley(at, text, colors().strong);
     response
 }
 

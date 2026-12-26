@@ -9,7 +9,7 @@ use super::font_of;
 use crate::ui::theme::colors;
 
 pub fn title(ui: &mut Ui, text: impl Into<String>) {
-    ui.label(RichText::new(text).size(20.0).color(colors().strong));
+    ui.label(RichText::new(text).size(22.0).color(colors().strong));
 }
 
 pub fn strong(text: impl Into<String>) -> RichText {

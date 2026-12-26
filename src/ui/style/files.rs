@@ -59,25 +59,79 @@ pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
             .max_height(height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                let mut before = 0;
-                for line in lines {
-                    if line.change != Change::Removed {
-                        if before > 0 && line.number > before + 1 {
-                            ui.label("…");
-                        }
-                        before = line.number;
-                    }
-                    let (sign, color) = match line.change {
-                        Change::Same => (' ', colors().text),
-                        Change::Added => ('+', colors().ok),
-                        Change::Removed => ('-', colors().error),
-                    };
-                    let text = format!("{:>4} {sign} {}", line.number, line.text);
-                    let text = RichText::new(text).monospace().size(13.0).color(color);
-                    ui.add(egui::Label::new(text).extend());
-                }
+                ui.set_min_width(ui.available_width());
+                diff_lines(ui, lines);
             });
     });
+}
+
+/// Las líneas de un cambio, de lado a lado y con el color de lo que les pasó.
+pub fn diff_lines(ui: &mut Ui, lines: &[Line]) {
+    let code = |text: String, color| RichText::new(text).monospace().size(13.0).color(color);
+    let mut before = 0;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for line in lines {
+        if line.change != Change::Removed {
+            if before > 0 && line.number > before + 1 {
+                ui.label("…");
+            }
+            before = line.number;
+        }
+        let (sign, color) = match line.change {
+            Change::Same => ("", colors().text),
+            Change::Added => ("+", colors().ok),
+            Change::Removed => ("-", colors().error),
+        };
+        let fill = match line.change {
+            Change::Same => egui::Color32::TRANSPARENT,
+            _ => colors().card.lerp_to_gamma(color, 0.18),
+        };
+        Frame::new().fill(fill).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.label(code(format!("{:>4} ", line.number), colors().muted));
+                ui.label(code(format!("{sign:<2}"), color));
+                ui.vertical(|ui| ui.add(egui::Label::new(code(line.text.clone(), color)).wrap()));
+            });
+        });
+    }
+}
+
+/// Lo que Claude lleva escrito, completo y con lo que cambió recién marcado de lado a lado. Las
+/// líneas se cuentan desde 1.
+pub fn draft_view(ui: &mut Ui, text: &str, marked: &BTreeSet<usize>, is_markdown: bool) {
+    let mut job = if is_markdown {
+        markdown(text)
+    } else {
+        let mut format = TextFormat::simple(FontId::monospace(13.0), colors().text);
+        format.line_height = Some(20.0);
+        LayoutJob::single_section(text.to_owned(), format)
+    };
+    Frame::new()
+        .fill(colors().card)
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            job.wrap.max_width = ui.available_width();
+            let galley = ui.painter().layout_job(job);
+            let marks = ui.painter().add(egui::Shape::Noop);
+            let label = ui.add(egui::Label::new(galley.clone()).selectable(true));
+            let fill = colors().card.lerp_to_gamma(colors().ok, 0.18);
+            let mut shapes = Vec::new();
+            let mut number = 1;
+            for row in &galley.rows {
+                if marked.contains(&number) {
+                    let y = row.rect().y_range();
+                    let y = egui::Rangef::new(label.rect.top() + y.min, label.rect.top() + y.max);
+                    let rect = egui::Rect::from_x_y_ranges(ui.max_rect().x_range(), y);
+                    shapes.push(egui::Shape::rect_filled(rect, 0.0, fill));
+                }
+                number += usize::from(row.ends_with_newline);
+            }
+            ui.painter().set(marks, egui::Shape::Vec(shapes));
+        });
 }
 
 /// Markdown con color, para editarlo: los títulos y las viñetas en azul, `@archivo` en verde y
