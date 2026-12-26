@@ -1,6 +1,7 @@
 //! RepoDeck: entorno gráfico para trabajar con Claude Code sobre varios repos a la vez.
 
 pub mod app;
+pub mod claude_settings;
 pub mod git;
 pub mod i18n;
 pub mod terminal;

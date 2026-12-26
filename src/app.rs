@@ -10,6 +10,7 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
+use crate::claude_settings::{self, Settings};
 use crate::git::{self, RepoState};
 use crate::i18n;
 use crate::terminal::{Command, Status, Terminal};
@@ -186,6 +187,28 @@ impl App {
         }
     }
 
+    /// Claude Code en `cwd`. Dentro de un repo lleva los ajustes del workspace que ese repo no
+    /// define.
+    fn claude(&mut self, cwd: &Path) -> Command {
+        let mut argv = vec!["claude"];
+        let settings = self
+            .workspace
+            .as_ref()
+            .filter(|workspace| workspace.root != cwd)
+            .and_then(|workspace| {
+                let shared = Settings::read(&workspace.root).unwrap_or_else(|err| {
+                    self.error = Some(err);
+                    Settings::default()
+                });
+                let personal = claude_settings::personal_dir();
+                claude_settings::for_repo(&shared, cwd, personal.as_deref())
+            });
+        if let Some(settings) = &settings {
+            argv.extend(["--settings", settings]);
+        }
+        Command::in_login_shell(&argv)
+    }
+
     fn apply(&mut self, ctx: &Context, action: Action) {
         match action {
             Action::PickWorkspace { create } => {
@@ -211,7 +234,7 @@ impl App {
             Action::Forget(path) => self.recents.retain(|recent| *recent != path),
             Action::Start(kind, place, cwd) => {
                 let (name, command) = match kind {
-                    Kind::Claude => ("claude", Command::in_login_shell(&["claude"])),
+                    Kind::Claude => ("claude", self.claude(&cwd)),
                     _ => ("terminal", Command::shell()),
                 };
                 self.start(ctx, kind, format!("{name} · {place}"), command, &cwd);
