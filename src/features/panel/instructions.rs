@@ -122,37 +122,44 @@ impl Instructions {
             doc.choose(ui);
             return;
         }
-        let height = (ui.available_height() - 60.0).max(160.0);
-        egui::ScrollArea::vertical()
-            .id_salt("instrucciones")
-            .max_height(height)
-            .show(ui, |ui| {
-                let mut layouter = |ui: &Ui, text: &dyn TextBuffer, width: f32| {
-                    let mut job = style::markdown(text.as_str());
-                    job.wrap.max_width = width;
-                    ui.fonts_mut(|fonts| fonts.layout_job(job))
-                }
-                    as Arc<egui::Galley>;
-                let editor = TextEdit::multiline(&mut doc.text)
-                    .id(egui::Id::unique("instrucciones"))
-                    .code_editor()
-                    .lock_focus(false)
-                    .background_color(colors().card)
-                    .margin(Margin::same(12))
-                    .desired_width(f32::INFINITY)
-                    .min_size(egui::vec2(0.0, height))
-                    .layouter(&mut layouter);
-                let response = ui.add(editor);
-                response.widget_info(|| {
-                    let mut info = egui::WidgetInfo::labeled(
-                        egui::accesskit::Role::MultilineTextInput,
-                        true,
-                        doc.name,
-                    );
-                    info.current_text_value = Some(doc.text.clone());
-                    info
-                });
-            });
+        let height = (ui.available_height() - 34.0).max(160.0);
+        let frame = egui::Frame::new()
+            .fill(colors().card)
+            .stroke(egui::Stroke::new(1.0, colors().control_line))
+            .corner_radius(6)
+            .inner_margin(1);
+        frame.show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("instrucciones")
+                .max_height(height)
+                .show(ui, |ui| {
+                    let mut layouter = |ui: &Ui, text: &dyn TextBuffer, width: f32| {
+                        let mut job = style::markdown(text.as_str());
+                        job.wrap.max_width = width;
+                        ui.fonts_mut(|fonts| fonts.layout_job(job))
+                    }
+                        as Arc<egui::Galley>;
+                    let editor = TextEdit::multiline(&mut doc.text)
+                        .id(egui::Id::unique("instrucciones"))
+                        .code_editor()
+                        .lock_focus(false)
+                        .background_color(colors().card)
+                        .margin(Margin::same(13))
+                        .desired_width(f32::INFINITY)
+                        .min_size(egui::vec2(0.0, height))
+                        .layouter(&mut layouter);
+                    let response = ui.add(editor);
+                    response.widget_info(|| {
+                        let mut info = egui::WidgetInfo::labeled(
+                            egui::accesskit::Role::MultilineTextInput,
+                            true,
+                            doc.name,
+                        );
+                        info.current_text_value = Some(doc.text.clone());
+                        info
+                    });
+                })
+        });
     }
 }
 

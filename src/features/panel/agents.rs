@@ -14,6 +14,19 @@ use crate::services::draft::Goal;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
+/// El color con que Claude Code muestra al subagente, llevado a los del tema.
+fn dot_color(agent: &Agent) -> egui::Color32 {
+    match agent.color.as_deref() {
+        Some("red" | "pink") => colors().error,
+        Some("green") => colors().ok,
+        Some("yellow" | "orange") => colors().warn,
+        Some("blue") => colors().accent,
+        Some("cyan") => colors().busy,
+        Some("purple") => colors().brand,
+        _ => colors().text,
+    }
+}
+
 /// Los juegos de herramientas que se ofrecen. Lo demás se escribe.
 const READ: [&str; 3] = ["Read", "Grep", "Glob"];
 const RUN: [&str; 4] = ["Read", "Grep", "Glob", "Bash"];
@@ -138,55 +151,76 @@ impl Agents {
             self.card(ui, cx, &agent);
             return;
         }
-        if self.list.is_empty() {
-            style::heading(ui, t!("agents.none"));
-            ui.label(t!("agents.none_detail"));
-        } else {
-            style::heading(ui, t!("agents.here"));
-        }
-        ui.add_space(8.0);
-        for agent in self.list.clone() {
-            ui.push_id(&agent.file, |ui| self.row(ui, cx, &agent));
-            ui.separator();
-        }
-        ui.add_space(12.0);
-        ui.horizontal_wrapped(|ui| {
-            if style::primary(ui, true, t!("studio.create")).clicked() {
-                cx.talk(Goal::Agent, None);
-            }
-            if style::secondary(ui, t!("agents.write")).clicked() {
-                let agent = Agent {
-                    tools: Some(READ.map(str::to_owned).into()),
-                    body: agents::body(&Card::default()),
-                    ..Agent::default()
-                };
-                self.edit(agent, None);
-            }
-            if style::secondary(ui, t!("panel.load_file")).clicked() {
-                let title = t!("agents.pick").into_owned();
-                *cx.request = Some(Request::PickFile(title, &["md"]));
-            }
-        });
+        let mut both = (self, cx);
+        style::beside(
+            ui,
+            &mut both,
+            |ui, (agents, cx)| {
+                style::heading(ui, t!("agents.here"));
+                if agents.list.is_empty() {
+                    ui.add_space(12.0);
+                    style::blank(ui, |ui| {
+                        style::heading(ui, t!("agents.none"));
+                        ui.label(t!("agents.none_detail"));
+                    });
+                }
+                for agent in agents.list.clone() {
+                    ui.add_space(6.0);
+                    ui.push_id(&agent.file, |ui| agents.row(ui, cx, &agent));
+                    ui.add_space(6.0);
+                    style::rule(ui);
+                }
+            },
+            |ui, (agents, cx)| agents.ways(ui, cx),
+        );
     }
 
-    fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
-        ui.label(style::code(&agent.name));
-        if let Some(problem) = &agent.problem {
-            ui.colored_label(colors().error, problem);
-        } else {
-            style::brief(ui, &agent.description, 2);
-            let model = model_name(agent);
-            ui.label(format!("{model}, {}", tools_summary(agent)));
+    /// Las maneras de agregar uno.
+    fn ways(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        style::heading(ui, t!("agents.add"));
+        if style::wide(ui, true, None, t!("studio.create")).clicked() {
+            cx.talk(Goal::Agent, None);
         }
-        ui.horizontal_wrapped(|ui| {
-            if style::secondary(ui, t!("panel.view")).clicked() {
+        if style::way(ui, t!("agents.write")).clicked() {
+            let agent = Agent {
+                tools: Some(READ.map(str::to_owned).into()),
+                body: agents::body(&Card::default()),
+                ..Agent::default()
+            };
+            self.edit(agent, None);
+        }
+        if style::way(ui, t!("panel.load_file")).clicked() {
+            let title = t!("agents.pick").into_owned();
+            *cx.request = Some(Request::PickFile(title, &["md"]));
+        }
+    }
+
+    /// Editarlo y cambiarlo con Claude están en su ficha.
+    fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
+        let (view, remove) = (t!("panel.view"), t!("panel.remove"));
+        let room = style::width_of(ui, &[&view, &remove]);
+        let content = |ui: &mut Ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                style::dot(ui, dot_color(agent));
+                ui.vertical(|ui| {
+                    ui.label(style::code(&agent.name));
+                    if let Some(problem) = &agent.problem {
+                        ui.colored_label(colors().error, problem);
+                    } else {
+                        style::brief(ui, &agent.description, 2);
+                        let model = model_name(agent);
+                        ui.label(format!("{model}, {}", tools_summary(agent)));
+                    }
+                });
+            });
+        };
+        style::entry(ui, room, content, |ui| {
+            if style::secondary(ui, &*view).clicked() {
                 self.open = Some(agent.file.clone());
                 self.twins = twins(cx, &agent.name);
             }
-            if style::secondary(ui, t!("panel.edit")).clicked() {
-                self.edit_file(cx, agent);
-            }
-            if style::secondary(ui, t!("panel.remove")).clicked() {
+            if style::secondary(ui, &*remove).clicked() {
                 self.dialog = Some(Dialog::Remove {
                     file: agent.file.clone(),
                     name: agent.name.clone(),

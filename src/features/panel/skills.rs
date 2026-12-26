@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Context, Key, Ui};
+use eframe::egui::{self, Align, Context, Key, Layout, Ui};
 use rust_i18n::t;
 
 use super::review::{self, Scratch};
@@ -157,84 +157,114 @@ impl Skills {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
-        let is_empty = self.list.is_empty();
-        if is_empty {
-            style::heading(ui, t!("panel.no_skills"));
-            ui.label(t!("panel.no_skills_detail"));
-        } else {
-            style::heading(ui, t!("panel.skills_here"));
-        }
-        ui.add_space(8.0);
-        let mut changed = false;
-        for skill in self.list.clone() {
-            ui.push_id(&skill.name, |ui| {
-                changed |= self.row(ui, cx, &skill);
+        if self.list.is_empty() {
+            ui.vertical_centered(|ui| {
+                ui.set_max_width(560.0);
+                ui.add_space(24.0);
+                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    style::heading(ui, t!("panel.no_skills"));
+                    ui.label(t!("panel.no_skills_detail"));
+                    self.ways(ui, cx);
+                });
             });
-            ui.separator();
+            return;
         }
-        if changed {
-            self.refresh(cx.root);
+        let mut both = (self, cx);
+        style::beside(
+            ui,
+            &mut both,
+            |ui, (skills, cx)| {
+                style::heading(ui, t!("panel.skills_here"));
+                let mut changed = false;
+                for skill in skills.list.clone() {
+                    ui.add_space(6.0);
+                    ui.push_id(&skill.name, |ui| {
+                        changed |= skills.row(ui, cx, &skill);
+                    });
+                    ui.add_space(6.0);
+                    style::rule(ui);
+                }
+                if changed {
+                    skills.refresh(cx.root);
+                }
+            },
+            |ui, (skills, cx)| {
+                style::heading(ui, t!("panel.add_skill"));
+                skills.ways(ui, cx);
+            },
+        );
+    }
+
+    /// Las maneras de agregar una.
+    fn ways(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
+        if style::wide(ui, true, None, t!("studio.create")).clicked() {
+            cx.talk(Goal::Skill, None);
         }
-        ui.add_space(12.0);
-        if !is_empty {
-            style::heading(ui, t!("panel.add_skill"));
-            ui.add_space(4.0);
+        if style::way(ui, t!("panel.from_folder")).clicked() {
+            *cx.request = Some(Request::PickFolder(t!("panel.pick_skill").into_owned()));
         }
-        ui.horizontal_wrapped(|ui| {
-            if style::primary(ui, true, t!("studio.create")).clicked() {
-                cx.talk(Goal::Skill, None);
-            }
-            if style::secondary(ui, t!("panel.from_folder")).clicked() {
-                *cx.request = Some(Request::PickFolder(t!("panel.pick_skill").into_owned()));
-            }
-            if style::secondary(ui, t!("panel.from_git")).clicked() {
-                self.dialog = Some(Dialog::Url {
-                    text: String::new(),
-                    error: None,
+        if style::way(ui, t!("panel.from_git")).clicked() {
+            self.dialog = Some(Dialog::Url {
+                text: String::new(),
+                error: None,
+            });
+        }
+        if style::way(ui, t!("panel.from_mine")).clicked() {
+            let personal = claude_settings::personal_dir();
+            let found = personal.map(|dir| skills::personal(&dir));
+            let found: Vec<_> = found.into_iter().flatten().collect();
+            if found.is_empty() {
+                let title = t!("panel.no_personal_skills");
+                *cx.note = Some(Note::warning(title, "~/.claude/skills"));
+            } else {
+                self.dialog = Some(Dialog::Pick {
+                    found: found
+                        .into_iter()
+                        .map(|(name, path)| (name, path, false))
+                        .collect(),
+                    origin: "~/.claude/skills".into(),
+                    scratch: None,
                 });
             }
-            if style::secondary(ui, t!("panel.from_mine")).clicked() {
-                let personal = claude_settings::personal_dir();
-                let found = personal.map(|dir| skills::personal(&dir));
-                let found: Vec<_> = found.into_iter().flatten().collect();
-                if found.is_empty() {
-                    let title = t!("panel.no_personal_skills");
-                    *cx.note = Some(Note::warning(title, "~/.claude/skills"));
-                } else {
-                    self.dialog = Some(Dialog::Pick {
-                        found: found
-                            .into_iter()
-                            .map(|(name, path)| (name, path, false))
-                            .collect(),
-                        origin: "~/.claude/skills".into(),
-                        scratch: None,
-                    });
-                }
-            }
-        });
+        }
     }
 
     /// Devuelve si cambió algo en el workspace.
     fn row(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, skill: &Skill) -> bool {
-        let mut changed = false;
-        ui.label(style::code(format!("/{}", skill.name)));
-        if !skill.description.is_empty() {
-            style::brief(ui, &skill.description, 2);
+        let is_off = skill.power == Power::OffForMe;
+        let (view, remove) = (t!("panel.view"), t!("panel.remove"));
+        let power = if is_off {
+            t!("panel.turn_on")
+        } else {
+            t!("panel.turn_off_for_me")
+        };
+        let has_power = skill.power != Power::OffForAll;
+        let mut texts = vec![&view[..], &remove];
+        if has_power {
+            texts.push(&power);
         }
-        match skill.power {
-            Power::On => {}
-            Power::OffForMe => {
-                ui.colored_label(colors().warn, t!("panel.off_for_me"));
+        let room = style::width_of(ui, &texts) + style::MORE;
+        let content = |ui: &mut Ui| {
+            ui.label(style::code(format!("/{}", skill.name)));
+            if !skill.description.is_empty() {
+                style::brief(ui, &skill.description, 2);
             }
-            Power::OffForAll => {
-                ui.colored_label(colors().warn, t!("panel.off_for_all"));
+            match skill.power {
+                Power::On => {}
+                Power::OffForMe => {
+                    ui.colored_label(colors().warn, t!("panel.off_for_me"));
+                }
+                Power::OffForAll => {
+                    ui.colored_label(colors().warn, t!("panel.off_for_all"));
+                }
             }
-        }
-        if skill.shadowed && skill.power == Power::On {
-            ui.colored_label(colors().warn, t!("panel.personal_wins"));
-        }
-        ui.horizontal_wrapped(|ui| {
-            if style::secondary(ui, t!("panel.view")).clicked() {
+            if skill.shadowed && skill.power == Power::On {
+                ui.colored_label(colors().warn, t!("panel.personal_wins"));
+            }
+        };
+        style::entry(ui, room, content, |ui| {
+            let mut changed = false;
+            if style::secondary(ui, &*view).clicked() {
                 match skills::review(&skill.path) {
                     Ok(review) => {
                         self.dialog = Some(Dialog::View {
@@ -245,35 +275,28 @@ impl Skills {
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
             }
-            if style::secondary(ui, t!("studio.change_with_claude")).clicked() {
-                cx.talk(Goal::Skill, Some(&skill.name));
+            if has_power && style::secondary(ui, &*power).clicked() {
+                changed = true;
+                let private = files::keep_private(cx.root);
+                let file = files::Scope::Mine.file();
+                let done = private.and_then(|warning| {
+                    skills::set_off(cx.root, file, &skill.name, !is_off)?;
+                    Ok(warning)
+                });
+                cx.saved(done);
             }
-            let is_off = skill.power == Power::OffForMe;
-            if skill.power != Power::OffForAll {
-                let text = if is_off {
-                    t!("panel.turn_on")
-                } else {
-                    t!("panel.turn_off_for_me")
-                };
-                if style::secondary(ui, text).clicked() {
-                    changed = true;
-                    let private = files::keep_private(cx.root);
-                    let file = files::Scope::Mine.file();
-                    let done = private.and_then(|warning| {
-                        skills::set_off(cx.root, file, &skill.name, !is_off)?;
-                        Ok(warning)
-                    });
-                    cx.saved(done);
-                }
-            }
-            if style::secondary(ui, t!("panel.remove")).clicked() {
+            if style::secondary(ui, &*remove).clicked() {
                 self.dialog = Some(Dialog::Remove {
                     name: skill.name.clone(),
                     is_lost: skills::is_unrecoverable(cx.root, &skill.name),
                 });
             }
-        });
-        changed
+            let label = t!("panel.more", name = skill.name);
+            if style::more(ui, &label, &[&t!("studio.change_with_claude")]).is_some() {
+                cx.talk(Goal::Skill, Some(&skill.name));
+            }
+            changed
+        })
     }
 
     /// Las ventanas de esta sección.

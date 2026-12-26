@@ -71,13 +71,6 @@ impl Section {
     ];
 
     /// Se edita y después se guarda. Las demás aplican cada acción al momento.
-    fn has_footer(self) -> bool {
-        matches!(
-            self,
-            Self::Attribution | Self::Permissions | Self::Instructions
-        )
-    }
-
     fn name(self) -> String {
         match self {
             Self::Attribution => t!("panel.attribution"),
@@ -422,8 +415,8 @@ impl Panel {
                 if self.header(ui) && self.ask_to_close() {
                     request = Some(Request::Close);
                 }
-                ui.separator();
-                ui.add_space(8.0);
+                style::rule_across(ui);
+                ui.add_space(12.0);
                 self.body(ui, host, &mut request);
             });
         // Seguir en una sesión también cierra el panel: antes se pregunta por lo no guardado.
@@ -500,7 +493,7 @@ impl Panel {
                 if self.is_dirty(section) {
                     name.push_str(" •");
                 }
-                let tab = ui.selectable_label(section == self.section, style::strong(name));
+                let tab = style::tab(ui, section == self.section, name);
                 if section == self.section && std::mem::take(&mut self.focus) {
                     tab.request_focus();
                 }
@@ -519,7 +512,7 @@ impl Panel {
 
     fn body(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
         self.notes(ui);
-        if self.section.has_footer() {
+        if self.section == Section::Instructions {
             egui::Panel::bottom("guardar")
                 .show_separator_line(false)
                 .frame(Frame::new().inner_margin(Margin {
@@ -541,11 +534,19 @@ impl Panel {
             }
             Section::Attribution => {
                 scroll(ui, |ui| {
-                    ui.set_max_width(640.0);
-                    self.attribution(ui);
+                    ui.scope(|ui| {
+                        ui.set_max_width(640.0);
+                        self.attribution(ui);
+                    });
+                    ui.add_space(12.0);
+                    self.footer(ui);
                 });
             }
-            Section::Permissions => scroll(ui, |ui| self.permissions.show(ui)),
+            Section::Permissions => scroll(ui, |ui| {
+                self.permissions.show(ui);
+                ui.add_space(12.0);
+                self.footer(ui);
+            }),
             section => {
                 let mut go_to = None;
                 let mut studio = None;
@@ -560,15 +561,15 @@ impl Panel {
                     studio: &mut studio,
                 };
                 let ctx = ui.ctx().clone();
-                scroll(ui, |ui| {
-                    ui.set_max_width(760.0);
-                    match section {
-                        Section::Skills => self.skills.show(ui, &mut cx),
-                        Section::Agents => self.agents.show(ui, &mut cx),
-                        Section::Scripts => self.scripts.show(ui, &mut cx),
-                        Section::Suggestions => self.suggestions.show(ui, &mut cx),
-                        _ => self.sdd.show(ui, &mut cx),
+                scroll(ui, |ui| match section {
+                    Section::Skills => self.skills.show(ui, &mut cx),
+                    Section::Agents => self.agents.show(ui, &mut cx),
+                    Section::Scripts => self.scripts.show(ui, &mut cx),
+                    Section::Suggestions => {
+                        ui.set_max_width(760.0);
+                        self.suggestions.show(ui, &mut cx);
                     }
+                    _ => self.sdd.show(ui, &mut cx),
                 });
                 match section {
                     Section::Skills => self.skills.dialogs(&ctx, &mut cx),
@@ -646,7 +647,7 @@ impl Panel {
         let ready = self.is_dirty(self.section) && !is_broken && self.conflict.is_none();
         let keys = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let by_key = ready && ui.input_mut(|input| input.consume_shortcut(&keys));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        style::trailing(ui, |ui| {
             if style::primary(ui, ready, t!("panel.save")).clicked() || by_key {
                 self.save(self.section, false);
             }

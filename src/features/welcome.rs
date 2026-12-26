@@ -221,12 +221,8 @@ impl Welcome {
             return;
         }
         let has_gh = matches!(&self.missing, Some(Ok(missing)) if !missing.contains(&Tool::GitHub));
-        let connect = Button::new(style::strong(t!("github.connect")))
-            .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, colors().accent));
         let ready = has_gh && !connection.is_checking();
-        let size = vec2(ui.available_width(), 40.0);
-        let connect = ui.add_enabled_ui(ready, |ui| ui.add_sized(size, connect));
+        let connect = ui.add_enabled_ui(ready, |ui| style::github(ui, t!("github.connect")));
         if connect.inner.clicked() {
             self.signin = Some(SignIn::start(ui.ctx(), tools));
         }
