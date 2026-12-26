@@ -698,7 +698,10 @@
     "forget": "Remove from the list",
     "resume": "Resume",
     "start_over": "Start over",
-    "prompt_copied": "This version of Claude Code can't open with a prompt already written. We copied it so you can paste it."
+    "prompt_copied": "This version of Claude Code can't open with a prompt already written. We copied it so you can paste it.",
+    "pair": "View two at once",
+    "unpair": "Remove “%{title}” from view",
+    "effort": "%{effort} effort"
   },
   "settings": {
     "title": "Only for this agent",
@@ -735,7 +738,8 @@
     },
     "when_done": "Applies when Claude finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
     "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",
-    "apply": "Apply"
+    "apply": "Apply",
+    "for_workspace": "Change for the whole workspace"
   },
   "restart": {
     "title": "Restart “%{name}”",
@@ -799,5 +803,31 @@
     "month_10": "Oct",
     "month_11": "Nov",
     "month_12": "Dec"
+  },
+  "overview": {
+    "title": "All agents",
+    "waiting": "Waiting for you",
+    "working": "Working",
+    "ended": "Finished",
+    "nobody_waits": "No agent is waiting for you",
+    "none": "No agents open.",
+    "go": "Go"
+  },
+  "profile": {
+    "title": "Your GitHub profile",
+    "see": "See your GitHub profile",
+    "see_on_github": "See on GitHub",
+    "asking": "Reading your profile…",
+    "connect_again": "Connect again",
+    "organizations": "Organizations",
+    "repos": {
+      "one": "%{count} public repo",
+      "other": "%{count} public repos"
+    },
+    "followers": {
+      "one": "%{count} follower",
+      "other": "%{count} followers"
+    },
+    "not_connected": "GitHub not connected"
   }
 }

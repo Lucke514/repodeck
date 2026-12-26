@@ -554,11 +554,19 @@ pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) 
 pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
     let font = font_of(ui);
     let name_text = line(ui, name, font.clone(), colors().text, 200.0);
-    let value_text = line(ui, value, font, colors().strong, 200.0);
-    let width = name_text.size().x + value_text.size().x + ICON + 36.0;
+    let room = (ui.available_width() - name_text.size().x - ICON - 36.0).clamp(60.0, 400.0);
+    let value_text = line(ui, value, font, colors().strong, room);
+    let gap = if name.is_empty() { 0.0 } else { 8.0 };
+    let width = name_text.size().x + gap + value_text.size().x + ICON + 28.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let enabled = ui.is_enabled();
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, format!("{name} {value}")));
+    response.widget_info(|| {
+        WidgetInfo::labeled(
+            Role::Button,
+            enabled,
+            format!("{name} {value}").trim().to_owned(),
+        )
+    });
     let border = if response.hovered() {
         colors().accent
     } else {
@@ -569,10 +577,14 @@ pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
     focus_ring(ui, rect, &response);
     let middle = rect.center().y;
     let mut left = rect.left() + 10.0;
-    for (text, color) in [(name_text, colors().text), (value_text, colors().strong)] {
+    let texts = [
+        (name_text, colors().text, gap),
+        (value_text, colors().strong, 8.0),
+    ];
+    for (text, color, gap) in texts {
         let size = text.size();
         painter.galley(pos2(left, middle - size.y / 2.0), text, color);
-        left += size.x + 8.0;
+        left += size.x + gap;
     }
     let icon = Rect::from_center_size(pos2(left + ICON / 2.0, middle), Vec2::splat(ICON));
     Icon::Expand.paint(painter, icon, colors().text);

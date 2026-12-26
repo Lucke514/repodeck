@@ -1,6 +1,6 @@
 //! El modelo, el esfuerzo y los permisos: cómo se nombran y cómo se eligen.
 
-use eframe::egui::{Context, RichText, Ui, vec2};
+use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
 use crate::claude::{Effort, MODELS, Mode, Options, is_model};
@@ -86,6 +86,8 @@ pub fn choose(ui: &mut Ui, options: &mut Options) {
 pub enum Answer {
     Cancel,
     Apply,
+    /// Cambiarlos para todos, en la configuración del workspace.
+    Workspace,
 }
 
 /// Los ajustes de un solo agente. `busy` si Claude está trabajando ahora.
@@ -110,10 +112,14 @@ pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer
             ui.spacing_mut().item_spacing.x = 8.0;
             let apply = style::primary(ui, true, t!("settings.apply")).clicked();
             let cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
-            match (apply, cancel) {
-                (true, _) => Some(Answer::Apply),
-                (_, true) => Some(Answer::Cancel),
-                _ => None,
+            let link = Layout::left_to_right(Align::Center);
+            let workspace = ui.with_layout(link, |ui| ui.link(t!("settings.for_workspace")));
+            if apply {
+                Some(Answer::Apply)
+            } else if cancel {
+                Some(Answer::Cancel)
+            } else {
+                workspace.inner.clicked().then_some(Answer::Workspace)
             }
         })
     });

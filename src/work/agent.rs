@@ -1,48 +1,76 @@
 //! Una sesión a la vista: su encabezado, su terminal y, si se cortó, qué hacer.
 
-use eframe::egui::{self, Align, Id, Layout, ProgressBar, RichText, TextWrapMode, Ui};
+use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
 use rust_i18n::t;
 
 use super::{Action, Closing, Desk, Session, settings};
 use crate::claude::{self, Activity};
+use crate::icons::Icon;
 use crate::style;
 use crate::theme::colors;
 
-/// `interactive` en falso si hay una ventana encima.
-pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, interactive: bool, actions: &mut Vec<Action>) {
+/// Cómo se está mirando.
+pub struct Look<'a> {
+    /// En falso si hay una ventana encima.
+    pub interactive: bool,
+    /// Es una de las dos mitades.
+    pub is_half: bool,
+    /// Con cuáles se puede ver a la vez. Vacío si no hay o no caben.
+    pub others: &'a [Other],
+}
+
+/// Otro agente, para elegirlo.
+pub struct Other {
+    pub id: u64,
+    pub title: String,
+    pub place: String,
+}
+
+/// El control que tiene el teclado cuando se le escribe a un agente.
+pub fn keyboard(id: u64) -> Id {
+    Id::unique(("terminal", id))
+}
+
+pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mut Vec<Action>) {
     let Some(session) = desk.session(id) else {
         return;
     };
     let branch = session.repo.as_deref().and_then(|repo| desk.branch(repo));
     let place = match branch {
+        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.place()),
         Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
         None => session.place(),
     };
-    header(ui, session, &place, actions);
+    header(ui, session, &place, look, actions);
     ended(ui, session, actions);
     let Some(session) = desk.session_mut(id) else {
         return;
     };
     egui::CentralPanel::no_frame().show(ui, |ui| {
-        let id = Id::unique(("terminal", id));
-        session.terminal_mut().show(ui, id, interactive);
+        let terminal = session.terminal_mut();
+        terminal.show(ui, keyboard(id), look.interactive);
     });
 }
 
-fn header(ui: &mut Ui, session: &Session, place: &str, actions: &mut Vec<Action>) {
+fn header(ui: &mut Ui, session: &Session, place: &str, look: &Look<'_>, actions: &mut Vec<Action>) {
     let frame = egui::Frame::new()
         .fill(colors().panel)
-        .inner_margin(egui::Margin::symmetric(20, 12));
-    egui::Panel::top("encabezado").frame(frame).show(ui, |ui| {
+        .inner_margin(egui::Margin::symmetric(
+            if look.is_half { 16 } else { 20 },
+            12,
+        ));
+    let id = Id::unique(("encabezado", session.id));
+    let size = if look.is_half { 16.0 } else { 18.0 };
+    egui::Panel::top(id).frame(frame).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                buttons(ui, session, actions);
+                buttons(ui, session, look, actions);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     session.icon().show(ui);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         let title = RichText::new(session.title())
-                            .size(18.0)
+                            .size(size)
                             .color(colors().strong);
                         let line = |text| egui::Label::new(text).wrap_mode(TextWrapMode::Truncate);
                         ui.add(line(title));
@@ -52,30 +80,57 @@ fn header(ui: &mut Ui, session: &Session, place: &str, actions: &mut Vec<Action>
             });
         });
         if let Some(claude) = session.claude() {
-            facts(ui, session.id, claude, actions);
+            facts(ui, session.id, claude, look.is_half, actions);
         }
     });
 }
 
-fn buttons(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
+fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Action>) {
     let id = session.id;
+    if look.is_half {
+        let name = t!("agent.unpair", title = session.title());
+        if Icon::Close.button(ui, &name).clicked() {
+            actions.push(Action::Unpair(id));
+        }
+    }
     let running = session.terminal().is_running();
     if session.claude().is_none() || !running {
+        if look.is_half {
+            return;
+        }
         if style::secondary(ui, t!("work.close")).clicked() {
             actions.push(Action::Close(Closing::Session(id)));
         }
+        pair(ui, look.others, actions);
         return;
     }
-    if style::secondary(ui, t!("agent.stop")).clicked() {
+    if !look.is_half && style::secondary(ui, t!("agent.stop")).clicked() {
         actions.push(Action::Stop(id));
     }
     if style::secondary(ui, t!("agent.restart")).clicked() {
         actions.push(Action::AskRestart(id));
     }
+    pair(ui, look.others, actions);
+}
+
+/// Elige con cuál verlo a la vez.
+fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
+    if others.is_empty() {
+        return;
+    }
+    let button = style::secondary(ui, t!("agent.pair"));
+    Popup::menu(&button).show(|ui| {
+        for other in others {
+            let text = format!("{}. {}", other.title, other.place);
+            if ui.button(text).clicked() {
+                actions.push(Action::Pair(other.id));
+            }
+        }
+    });
 }
 
 /// El modelo, el esfuerzo, los permisos y el contexto usado.
-fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Action>) {
+fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, is_half: bool, actions: &mut Vec<Action>) {
     let current = claude.current();
     // Mientras Claude Code no lo diga ni la persona lo elija, no se inventa.
     let unknown = || t!("settings.unknown").into_owned();
@@ -87,17 +142,25 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Actio
             .map_or_else(unknown, settings::model),
     };
     let running = claude.terminal.is_running();
+    let effort = current.effort.map(settings::effort);
+    let mode = current.mode.map(settings::mode);
+    if is_half {
+        let effort = effort.map(|effort| t!("agent.effort", effort = effort.to_lowercase()));
+        let rest = [effort.map(Into::into), mode.map(|mode| mode.to_lowercase())];
+        let rest = rest.into_iter().flatten();
+        let all: Vec<_> = std::iter::once(model).chain(rest).collect();
+        let button = ui.add_enabled_ui(running, |ui| style::selector(ui, "", &all.join(", ")));
+        if button.inner.clicked() {
+            actions.push(Action::AskSettings(id));
+        }
+        notes(ui, id, claude, actions);
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         for (name, value) in [
             (t!("settings.model"), model),
-            (
-                t!("settings.effort_title"),
-                current.effort.map_or_else(unknown, settings::effort),
-            ),
-            (
-                t!("settings.mode_title"),
-                current.mode.map_or_else(unknown, settings::mode),
-            ),
+            (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
+            (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
         ] {
             let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &value));
             if button.inner.clicked() {
@@ -108,6 +171,11 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Actio
             context(ui, used);
         }
     });
+    notes(ui, id, claude, actions);
+}
+
+/// Lo que hay que saber de sus ajustes.
+fn notes(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Action>) {
     if claude.pending().is_some() {
         ui.horizontal(|ui| {
             ui.label(t!("agent.pending"));
@@ -167,7 +235,8 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     let frame = egui::Frame::new()
         .fill(colors().panel)
         .inner_margin(egui::Margin::symmetric(20, 14));
-    egui::Panel::bottom("cortada").frame(frame).show(ui, |ui| {
+    let id = Id::unique(("cortada", session.id));
+    egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {
             session.icon().show(ui);
             ui.label(style::strong(title));

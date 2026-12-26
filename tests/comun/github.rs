@@ -214,6 +214,7 @@ case "$*" in
 *" repos/"*" --jq .private") cat "ROOT/remotes/${4#repos/}.git/private" ;;
 *user/repos*) [ -e ROOT/slow ] && { head -n 300 ROOT/repos; while [ -e ROOT/slow ]; do sleep 0.05; done; tail -n +301 ROOT/repos; exit; }
     cat ROOT/repos ;;
+*user/orgs*) cat ROOT/orgs 2>/dev/null || { echo "gh: Forbidden (HTTP 403)" >&2; exit 1; } ;;
 *" user --jq"*) cat ROOT/account ;;
 *) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac

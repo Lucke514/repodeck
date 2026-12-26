@@ -11,6 +11,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 use repodeck::github;
+use repodeck::profile::Profile;
 use repodeck::workspace::Workspace;
 
 use comun::github::{Computer, TOKEN};
@@ -475,6 +476,43 @@ fn an_expired_session_only_blocks_what_needs_github() {
     sign_in(&mut harness);
     expect(&mut harness, "ana/api");
     expect(&mut harness, "Conectada como @ana");
+}
+
+#[test]
+fn the_profile_card_asks_github_and_keeps_nothing() {
+    let computer = Computer::new();
+    let mut saved = spanish();
+    let profile = Profile {
+        name: "Anita".into(),
+        typed: true,
+        login: Some("ana".into()),
+        photo: None,
+    };
+    eframe::set_value(&mut saved, "profile", &profile);
+    let root = workspace(&computer);
+    let mut harness = open(&computer, &saved, Some(root));
+    // La sesión venció: queda lo guardado, y se puede conectar de nuevo.
+    click(&mut harness, "@ana");
+    expect(&mut harness, "No hay una sesión de GitHub iniciada.");
+    assert!(has(&harness, "Anita"));
+    let account = r#"{"login":"ana","id":7,"name":"Ana Rojas","bio":"Hago mapas","public_repos":1,"followers":132}"#;
+    fs::write(computer.path("account"), account).unwrap();
+    fs::write(computer.path("orgs"), "acme\n").unwrap();
+    click(&mut harness, "Conectar de nuevo");
+    sign_in(&mut harness);
+    for text in ["Hago mapas", "1 repo público", "132 seguidores", "acme"] {
+        expect(&mut harness, text);
+    }
+    click(&mut harness, "@ana");
+    assert!(!has(&harness, "Hago mapas"));
+    save(&mut harness, &mut saved);
+    assert!(!saved.dump().contains("Hago mapas") && !saved.dump().contains("acme"));
+
+    // Sin permiso para ver las organizaciones, el resto se ve igual.
+    fs::remove_file(computer.path("orgs")).unwrap();
+    click(&mut harness, "@ana");
+    expect(&mut harness, "Hago mapas");
+    assert!(!has(&harness, "Organizaciones"));
 }
 
 #[test]

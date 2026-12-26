@@ -18,7 +18,7 @@ use crate::workspace::Repo;
 /// Lo del pie, que es de la persona y no del workspace.
 pub type Footer<'a> = &'a mut dyn FnMut(&mut Ui, &mut Vec<Action>);
 
-pub fn show(ui: &mut Ui, desk: &Desk, footer: Footer<'_>, actions: &mut Vec<Action>) {
+pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<Action>) {
     egui::Panel::bottom("persona")
         .show_separator_line(true)
         .show(ui, |ui| {
@@ -44,6 +44,9 @@ pub fn show(ui: &mut Ui, desk: &Desk, footer: Footer<'_>, actions: &mut Vec<Acti
     }
     ui.add_space(2.0);
     let new = style::wide(ui, true, Some(Icon::Add), t!("work.new_agent"));
+    if std::mem::take(&mut desk.enter_sidebar) {
+        new.request_focus();
+    }
     if new.clicked() {
         actions.push(Action::AskNew(None));
     }
