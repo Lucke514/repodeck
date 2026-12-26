@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "cada prueba usa una parte")]
 
 pub mod github;
+pub mod inicio;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -30,7 +31,15 @@ impl Default for Saved {
 impl Saved {
     /// Los de quien abre RepoDeck por primera vez.
     pub fn first_time() -> Self {
-        Self(HashMap::new())
+        let mut saved = Self(HashMap::new());
+        // «Empezar» crea la carpeta para los workspaces: en las pruebas, nunca la personal.
+        let folder = std::env::temp_dir().join(format!("repodeck-pruebas-{}", std::process::id()));
+        eframe::set_value(
+            &mut saved,
+            "workspaces_folder",
+            &folder.display().to_string(),
+        );
+        saved
     }
 
     /// Todo lo guardado, para buscar algo que no debería estar.

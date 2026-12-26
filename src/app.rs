@@ -181,8 +181,8 @@ pub struct App {
     moving: Option<PathBuf>,
     /// Ajustes, si está abierto.
     settings: Option<Settings>,
-    /// El botón al que vuelve el teclado al cerrar Ajustes.
-    opener: Option<egui::Id>,
+    /// El botón al que vuelve el teclado al cerrar Ajustes, y cuántos cuadros falta esperar.
+    opener: Option<(egui::Id, u8)>,
     /// Se borraron los datos y falta escribirlo.
     erasing: bool,
     /// Cuándo revisar lo que quedó escrito.
@@ -1210,7 +1210,7 @@ impl App {
 
     fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
         self.card = None;
-        self.opener = opener;
+        self.opener = opener.map(|button| (button, 0));
         self.settings = Some(Settings::open(
             ctx,
             &self.environment.tools,
@@ -1224,11 +1224,28 @@ impl App {
     fn close_settings(&mut self, ctx: &Context) -> Option<Settings> {
         let settings = self.settings.take()?;
         self.preferences.apply(ctx);
-        if let Some(opener) = self.opener.take() {
-            ctx.memory_mut(|memory| memory.request_focus(opener));
+        if let Some((_, frames)) = &mut self.opener {
+            *frames = 2;
         }
         ctx.request_repaint();
         Some(settings)
+    }
+
+    /// Devuelve el teclado cuando el fondo ya no está tapado por Ajustes: recién al segundo cuadro.
+    fn return_focus(&mut self, ctx: &Context) {
+        if self.settings.is_some() {
+            return;
+        }
+        if let Some((button, frames)) = &mut self.opener
+            && *frames > 0
+        {
+            *frames -= 1;
+            if *frames == 0 {
+                ctx.memory_mut(|memory| memory.request_focus(*button));
+                self.opener = None;
+            }
+            ctx.request_repaint();
+        }
     }
 
     fn show_settings(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
@@ -1706,6 +1723,7 @@ impl eframe::App for App {
             self.home.reread();
         }
         self.at_home = at_home;
+        self.return_focus(&ctx);
         if self.welcome.is_some() {
             self.show_welcome(ui);
         } else {
