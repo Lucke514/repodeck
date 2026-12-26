@@ -6,6 +6,7 @@ pub mod github;
 pub mod launch;
 pub mod publish;
 pub mod storage;
+pub mod task;
 pub mod terminal;
 pub mod tools;
 pub mod update;

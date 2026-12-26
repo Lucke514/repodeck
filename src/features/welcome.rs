@@ -1,7 +1,5 @@
 //! La primera vez en RepoDeck: lo que hace falta tener y la cuenta de GitHub. No se puede omitir.
 
-use std::sync::mpsc::Receiver;
-
 use eframe::egui::{
     self, Align, Button, Color32, Context, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, Ui, Vec2, vec2,
@@ -11,7 +9,8 @@ use rust_i18n::t;
 use crate::core::place;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
-use crate::services::github::{Connection, Failure, State, in_background};
+use crate::services::github::{Connection, Failure, State};
+use crate::services::task::Task;
 use crate::services::tools::{Tool, Tools};
 use crate::ui::icons::Icon;
 use crate::ui::signin::{Outcome, SignIn};
@@ -23,7 +22,7 @@ const TWO_COLUMNS: f32 = 860.0;
 const NARROW: f32 = 560.0;
 
 pub struct Welcome {
-    checking: Option<Receiver<Result<Vec<Tool>, Failure>>>,
+    checking: Task<Result<Vec<Tool>, Failure>>,
     /// Lo que falta, o por qué no se pudo revisar. `None` hasta la primera respuesta.
     missing: Option<Result<Vec<Tool>, Failure>>,
     signin: Option<SignIn>,
@@ -48,7 +47,7 @@ pub struct Fields<'a> {
 impl Welcome {
     pub fn start(ctx: &Context, tools: &Tools) -> Self {
         let mut welcome = Self {
-            checking: None,
+            checking: Task::default(),
             missing: None,
             signin: None,
             failed: None,
@@ -58,14 +57,13 @@ impl Welcome {
     }
 
     fn check(&mut self, ctx: &Context, tools: &Tools) {
-        self.checking = Some(check_tools(ctx, tools));
+        self.checking = check_tools(ctx, tools);
     }
 
     pub fn poll(&mut self, ctx: &Context, tools: &Tools, connection: &mut Connection) {
-        let Some(answer) = self.checking.as_ref().and_then(|r| r.try_recv().ok()) else {
+        let Some(answer) = self.checking.poll() else {
             return;
         };
-        self.checking = None;
         if matches!(&answer, Ok(missing) if !missing.contains(&Tool::GitHub)) {
             connection.check(ctx, tools);
         }
@@ -280,7 +278,7 @@ impl Welcome {
                     Some(false) => {
                         ui.label(t!("welcome.ready"));
                     }
-                    None if self.checking.is_some() => {
+                    None if self.checking.is_running() => {
                         ui.label(t!("welcome.checking"));
                     }
                     None => {}
@@ -295,7 +293,7 @@ impl Welcome {
         let complete = self.has_everything();
         let folder_is_fine = fields.preferences.folder_problem().is_none();
         let can_start = complete && connection.account().is_some() && folder_is_fine;
-        let busy = self.checking.is_some();
+        let busy = self.checking.is_running();
         let mut start = false;
         ui.horizontal(|ui| {
             let count = if complete { 1.0 } else { 2.0 };
@@ -373,9 +371,9 @@ fn header(ui: &mut Ui, preferences: &mut Preferences) {
 }
 
 /// Revisa en otro hilo qué programas faltan.
-pub fn check_tools(ctx: &Context, tools: &Tools) -> Receiver<Result<Vec<Tool>, Failure>> {
+pub fn check_tools(ctx: &Context, tools: &Tools) -> Task<Result<Vec<Tool>, Failure>> {
     let tools = tools.clone();
-    in_background(ctx, move || tools.missing().map_err(Failure::from_run))
+    Task::spawn(ctx, move || tools.missing().map_err(Failure::from_run))
 }
 
 /// «Falta Git.» o «Faltan Git y GitHub CLI.»

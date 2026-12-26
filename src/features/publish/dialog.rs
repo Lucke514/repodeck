@@ -14,10 +14,11 @@ use rust_i18n::t;
 use crate::core::git::Status;
 use crate::core::i18n;
 use crate::core::workspace::Repo;
-use crate::services::github::{self, Account, Connection, Failure, in_background};
+use crate::services::github::{self, Account, Connection, Failure};
 use crate::services::publish::{
     self, Contents, Identity, Order, Overview, Place, Refusal, Trouble,
 };
+use crate::services::task::Task;
 use crate::services::tools::Tools;
 use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style::{self, Row};
@@ -60,7 +61,7 @@ pub struct Publish {
     root: PathBuf,
     workspace: String,
     repos: Vec<Repo>,
-    preparing: Option<Receiver<Prepared>>,
+    preparing: Task<Prepared>,
     prepared: Option<Prepared>,
     /// Los archivos marcados.
     chosen: BTreeSet<String>,
@@ -98,7 +99,7 @@ impl Publish {
             root: root.to_owned(),
             workspace: name.to_owned(),
             repos: repos.to_vec(),
-            preparing: None,
+            preparing: Task::default(),
             prepared: None,
             chosen: BTreeSet::new(),
             organization: None,
@@ -117,17 +118,16 @@ impl Publish {
     fn prepare(&mut self, ctx: &Context, tools: &Tools) {
         let (tools, root, repos) = (tools.clone(), self.root.clone(), self.repos.clone());
         self.prepared = None;
-        self.preparing = Some(in_background(ctx, move || Prepared {
+        self.preparing = Task::spawn(ctx, move || Prepared {
             contents: publish::contents(&root, &repos),
             identity: publish::identity(&root),
             account: github::account(&tools)
                 .and_then(|account| Ok((account, publish::organizations(&tools)?))),
-        }));
+        });
     }
 
     fn receive(&mut self, connection: &mut Connection) {
-        if let Some(prepared) = self.preparing.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.preparing = None;
+        if let Some(prepared) = self.preparing.poll() {
             self.focus = true;
             if let Ok(contents) = &prepared.contents {
                 let safe = contents.files.iter().filter(|file| !file.secret);
@@ -639,10 +639,10 @@ pub fn buttons(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 #[derive(Default)]
 pub struct WorkspaceState {
     overview: Option<Overview>,
-    reading: Option<Receiver<Overview>>,
+    reading: Task<Overview>,
     /// Si es privado, y de qué repo se preguntó.
     private: Option<(String, Option<bool>)>,
-    asking: Option<Receiver<Option<bool>>>,
+    asking: Task<Option<bool>>,
 }
 
 /// Lo que se puede pedir desde la barra lateral.
@@ -656,20 +656,18 @@ pub enum StateRequest {
 impl WorkspaceState {
     pub fn refresh(&mut self, ctx: &Context, root: &Path) {
         let root = root.to_owned();
-        self.reading = Some(in_background(ctx, move || publish::overview(&root)));
+        self.reading = Task::spawn(ctx, move || publish::overview(&root));
     }
 
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) {
-        if let Some(private) = self.asking.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.asking = None;
+        if let Some(private) = self.asking.poll() {
             if let Some((_, answer)) = &mut self.private {
                 *answer = private;
             }
         }
-        let Some(overview) = self.reading.as_ref().and_then(|r| r.try_recv().ok()) else {
+        let Some(overview) = self.reading.poll() else {
             return;
         };
-        self.reading = None;
         // La visibilidad se pregunta una vez por repo: cambia muy poco y usa la red.
         if let Place::Remote {
             name,
@@ -680,9 +678,7 @@ impl WorkspaceState {
         {
             self.private = Some((name.clone(), None));
             let (tools, name) = (tools.clone(), name.clone());
-            self.asking = Some(in_background(ctx, move || {
-                publish::is_private(&tools, &name)
-            }));
+            self.asking = Task::spawn(ctx, move || publish::is_private(&tools, &name));
         }
         self.overview = Some(overview);
     }

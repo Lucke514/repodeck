@@ -1,14 +1,12 @@
 //! Lo que RepoDeck lee de GitHub, siempre a través de `gh` y con la sesión que la persona ya tiene
 //! ahí. RepoDeck nunca pide ni ve el token.
 
-use std::sync::mpsc::{Receiver, channel};
-use std::thread;
-
 use eframe::egui::Context;
 use rust_i18n::t;
 use serde::Deserialize;
 
 pub use crate::core::account::Account;
+use crate::services::task::Task;
 use crate::services::tools::{self, Output, Tools};
 
 pub const HOST: &str = "github.com";
@@ -242,25 +240,11 @@ pub fn lend_session_to_git(tools: &Tools) -> Result<(), Failure> {
     }
 }
 
-/// Corre `work` en otro hilo y despierta la ventana al terminar.
-pub fn in_background<T: Send + 'static>(
-    ctx: &Context,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Receiver<T> {
-    let (sender, receiver) = channel();
-    let ctx = ctx.clone();
-    thread::spawn(move || {
-        let _ = sender.send(work());
-        ctx.request_repaint();
-    });
-    receiver
-}
-
 /// La sesión de GitHub, vista desde la app.
 #[derive(Debug, Default)]
 pub struct Connection {
     state: State,
-    checking: Option<Receiver<Result<Account, Failure>>>,
+    checking: Task<Result<Account, Failure>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -275,13 +259,12 @@ impl Connection {
     /// Consulta de nuevo. Mientras responde, se conserva lo último que se supo.
     pub fn check(&mut self, ctx: &Context, tools: &Tools) {
         let tools = tools.clone();
-        self.checking = Some(in_background(ctx, move || account(&tools)));
+        self.checking = Task::spawn(ctx, move || account(&tools));
     }
 
     /// Recibe la respuesta. Devuelve la cuenta cuando se acaba de confirmar.
     pub fn poll(&mut self) -> Option<Account> {
-        let answer = self.checking.as_ref()?.try_recv().ok()?;
-        self.checking = None;
+        let answer = self.checking.poll()?;
         match answer {
             Ok(account) => {
                 self.state = State::Connected(account.clone());
@@ -299,7 +282,7 @@ impl Connection {
     }
 
     pub fn is_checking(&self) -> bool {
-        self.checking.is_some()
+        self.checking.is_running()
     }
 
     pub fn account(&self) -> Option<&Account> {

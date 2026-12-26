@@ -1,7 +1,6 @@
 //! Las skills del workspace: verlas, cargarlas, apagarlas y quitarlas.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 
 use eframe::egui::{self, Context, Key, Ui};
 use rust_i18n::t;
@@ -13,17 +12,17 @@ use crate::core::sdd;
 use crate::core::skills::{self, File, Power, Review, Skill};
 use crate::core::workspace::validate_url;
 use crate::services::draft::Goal;
-use crate::services::github::in_background;
+use crate::services::task::Task;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
-type Download = Receiver<(Scratch, Result<Vec<PathBuf>, String>)>;
+type Download = Task<(Scratch, Result<Vec<PathBuf>, String>)>;
 
 #[derive(Default)]
 pub struct Skills {
     list: Vec<Skill>,
     dialog: Option<Dialog>,
-    downloading: Option<Download>,
+    downloading: Download,
 }
 
 enum Dialog {
@@ -116,10 +115,9 @@ impl Skills {
 
     /// Recibe la descarga en curso.
     fn receive(&mut self, root: &Path) {
-        let Some(answer) = self.downloading.as_ref().and_then(|r| r.try_recv().ok()) else {
+        let Some(answer) = self.downloading.poll() else {
             return;
         };
-        self.downloading = None;
         let Some(Dialog::Url { text, error }) = &mut self.dialog else {
             return;
         };
@@ -299,7 +297,7 @@ impl Skills {
 
     fn url(&mut self, ctx: &Context, mut text: String, error: Option<String>) -> Option<Dialog> {
         let mut error = error;
-        let is_busy = self.downloading.is_some();
+        let is_busy = self.downloading.is_running();
         let mut close = false;
         let modal = style::modal(ctx, "skill desde git", 560.0, |ui| {
             style::title(ui, t!("panel.from_git_title"));
@@ -328,11 +326,11 @@ impl Skills {
                     error = validate_url(text.trim()).err();
                     if error.is_none() {
                         let url = text.trim().to_owned();
-                        self.downloading = Some(in_background(ui.ctx(), move || {
+                        self.downloading = Task::spawn(ui.ctx(), move || {
                             let scratch = Scratch::new();
                             let found = skills::download(&url, scratch.path());
                             (scratch, found)
-                        }));
+                        });
                     }
                 }
                 if is_busy {
@@ -342,7 +340,7 @@ impl Skills {
             });
         });
         if close || modal.should_close() {
-            self.downloading = None;
+            self.downloading = Task::default();
             return None;
         }
         Some(Dialog::Url { text, error })

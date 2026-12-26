@@ -12,7 +12,6 @@ pub mod tabs;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
@@ -24,6 +23,7 @@ use crate::features::panel::{Panel, Section};
 use crate::features::publish::dialog::{StateRequest, WorkspaceState};
 use crate::features::specs::SpecsView;
 use crate::services::claude::{self, Activity, Options, Place, Start};
+use crate::services::task::Task;
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
 use crate::ui::update_view::Press;
@@ -281,7 +281,7 @@ pub struct Desk {
     pub states: HashMap<String, RepoState>,
     /// Si el workspace está solo en este computador o publicado.
     pub published: WorkspaceState,
-    refreshing: Option<Receiver<HashMap<String, RepoState>>>,
+    refreshing: Task<HashMap<String, RepoState>>,
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
     pub view: View,
@@ -303,7 +303,7 @@ impl Desk {
             workspace,
             states: HashMap::new(),
             published: WorkspaceState::default(),
-            refreshing: None,
+            refreshing: Task::default(),
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
             view: View::Start,
@@ -319,7 +319,7 @@ impl Desk {
     /// Lee en otro hilo el estado de cada repo. También relee el manifiesto, que se puede editar a
     /// mano o desde una sesión de Claude.
     pub fn refresh(&mut self, ctx: &Context) {
-        if self.refreshing.is_some() {
+        if self.refreshing.is_running() {
             return;
         }
         self.refreshed_at = Instant::now();
@@ -338,22 +338,17 @@ impl Desk {
             .iter()
             .map(|repo| (repo.name.clone(), self.workspace.path_of(repo)))
             .collect();
-        let (sender, receiver) = channel();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let states = repos
+        self.refreshing = Task::spawn(ctx, move || {
+            repos
                 .into_iter()
                 .map(|(name, path)| (name, git::read(&path)))
-                .collect();
-            let _ = sender.send(states);
-            ctx.request_repaint();
+                .collect()
         });
-        self.refreshing = Some(receiver);
     }
 
     /// Relee los repos ahora, aunque haya una lectura en curso que empezó antes de un cambio.
     pub fn reread(&mut self, ctx: &Context) {
-        self.refreshing = None;
+        self.refreshing = Task::default();
         self.refresh(ctx);
     }
 
@@ -378,10 +373,8 @@ impl Desk {
                 Status::Running => false,
             };
         }
-        let states = self.refreshing.as_ref().and_then(|r| r.try_recv().ok());
-        if let Some(states) = states {
+        if let Some(states) = self.refreshing.poll() {
             self.states = states;
-            self.refreshing = None;
         }
         if script_ended {
             self.reread(ctx);

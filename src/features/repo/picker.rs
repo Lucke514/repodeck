@@ -13,7 +13,8 @@ use rust_i18n::t;
 
 use crate::core::i18n;
 use crate::core::workspace::{NewRepo, Repo, check_folders, contains};
-use crate::services::github::{self, Connection, Failure, Listed, in_background};
+use crate::services::github::{self, Connection, Failure, Listed};
+use crate::services::task::Task;
 use crate::services::tools::Tools;
 use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style::{self, Row};
@@ -61,9 +62,9 @@ enum List {
 enum Step {
     Choosing,
     /// Se comprueba si git puede clonar los privados.
-    Checking(Receiver<bool>),
+    Checking(Task<bool>),
     Asking,
-    Lending(Receiver<Result<(), Failure>>),
+    Lending(Task<Result<(), Failure>>),
     /// Listo para agregar. El valor dice si después se clona.
     Settled(bool),
 }
@@ -192,9 +193,7 @@ impl Picker {
         self.step = match private {
             Some(url) => {
                 let tools = tools.clone();
-                Step::Checking(in_background(ctx, move || {
-                    github::git_can_read(&tools, &url)
-                }))
+                Step::Checking(Task::spawn(ctx, move || github::git_can_read(&tools, &url)))
             }
             None => Step::Settled(true),
         };
@@ -206,9 +205,9 @@ impl Picker {
     }
 
     fn advance(&mut self) -> Option<Request> {
-        match &self.step {
-            Step::Checking(receiver) => {
-                if let Ok(can_read) = receiver.try_recv() {
+        match &mut self.step {
+            Step::Checking(task) => {
+                if let Some(can_read) = task.poll() {
                     self.step = if can_read {
                         Step::Settled(true)
                     } else {
@@ -216,8 +215,8 @@ impl Picker {
                     };
                 }
             }
-            Step::Lending(receiver) => {
-                if let Ok(result) = receiver.try_recv() {
+            Step::Lending(task) => {
+                if let Some(result) = task.poll() {
                     self.step = match result {
                         Ok(()) => Step::Settled(true),
                         Err(failure) => {
@@ -547,7 +546,7 @@ impl Picker {
             if style::primary(ui, true, t!("picker.git_yes")).clicked() {
                 self.error = None;
                 let tools = tools.clone();
-                self.step = Step::Lending(in_background(ui.ctx(), move || {
+                self.step = Step::Lending(Task::spawn(ui.ctx(), move || {
                     github::lend_session_to_git(&tools)
                 }));
             }

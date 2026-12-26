@@ -1,7 +1,5 @@
 //! Quién usa este RepoDeck, al pie de la barra lateral, y su tarjeta con lo que dice GitHub.
 
-use std::sync::mpsc::Receiver;
-
 use eframe::egui::{
     self, Align, Context, FontId, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText,
     Sense, TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2,
@@ -11,7 +9,8 @@ use rust_i18n::t;
 
 use crate::core::i18n;
 use crate::core::profile::Profile;
-use crate::services::github::{self, Details, Failure, HOST, in_background};
+use crate::services::github::{self, Details, Failure, HOST};
+use crate::services::task::Task;
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -20,7 +19,7 @@ const PHOTO: f32 = 26.0;
 
 /// La tarjeta abierta. Lo que GitHub respondió vive solo mientras está abierta.
 pub struct Card {
-    asking: Receiver<Result<Details, Failure>>,
+    asking: Task<Result<Details, Failure>>,
     answer: Option<Result<Details, Failure>>,
 }
 
@@ -28,7 +27,7 @@ impl Card {
     pub fn open(ctx: &Context, tools: &Tools) -> Self {
         let tools = tools.clone();
         Self {
-            asking: in_background(ctx, move || github::details(&tools)),
+            asking: Task::spawn(ctx, move || github::details(&tools)),
             answer: None,
         }
     }
@@ -57,7 +56,7 @@ pub fn show(
         return button.clicked().then_some(Request::Open);
     };
     let mut request = button.clicked().then_some(Request::Close);
-    if let Ok(answer) = card.asking.try_recv() {
+    if let Some(answer) = card.asking.poll() {
         card.answer = Some(answer);
     }
     let frame = egui::Frame::new()

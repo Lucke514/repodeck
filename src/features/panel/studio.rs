@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{BuildHasher, RandomState};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -18,8 +17,8 @@ use crate::core::agents;
 use crate::core::diff::{self, Change, Line};
 use crate::core::skills::{self, File, Review};
 use crate::services::draft::{Content, Draft, Goal, Grant, Suggestion};
-use crate::services::github::in_background;
 use crate::services::launch;
+use crate::services::task::Task;
 use crate::services::terminal::Terminal;
 use crate::ui::style;
 use crate::ui::theme::{self, colors};
@@ -33,23 +32,22 @@ pub struct Ask {
     text: String,
     /// Si la terminal de la persona trae una clave de API, que se cobra aparte de su plan.
     has_key: Option<bool>,
-    checking: Option<Receiver<bool>>,
+    checking: Task<bool>,
 }
 
 impl Ask {
     /// El campo con sus ejemplos. Devuelve si la persona lo envió.
     pub fn show(&mut self, ui: &mut Ui, cx: &Cx<'_>, words: &Words, focus: bool) -> bool {
-        if self.has_key.is_none() && self.checking.is_none() {
+        if self.has_key.is_none() && !self.checking.is_running() {
             let tools = cx.tools.clone();
-            self.checking = Some(in_background(ui.ctx(), move || {
+            self.checking = Task::spawn(ui.ctx(), move || {
                 let script = "test -n \"$ANTHROPIC_API_KEY\"";
                 let answer = tools.run(&["/bin/sh", "-c", script]);
                 answer.is_ok_and(|output| output.ok())
-            }));
+            });
         }
-        if let Some(found) = self.checking.as_ref().and_then(|r| r.try_recv().ok()) {
+        if let Some(found) = self.checking.poll() {
             self.has_key = Some(found);
-            self.checking = None;
         }
         ui.label(style::strong(&words.question).size(18.0));
         ui.add_space(4.0);

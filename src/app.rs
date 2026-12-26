@@ -1,7 +1,6 @@
 //! La ventana: qué hay abierto, qué se ve y qué se hace con lo que pide cada pantalla.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Context, Key, KeyboardShortcut, Modifiers, TextureHandle, Ui};
@@ -29,8 +28,9 @@ use crate::features::work::{
     sidebar, tabs,
 };
 use crate::services::claude::{self, Options, Place, Start};
-use crate::services::github::{self, Connection, Failure, in_background};
+use crate::services::github::{self, Connection, Failure};
 use crate::services::publish::{self, Identity, Trouble};
+use crate::services::task::Task;
 use crate::services::terminal::{Command, Terminal};
 use crate::services::tools::{Tool, Tools};
 use crate::services::update::{Channel, Reopen, Updater};
@@ -137,15 +137,15 @@ pub struct App {
     connection: Connection,
     profile: Profile,
     photo: Option<TextureHandle>,
-    loading_photo: Option<Receiver<Option<Vec<u8>>>>,
+    loading_photo: Task<Option<Vec<u8>>>,
     /// La bienvenida, hasta completarla una vez.
     welcome: Option<Welcome>,
     /// Qué programas faltan, cuando algo que los usa falló.
-    checking_tools: Option<Receiver<Result<Vec<Tool>, Failure>>>,
+    checking_tools: Task<Result<Vec<Tool>, Failure>>,
     picker: Option<Picker>,
     url_form: UrlForm,
     publish: Option<Publish>,
-    committing: Option<Receiver<FirstCommit>>,
+    committing: Task<FirstCommit>,
     unsigned: Option<Unsigned>,
     nested: Option<Nested>,
     /// La carpeta que se aceptó aunque esté dentro de otro repo.
@@ -217,13 +217,13 @@ impl App {
             connection: Connection::default(),
             photo: load_photo(ctx, &profile),
             profile,
-            loading_photo: None,
+            loading_photo: Task::default(),
             welcome,
-            checking_tools: None,
+            checking_tools: Task::default(),
             picker: None,
             url_form: UrlForm::default(),
             publish: None,
-            committing: None,
+            committing: Task::default(),
             unsigned: None,
             nested: None,
             accepted: None,
@@ -850,10 +850,10 @@ impl App {
     /// Lleva a Git un workspace nuevo, en otro hilo.
     fn commit_first(&mut self, ctx: &Context, root: PathBuf, created: Vec<String>) {
         let tools = self.environment.tools.clone();
-        self.committing = Some(in_background(ctx, move || {
+        self.committing = Task::spawn(ctx, move || {
             let result = publish::first_commit(&tools, &root, &created);
             (root, created, result)
-        }));
+        });
     }
 
     fn change_workspace(&mut self, ctx: &Context, request: StateRequest) {
@@ -967,8 +967,7 @@ impl App {
         for desk in &mut self.desks {
             desk.published.poll(ctx, &self.environment.tools);
         }
-        if let Some(answer) = self.committing.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.committing = None;
+        if let Some(answer) = self.committing.poll() {
             let (root, created, result) = answer;
             let mut desks = self.desks.iter_mut();
             if let Some(desk) = desks.find(|desk| desk.workspace.root == root) {
@@ -1001,17 +1000,15 @@ impl App {
             self.profile.adopt(&account);
             self.photo = load_photo(ctx, &self.profile);
             let tools = tools.clone();
-            self.loading_photo = Some(in_background(ctx, move || github::photo(&tools, &account)));
+            self.loading_photo = Task::spawn(ctx, move || github::photo(&tools, &account));
         }
-        if let Some(photo) = self.loading_photo.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.loading_photo = None;
+        if let Some(photo) = self.loading_photo.poll() {
             if photo.is_some() {
                 self.profile.photo = photo;
                 self.photo = load_photo(ctx, &self.profile);
             }
         }
-        if let Some(answer) = self.checking_tools.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.checking_tools = None;
+        if let Some(answer) = self.checking_tools.poll() {
             if let Ok(missing) = answer
                 && !missing.is_empty()
             {
@@ -1313,7 +1310,7 @@ impl App {
         self.nested = None;
         self.unsigned = None;
         self.accepted = None;
-        self.committing = None;
+        self.committing = Task::default();
         self.url_form = UrlForm::default();
         self.error = None;
         self.banner = None;
@@ -1323,7 +1320,7 @@ impl App {
         self.reviewed = Reviewed::default();
         self.profile = Profile::default();
         self.photo = None;
-        self.loading_photo = None;
+        self.loading_photo = Task::default();
         self.connection = Connection::default();
         self.preferences = Preferences::default();
         self.preferences.apply(ctx);
@@ -1680,7 +1677,7 @@ impl eframe::App for App {
         if tool_failed {
             // Quizás desapareció un programa: si es eso, se dice cuál.
             let tools = &self.environment.tools;
-            self.checking_tools = Some(welcome::check_tools(ctx, tools));
+            self.checking_tools = welcome::check_tools(ctx, tools);
         }
         for desk in &mut self.desks {
             let mut claudes = desk.sessions.iter_mut().filter_map(Session::claude_mut);

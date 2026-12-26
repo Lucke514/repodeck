@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 
 use eframe::egui::{Context, Ui};
 use rust_i18n::t;
@@ -13,8 +12,8 @@ use super::{Cx, Note, Request};
 use crate::core::config_file;
 use crate::core::scripts::{self, Language, Script};
 use crate::services::draft::Goal;
-use crate::services::github::in_background;
 use crate::services::launch::data_dir;
+use crate::services::task::Task;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -26,7 +25,7 @@ pub struct Scripts {
     dialog: Option<Dialog>,
     /// Qué lenguajes se pueden correr en este computador. Vacío mientras se revisa.
     programs: Programs,
-    checking: Option<Receiver<Programs>>,
+    checking: Task<Programs>,
     /// El `CLAUDE.md` todavía no le cuenta a Claude que hay scripts.
     is_unknown: bool,
 }
@@ -86,7 +85,7 @@ impl Scripts {
     /// Mira qué lenguajes están instalados, sin detener la app.
     fn check(&mut self, ctx: &Context, cx: &Cx<'_>) {
         let tools = cx.tools.clone();
-        self.checking = Some(in_background(ctx, move || {
+        self.checking = Task::spawn(ctx, move || {
             Language::ALL
                 .into_iter()
                 .map(|language| {
@@ -95,7 +94,7 @@ impl Scripts {
                     (language.program(), found)
                 })
                 .collect()
-        }));
+        });
     }
 
     /// Si se sabe que falta el programa de ese lenguaje.
@@ -104,12 +103,11 @@ impl Scripts {
     }
 
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) {
-        if self.programs.is_empty() && self.checking.is_none() {
+        if self.programs.is_empty() && !self.checking.is_running() {
             self.check(ui.ctx(), cx);
         }
-        if let Some(programs) = self.checking.as_ref().and_then(|r| r.try_recv().ok()) {
+        if let Some(programs) = self.checking.poll() {
             self.programs = programs;
-            self.checking = None;
         }
         if self.list.is_empty() {
             style::heading(ui, t!("scripts.none"));
