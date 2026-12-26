@@ -6,3 +6,4 @@ pub mod repo;
 pub(crate) mod settings;
 pub mod specs;
 pub(crate) mod welcome;
+pub(crate) mod work;
