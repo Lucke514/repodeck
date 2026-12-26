@@ -16,7 +16,8 @@ use crate::core::workspace::{self, NewRepo, Problem, Workspace, check_folders};
 use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::home::{self, Banner, Home};
 use crate::features::panel::{self, Panel};
-use crate::features::publish::dialog::{self as publish_dialog, Publish, StateRequest};
+use crate::features::publish::dialog::{self as publish_dialog, Publish};
+use crate::features::publish::state::StateRequest;
 use crate::features::repo::picker::{Picker, Request, UrlForm};
 use crate::features::settings::{self as preferences_screen, Settings};
 use crate::features::specs::{self as specs_view, SpecsView};
@@ -913,7 +914,7 @@ impl App {
             let modal = style::modal(ctx, "dentro de otro repo", 460.0, |ui| {
                 style::title(ui, t!("nested.title"));
                 ui.label(t!("nested.detail", path = nested.outer.display()));
-                publish_dialog::buttons(ui, |ui| {
+                style::buttons(ui, |ui| {
                     if style::primary(ui, true, t!("nested.create")).clicked() {
                         answer = Some(true);
                     }
@@ -938,7 +939,7 @@ impl App {
             let mut answer = None;
             let modal = style::modal(ctx, "firma del commit", 560.0, |ui| {
                 publish_dialog::ask_identity(ui, &mut unsigned.identity);
-                publish_dialog::buttons(ui, |ui| {
+                style::buttons(ui, |ui| {
                     let ready = unsigned.identity.is_complete();
                     if style::primary(ui, ready, t!("publish.sign_save")).clicked() {
                         answer = Some(true);

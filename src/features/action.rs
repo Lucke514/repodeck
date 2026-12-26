@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use crate::features::panel::Section;
-use crate::features::publish::dialog::StateRequest;
+use crate::features::publish::state::StateRequest;
 use crate::services::claude::{Options, Place, Start};
 use crate::ui::update_view::Press;
 

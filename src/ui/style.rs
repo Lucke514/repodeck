@@ -817,6 +817,12 @@ pub fn message(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>)
     }
 }
 
+/// El pie de una ventana: los botones, desde la derecha.
+pub fn buttons(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), content);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

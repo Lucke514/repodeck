@@ -10,7 +10,7 @@ use crate::core::git::{self, RepoState};
 use crate::core::workspace::{Repo, Workspace};
 use crate::features::action::Action;
 use crate::features::panel::Panel;
-use crate::features::publish::dialog::WorkspaceState;
+use crate::features::publish::state::WorkspaceState;
 use crate::features::specs::SpecsView;
 use crate::services::claude::Place;
 use crate::services::task::Task;
