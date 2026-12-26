@@ -1,6 +1,7 @@
 //! Las preguntas antes de cerrar o reiniciar algo.
 
-use eframe::egui::{Context, RichText, Ui};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{Context, FontId, RichText, Ui};
 use rust_i18n::t;
 
 use super::{Desk, Session};
@@ -49,7 +50,7 @@ pub fn dialog(ctx: &Context, busy: &[&Session], workspace: Option<&str>) -> Opti
             ui.horizontal(|ui| {
                 session.icon().show(ui);
                 ui.label(style::strong(session.title()));
-                ui.label(session.state());
+                ui.label(session.state().to_lowercase());
             });
         }
         ui.add_space(4.0);
@@ -60,7 +61,7 @@ pub fn dialog(ctx: &Context, busy: &[&Session], workspace: Option<&str>) -> Opti
             if keep.clicked() {
                 return Some(Answer::Keep);
             }
-            let close = style::secondary(ui, t!("closing.close"));
+            let close = style::danger(ui, t!("closing.close"));
             close.clicked().then_some(Answer::Close)
         })
     });
@@ -125,10 +126,19 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
         } else {
             (t!("restart.same_keeps"), t!("restart.same_cuts"))
         };
-        for (icon, text) in [(Icon::Ready, kept), (Icon::Error, cut)] {
+        for (icon, title, text) in [
+            (Icon::Ready, t!("restart.keeps"), kept),
+            (Icon::Error, t!("restart.cuts"), cut),
+        ] {
             ui.horizontal_top(|ui| {
                 icon.show(ui);
-                ui.add(eframe::egui::Label::new(text).wrap());
+                let mut line = LayoutJob::default();
+                line.wrap.max_width = ui.available_width();
+                let font = FontId::proportional(14.0);
+                let format = |color| TextFormat::simple(font.clone(), color);
+                line.append(&title, 0.0, format(colors().strong));
+                line.append(&text, 4.0, format(colors().text));
+                ui.label(line);
             });
         }
         ui.add_space(4.0);
@@ -148,6 +158,6 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
 }
 
 fn heading(ui: &mut Ui, text: String) {
-    ui.label(RichText::new(text).size(18.0).color(colors().strong));
+    ui.label(RichText::new(text).size(22.0).color(colors().strong));
     ui.add_space(2.0);
 }

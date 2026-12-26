@@ -1,8 +1,8 @@
 //! La barra lateral de un workspace: sus agentes, sus repos y los accesos a lo demás.
 
 use eframe::egui::{
-    self, Align, Color32, FontId, Layout, Response, RichText, Sense, TextWrapMode, Ui, WidgetInfo,
-    accesskit::Role, pos2, vec2,
+    self, Align, Color32, FontId, Frame, Layout, Margin, Rect, Response, RichText, Sense,
+    TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
@@ -78,10 +78,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
                 }
             });
             if desk.sessions.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    ui.add_space(8.0);
-                    ui.label(t!("work.no_agents"));
-                });
+                Frame::new()
+                    .inner_margin(Margin::symmetric(8, 0))
+                    .show(ui, |ui| {
+                        ui.label(t!("work.no_agents"));
+                    });
             }
             for session in &desk.sessions {
                 agent_row(ui, session, desk.view.is_session(session.id), actions);
@@ -209,10 +210,11 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
         }
     });
     if desk.workspace.repos.is_empty() {
-        ui.horizontal_wrapped(|ui| {
-            ui.add_space(8.0);
-            ui.label(t!("sidebar.no_repos"));
-        });
+        Frame::new()
+            .inner_margin(Margin::symmetric(8, 0))
+            .show(ui, |ui| {
+                ui.label(t!("sidebar.no_repos"));
+            });
     }
     for repo in &desk.workspace.repos {
         let on = desk.view.is_repo(&repo.name);
@@ -299,6 +301,9 @@ fn state_of(state: Option<&RepoState>) -> (String, Color32) {
     (text.into_owned(), color)
 }
 
+/// Ancho de la flecha de los commits por subir o traer.
+const ARROW: f32 = 12.0;
+
 fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Response {
     let size = vec2(ui.available_width(), 30.0);
     let (_, rect) = ui.allocate_space(size);
@@ -308,17 +313,17 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
         Sense::click(),
     );
     let (text, color) = state_of(state);
-    let (mut branch, mut commits) = (String::new(), String::new());
+    let (mut branch, mut commits) = (String::new(), Vec::new());
     let mut hints = vec![repo.url.clone()];
     if let Some(RepoState::Ready(status)) = state {
         let detached = || t!("repo.detached").into_owned();
         branch = status.branch.clone().unwrap_or_else(detached);
-        for (count, arrow, hint) in [
-            (status.ahead, '↑', "repo.ahead"),
-            (status.behind, '↓', "repo.behind"),
+        for (count, icon, hint) in [
+            (status.ahead, Icon::Up, "repo.ahead"),
+            (status.behind, Icon::Down, "repo.behind"),
         ] {
             if count > 0 {
-                commits.push_str(&format!(" {arrow}{count}"));
+                commits.push((icon, count.to_string()));
                 hints.push(i18n::count(hint, count as usize));
             }
         }
@@ -332,7 +337,10 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
             label.push_str(&format!("{branch}, "));
         }
         label.push_str(&text);
-        label.push_str(&commits);
+        for (icon, count) in &commits {
+            let arrow = if *icon == Icon::Up { '↑' } else { '↓' };
+            label.push_str(&format!(" {arrow}{count}"));
+        }
         WidgetInfo::selected(Role::Button, true, on, label)
     });
     fill(ui, rect, on, &response);
@@ -349,10 +357,20 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
             let line = style::line(ui, text, font.clone(), color, f32::INFINITY);
             line.size().x
         };
+        let arrows: f32 = commits
+            .iter()
+            .map(|(_, it)| measure(it) + ARROW + 4.0)
+            .sum();
         // El estado va entero a la derecha; el nombre y la rama se cortan antes.
-        let state_left = rect.right() - 10.0 - measure(&text) - measure(&commits);
-        let end = put(ui, state_left, &text, color, f32::INFINITY);
-        put(ui, end, &commits, colors().text, f32::INFINITY);
+        let state_left = rect.right() - 10.0 - measure(&text) - arrows;
+        let mut end = put(ui, state_left, &text, color, f32::INFINITY);
+        for (icon, count) in &commits {
+            let center = pos2(end + 4.0 + ARROW / 2.0, rect.center().y);
+            let place = Rect::from_center_size(center, Vec2::splat(16.0));
+            icon.paint(ui.painter(), place, colors().text);
+            let left = end + 4.0 + ARROW;
+            end = put(ui, left, count, colors().text, f32::INFINITY);
+        }
         let left = rect.left() + 10.0;
         let end = put(
             ui,
