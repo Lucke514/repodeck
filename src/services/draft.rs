@@ -15,12 +15,13 @@ use std::time::Duration;
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::claude_settings;
-use crate::config_file;
-use crate::diff::{self, Piece};
-use crate::launch;
-use crate::skills::{self, File, Review};
-use crate::{agents, scripts};
+use crate::core::agents;
+use crate::core::claude_settings;
+use crate::core::config_file;
+use crate::core::diff::{self, Piece};
+use crate::core::scripts;
+use crate::core::skills::{self, File, Review};
+use crate::services::launch;
 
 const TURNS: &str = "turnos";
 

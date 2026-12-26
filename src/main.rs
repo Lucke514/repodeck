@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use repodeck::app::App;
-use repodeck::update::{self, Channel, Reopen};
+use repodeck::services::update::{self, Channel, Reopen};
 
 /// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
 /// las sesiones que lance no deben creerse anidadas.

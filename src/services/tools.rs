@@ -8,7 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
-use crate::terminal::{self, login_shell, user_shell};
+use crate::services::terminal::{self, login_shell, user_shell};
 
 /// Separa lo que el shell imprime al abrirse de la salida del programa.
 const MARK: &str = "__repodeck_7c1e4f__";

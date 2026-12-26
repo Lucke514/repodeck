@@ -11,7 +11,7 @@ use std::time::SystemTime;
 use serde_json::{Value, json};
 
 use super::options::Effort;
-use crate::claude_settings;
+use crate::core::claude_settings;
 
 /// Lo que informa Claude Code de la sesión.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(own(&repo, Some(&home)), None);
         let write = |path: PathBuf, command: &str| {
             let text = json!({ "statusLine": { "command": command } }).to_string();
-            crate::config_file::write(&path, &text).unwrap();
+            crate::core::config_file::write(&path, &text).unwrap();
         };
         write(home.join("settings.json"), "persona");
         assert_eq!(own(&repo, Some(&home)).unwrap()["command"], "persona");

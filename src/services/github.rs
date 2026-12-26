@@ -8,7 +8,7 @@ use eframe::egui::Context;
 use rust_i18n::t;
 use serde::Deserialize;
 
-use crate::tools::{self, Output, Tools};
+use crate::services::tools::{self, Output, Tools};
 
 pub const HOST: &str = "github.com";
 

@@ -5,11 +5,11 @@ use std::path::Path;
 use eframe::egui::{self, Context, Id, RichText, Ui, vec2};
 use rust_i18n::t;
 
-use crate::github::LOGIN;
-use crate::style;
-use crate::terminal::{Status, Terminal};
-use crate::theme::colors;
-use crate::tools::Tools;
+use crate::services::github::LOGIN;
+use crate::services::terminal::{Status, Terminal};
+use crate::services::tools::Tools;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const TERMINAL_HEIGHT: f32 = 170.0;
 

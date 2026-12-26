@@ -5,8 +5,8 @@ use eframe::egui::{
     accesskit::Role, epaint::CubicBezierShape, vec2,
 };
 
-use crate::style;
-use crate::theme::colors;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const GRID: f32 = 16.0;
 /// El contorno de una carpeta, cerrado.

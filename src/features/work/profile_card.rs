@@ -9,12 +9,12 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::github::{self, Details, Failure, HOST, in_background};
-use crate::i18n;
-use crate::profile::Profile;
-use crate::style;
-use crate::theme::colors;
-use crate::tools::Tools;
+use crate::core::i18n;
+use crate::core::profile::Profile;
+use crate::services::github::{self, Details, Failure, HOST, in_background};
+use crate::services::tools::Tools;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const PHOTO: f32 = 26.0;
 

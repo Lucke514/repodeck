@@ -9,10 +9,10 @@ use std::process::Command;
 use rust_i18n::t;
 use serde::Deserialize;
 
-use crate::git::{self, RepoState, Status};
-use crate::github::{self, Failure, HOST};
-use crate::tools::{self, Output, Tools};
-use crate::workspace::{Repo, append_line};
+use crate::core::git::{self, RepoState, Status};
+use crate::core::workspace::{Repo, append_line};
+use crate::services::github::{self, Failure, HOST};
+use crate::services::tools::{self, Output, Tools};
 
 /// Ajustes de RepoDeck en el `.git/config` del workspace.
 const FIRST: &str = "repodeck.first";
@@ -584,7 +584,7 @@ fn is_name_char(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workspace::Workspace;
+    use crate::core::workspace::Workspace;
 
     /// Git sin la configuración de quien corre las pruebas no se puede fijar por proceso: se firma
     /// en cada carpeta.

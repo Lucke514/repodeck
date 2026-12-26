@@ -3,9 +3,9 @@
 use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
-use crate::claude::{Effort, MODELS, Mode, Options, is_model};
-use crate::style;
-use crate::theme::colors;
+use crate::services::claude::{Effort, MODELS, Mode, Options, is_model};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
 pub fn model(id: &str) -> String {

@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::bridge;
-use crate::claude_settings::{self, Settings};
-use crate::theme;
+use crate::core::bridge;
+use crate::core::claude_settings::{self, Settings};
+use crate::ui::theme;
 
 /// Lo que una sesión recibe de RepoDeck y del workspace. En la raíz solo el tema: Claude Code lee
 /// ahí los archivos por su cuenta.

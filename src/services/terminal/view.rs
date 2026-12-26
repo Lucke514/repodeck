@@ -16,7 +16,7 @@ use eframe::egui::{
 
 use super::Terminal;
 use super::input::{Mouse, encode_key, encode_mouse, encode_paste};
-use crate::theme;
+use crate::ui::theme;
 
 const FONT_SIZE: f32 = 13.0;
 const PADDING: f32 = 8.0;

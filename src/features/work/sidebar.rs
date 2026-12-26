@@ -7,13 +7,13 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::{Action, Closing, Desk, Session, View, Work};
-use crate::git::{self, RepoState};
-use crate::i18n;
-use crate::icons::Icon;
-use crate::panel::Section;
-use crate::style;
-use crate::theme::colors;
-use crate::workspace::Repo;
+use crate::core::git::{self, RepoState};
+use crate::core::i18n;
+use crate::core::workspace::Repo;
+use crate::features::panel::Section;
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Lo del pie, que es de la persona y no del workspace.
 pub type Footer<'a> = &'a mut dyn FnMut(&mut Ui, &mut Vec<Action>);

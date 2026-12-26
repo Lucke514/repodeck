@@ -7,10 +7,10 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::{Action, Closing, Desk, overview};
-use crate::i18n;
-use crate::icons::Icon;
-use crate::style;
-use crate::theme::colors;
+use crate::core::i18n;
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const HEIGHT: f32 = 44.0;
 

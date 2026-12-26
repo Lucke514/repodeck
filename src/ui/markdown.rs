@@ -4,8 +4,8 @@
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{self, FontFamily, FontId, TextFormat, Ui};
 
-use crate::style;
-use crate::theme::colors;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 #[derive(Debug, PartialEq)]
 enum Block<'a> {

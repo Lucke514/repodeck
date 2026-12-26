@@ -11,9 +11,9 @@ use eframe::egui::{
     TextEdit, TextureHandle, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
-use crate::diff::{Change, Line};
-use crate::icons::Icon;
-use crate::theme::{self, Theme, colors};
+use crate::core::diff::{Change, Line};
+use crate::ui::icons::Icon;
+use crate::ui::theme::{self, Theme, colors};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;

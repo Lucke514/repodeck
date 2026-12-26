@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 use eframe::egui::Context;
 use rust_i18n::t;
 
-use crate::claude_settings;
-use crate::launch;
-use crate::terminal::{Need, State, Status, Stopping, Terminal};
-use crate::theme;
-use crate::tools::Tools;
+use crate::core::claude_settings;
+use crate::services::launch;
+use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
+use crate::services::tools::Tools;
+use crate::ui::theme;
 
 use hooks::{Event, Hooks};
 use status_line::StatusLine;
