@@ -278,7 +278,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
-Nord — nordtheme/nord — MIT (modificado / modified)
+Nord — nordtheme/nord y/and nordtheme/alacritty — MIT (modificado / modified)
 
 MIT License (MIT)
 
