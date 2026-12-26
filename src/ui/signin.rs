@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Context, Id, RichText, Ui, vec2};
+use eframe::egui::{self, Align2, Context, FontId, Id, RichText, Sense, Stroke, Ui, Vec2, vec2};
 use rust_i18n::t;
 
 use crate::services::github::LOGIN;
@@ -63,7 +63,18 @@ impl SignIn {
             .into_iter()
             .enumerate()
             {
-                ui.label(format!("{}. {step}", index + 1));
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+                    let line = Stroke::new(1.0, colors().accent);
+                    ui.painter().circle_stroke(rect.center(), 10.5, line);
+                    let number = (index + 1).to_string();
+                    let font = FontId::proportional(14.0);
+                    let color = colors().strong;
+                    ui.painter()
+                        .text(rect.center(), Align2::CENTER_CENTER, number, font, color);
+                    ui.label(step);
+                });
             }
         }
         match &mut self.terminal {

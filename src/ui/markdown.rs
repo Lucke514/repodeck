@@ -2,7 +2,7 @@
 //! tablas, citas, código y negritas.
 
 use eframe::egui::text::LayoutJob;
-use eframe::egui::{self, FontFamily, FontId, TextFormat, Ui};
+use eframe::egui::{self, Color32, FontFamily, FontId, TextFormat, Ui};
 
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -24,19 +24,35 @@ enum Block<'a> {
 #[derive(Clone, Copy)]
 struct Look {
     size: f32,
+    color: Color32,
     family: fn() -> FontFamily,
 }
 
 /// Para leerlo como documento.
 pub fn show(ui: &mut Ui, text: &str) {
+    show_in(ui, text, colors().text);
+}
+
+/// Como documento, con otro color para el texto.
+pub fn show_in(ui: &mut Ui, text: &str, color: Color32) {
     let family = || FontFamily::Proportional;
-    draw(ui, text, Look { size: 14.0, family });
+    let look = Look {
+        size: 14.0,
+        color,
+        family,
+    };
+    draw(ui, text, look);
 }
 
 /// Con letra de ancho fijo, como en la terminal.
 pub fn show_fixed(ui: &mut Ui, text: &str) {
     let family = || FontFamily::Monospace;
-    draw(ui, text, Look { size: 13.0, family });
+    let look = Look {
+        size: 13.0,
+        color: colors().text,
+        family,
+    };
+    draw(ui, text, look);
 }
 
 fn draw(ui: &mut Ui, text: &str, look: Look) {
@@ -62,18 +78,18 @@ fn draw(ui: &mut Ui, text: &str, look: Look) {
                 ui.label(job);
             }
             Block::Text(text) => {
-                ui.label(inline(&text, look, colors().text, ui.available_width()));
+                ui.label(inline(&text, look, look.color, ui.available_width()));
             }
             Block::Item(level, mark, text) => {
                 ui.horizontal_top(|ui| {
                     ui.add_space(16.0 * level as f32);
                     ui.label(style::strong(mark));
-                    let job = inline(&text, look, colors().text, ui.available_width());
+                    let job = inline(&text, look, look.color, ui.available_width());
                     ui.label(job);
                 });
             }
             Block::Quote(text) => {
-                let job = inline(&text, look, colors().text, ui.available_width() - 14.0);
+                let job = inline(&text, look, look.color, ui.available_width() - 14.0);
                 ui.indent(index, |ui| ui.label(job));
             }
             Block::Code(text) => {
