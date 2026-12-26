@@ -3,9 +3,15 @@
 pub mod app;
 pub mod claude_settings;
 pub mod git;
+pub mod github;
 pub mod i18n;
+pub mod profile;
+pub mod repo_picker;
+mod signin;
+mod style;
 pub mod terminal;
 pub mod tools;
+mod welcome;
 pub mod workspace;
 
 // Un texto que falte en un idioma sale en español.

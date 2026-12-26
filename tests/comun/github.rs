@@ -1,0 +1,173 @@
+//! Un computador de mentira: el shell de la persona, `gh`, `git`, `claude` y `curl`, sin red.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use repodeck::app::Environment;
+use repodeck::tools::Tools;
+
+use super::origin;
+
+/// Lo que `gh` guarda y RepoDeck no debe ver nunca.
+pub const TOKEN: &str = "gho_secreto1234567890";
+
+pub const ACCOUNT: &str =
+    r#"{"login":"ana","id":7,"name":"Ana Rojas","avatar_url":"https://avatars.test/u/7?v=4"}"#;
+
+pub struct Computer {
+    dir: tempfile::TempDir,
+    pub silence: Duration,
+    /// Las carpetas que elige la persona, en orden. Vacía: cancela.
+    pub picks: Arc<Mutex<Vec<PathBuf>>>,
+}
+
+/// Sin sesión de GitHub.
+pub fn nobody() -> &'static Computer {
+    static NOBODY: std::sync::OnceLock<Computer> = std::sync::OnceLock::new();
+    NOBODY.get_or_init(Computer::new)
+}
+
+impl Computer {
+    /// Con todo instalado y sin sesión de GitHub.
+    pub fn new() -> Self {
+        let computer = Self {
+            dir: tempfile::tempdir().unwrap(),
+            silence: Duration::from_secs(20),
+            picks: Arc::default(),
+        };
+        let root = computer.path("").display().to_string();
+        let root = root.trim_end_matches('/');
+        fs::create_dir_all(computer.path("bin")).unwrap();
+        fs::create_dir_all(computer.path("remotes")).unwrap();
+        fs::write(computer.path("account"), ACCOUNT).unwrap();
+        fs::write(computer.path("repos"), "").unwrap();
+        // Como el de una persona: suma su carpeta al PATH y saluda.
+        computer.program(
+            "../bash",
+            &format!(
+                "PATH={root}/bin:$PATH; export PATH; echo buenas; shift 2; exec /bin/sh \"$@\""
+            ),
+        );
+        computer.program(
+            "claude",
+            &format!("echo \"claude $PWD $*\" | tee -a {root}/calls"),
+        );
+        computer.program("gh", &GH.replace("ROOT", root).replace("TOKEN", TOKEN));
+        computer.program("git", &GIT.replace("ROOT", root));
+        computer.program(
+            "curl",
+            &format!("echo \"curl $*\" >> {root}/calls; cat {root}/photo 2>/dev/null || exit 22"),
+        );
+        computer
+    }
+
+    /// Con la sesión iniciada y git ya con acceso.
+    pub fn signed_in() -> Self {
+        let computer = Self::new();
+        computer.set("signed-in", true);
+        computer.set("git-ready", true);
+        computer
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    pub fn program(&self, name: &str, text: &str) {
+        let path = self.path("bin").join(name);
+        fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Una marca que miran los programas: `signed-in`, `git-ready`, `offline` o `stuck`.
+    pub fn set(&self, mark: &str, on: bool) {
+        if on {
+            fs::write(self.path(mark), "").unwrap();
+        } else {
+            let _ = fs::remove_file(self.path(mark));
+        }
+    }
+
+    pub fn is_set(&self, mark: &str) -> bool {
+        self.path(mark).exists()
+    }
+
+    /// Agrega un repo a la cuenta, con un origen que se puede clonar.
+    pub fn repo(&self, full_name: &str, private: bool, archived: bool) {
+        origin(&self.path("remotes").join(format!("{full_name}.git")));
+        self.list(full_name, private, archived);
+    }
+
+    /// Lo mismo, sin origen.
+    pub fn list(&self, full_name: &str, private: bool, archived: bool) {
+        let line = format!(
+            r#"{{"full_name":"{full_name}","clone_url":"https://github.com/{full_name}.git","private":{private},"archived":{archived}}}"#
+        );
+        let path = self.path("repos");
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{text}{line}\n")).unwrap();
+    }
+
+    /// Todo lo que se llamó, una línea por vez.
+    pub fn calls(&self) -> String {
+        fs::read_to_string(self.path("calls")).unwrap_or_default()
+    }
+
+    pub fn tools(&self) -> Tools {
+        Tools::new(self.path("bash").display().to_string(), self.silence)
+    }
+
+    pub fn environment(&self) -> Environment {
+        let picks = self.picks.clone();
+        Environment {
+            tools: self.tools(),
+            pick_folder: Box::new(move |_, _| {
+                let mut picks = picks.lock().unwrap();
+                (!picks.is_empty()).then(|| picks.remove(0))
+            }),
+        }
+    }
+
+    pub fn will_pick(&self, folder: &Path) {
+        self.picks.lock().unwrap().push(folder.to_owned());
+    }
+}
+
+const GH: &str = r#"
+echo "gh $*" >> ROOT/calls
+case "$1 $2" in
+"--version "*) echo "gh version 2.89.0"; exit ;;
+"auth login")
+    [ -e ROOT/offline ] && { echo "error connecting to github.com"; exit 1; }
+    echo "! First copy your one-time code: AB12-CD34"
+    printf 'Press Enter to open https://github.com/login/device in your browser... '
+    read -r _
+    touch ROOT/signed-in
+    echo "Logged in as ana"
+    exit ;;
+"auth setup-git") touch ROOT/git-ready; exit ;;
+"auth token") echo TOKEN; exit ;;
+esac
+[ -e ROOT/stuck ] && sleep 60
+[ -e ROOT/offline ] && { echo "error connecting to api.github.com" >&2; exit 1; }
+[ -e ROOT/signed-in ] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
+case "$*" in
+*user/repos*) [ -e ROOT/slow ] && { head -n 300 ROOT/repos; while [ -e ROOT/slow ]; do sleep 0.05; done; tail -n +301 ROOT/repos; exit; }
+    cat ROOT/repos ;;
+*" user --jq"*) cat ROOT/account ;;
+*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+esac
+"#;
+
+const GIT: &str = r#"
+echo "git $*" >> ROOT/calls
+case "$1" in
+ls-remote)
+    [ -e ROOT/git-ready ] || { echo "fatal: could not read Username for 'https://github.com': terminal prompts disabled" >&2; exit 128; } ;;
+esac
+PATH=${PATH#ROOT/bin:}
+exec git -c "url.ROOT/remotes/.insteadOf=https://github.com/" "$@"
+"#;
