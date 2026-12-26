@@ -2,12 +2,14 @@
 # Arma en dist/ los archivos que se publican para este sistema, y comprueba que el programa parta.
 #
 #   cargo install cargo-about --version 0.9.3 --locked --features cli
-#   sh scripts/package.sh
+#   sh scripts/package.sh [licencias ya generadas]
 #
 # En macOS deja una app para Apple Silicon e Intel; en Linux, el programa para x86_64. Salen sin
 # la firma de RepoDeck, que la pone la publicación: así como están, el botón no los instala.
 
 set -eu
+licenses=${1:-}
+[ -z "$licenses" ] || licenses=$(cd "$(dirname "$licenses")" && pwd)/$(basename "$licenses")
 cd "$(dirname "$0")/.."
 
 # La app se reemplaza sola solo si se compiló para publicar.
@@ -17,7 +19,11 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p dist
 
-cargo about generate --locked packaging/licenses.hbs --output-file "$work/LICENSES-THIRD-PARTY.txt"
+if [ -n "$licenses" ]; then
+    cp "$licenses" "$work/LICENSES-THIRD-PARTY.txt"
+else
+    cargo about generate --locked packaging/licenses.hbs --output-file "$work/LICENSES-THIRD-PARTY.txt"
+fi
 
 starts() {
     found=$("$1" --version)
@@ -30,9 +36,7 @@ starts() {
 case "$(uname -s)" in
 Darwin)
     export MACOSX_DEPLOYMENT_TARGET=11.0
-    for target in aarch64-apple-darwin x86_64-apple-darwin; do
-        cargo build --release --locked --target "$target"
-    done
+    cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
     app="$work/dmg/RepoDeck.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
     lipo -create -output "$app/Contents/MacOS/repodeck" \
