@@ -14,6 +14,8 @@ use crate::claude_settings::{self, Settings};
 use crate::git::{self, RepoState};
 use crate::i18n;
 use crate::terminal::{Command, Status, Terminal};
+use crate::update::{Channel, Reopen, Updater};
+use crate::update_view::{self, Press};
 use crate::workspace::{Repo, Workspace};
 
 const REFRESH_EVERY: Duration = Duration::from_secs(15);
@@ -54,6 +56,8 @@ enum Closing {
     Session(u64),
     Workspace,
     App,
+    /// Cerrar y abrir la versión que se acaba de instalar.
+    Update,
 }
 
 /// Lo que pide la interfaz; se aplica después de dibujar.
@@ -65,6 +69,7 @@ enum Action {
     Script(&'static str),
     AddRepo,
     SetLanguage(String),
+    Update(Press),
     Refresh,
     Select(usize),
     Close(Closing),
@@ -86,6 +91,8 @@ pub struct App {
     recents: Vec<PathBuf>,
     /// El que eligió la persona. Sin elección, la app sigue al sistema.
     language: Option<String>,
+    updater: Updater,
+    reopen: Reopen,
 }
 
 impl App {
@@ -116,11 +123,19 @@ impl App {
             quitting: false,
             recents,
             language,
+            updater: Updater::new(ctx),
+            reopen: Reopen::default(),
         };
         if let Some(path) = initial {
             app.open(ctx, Workspace::open(&path));
         }
         app
+    }
+
+    /// Busca versiones nuevas en `channel`. Al reiniciar para actualizar, `reopen` guarda qué abrir.
+    pub fn watch_updates(&mut self, channel: Channel, automatic: bool, reopen: Reopen) {
+        self.updater.watch(channel, automatic);
+        self.reopen = reopen;
     }
 
     fn open(&mut self, ctx: &Context, result: Result<Workspace, String>) {
@@ -270,6 +285,9 @@ impl App {
                 i18n::set(&code);
                 self.language = Some(code);
             }
+            Action::Update(Press::Search) => self.updater.search(),
+            Action::Update(Press::Install) => self.updater.install(),
+            Action::Update(Press::Restart) => self.restart_to_update(ctx),
             Action::Refresh => self.refresh(ctx),
             Action::Select(index) if index < self.sessions.len() => self.active = index,
             Action::Select(_) => {}
@@ -277,6 +295,7 @@ impl App {
                 let busy = match target {
                     Closing::Session(id) => self.sessions.iter().any(|s| s.id == id && s.is_busy()),
                     Closing::Workspace | Closing::App => self.sessions.iter().any(Session::is_busy),
+                    Closing::Update => self.has_open_sessions(),
                 };
                 if busy {
                     self.confirm = Some(target);
@@ -285,6 +304,15 @@ impl App {
                 }
             }
         }
+    }
+
+    /// A diferencia de `is_busy`, cuenta las terminales: ahí puede haber un servidor corriendo.
+    fn has_open_sessions(&self) -> bool {
+        self.sessions.iter().any(|s| s.terminal.is_running())
+    }
+
+    fn restart_to_update(&mut self, ctx: &Context) {
+        self.apply(ctx, Action::Close(Closing::Update));
     }
 
     fn close(&mut self, ctx: &Context, target: Closing) {
@@ -305,7 +333,11 @@ impl App {
                 self.refreshing = None;
                 self.error = None;
             }
-            Closing::App => {
+            Closing::App | Closing::Update => {
+                if target == Closing::Update {
+                    let root = self.workspace.as_ref().map(|w| w.root.clone());
+                    self.reopen.request(root);
+                }
                 self.quitting = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -355,6 +387,7 @@ impl App {
         let bar = ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 language_picker(ui, actions);
+                update_notice(ui, &self.updater, actions);
             });
         });
         ui.add_space(top - bar.response.rect.height());
@@ -395,6 +428,15 @@ impl App {
                 }
             }
         });
+        egui::Panel::bottom("version")
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    let press = update_view::version_row(ui, &self.updater);
+                    actions.extend(press.map(Action::Update));
+                });
+                ui.add_space(6.0);
+            });
     }
 
     fn sidebar(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
@@ -497,6 +539,7 @@ impl App {
                     }
                 });
                 ui.separator();
+                update_notice(ui, &self.updater, actions);
                 language_picker(ui, actions);
                 ui.add_space(6.0);
             });
@@ -555,13 +598,17 @@ impl App {
             .iter()
             .filter(|session| session.is_busy())
             .count();
+        if target == Closing::Update {
+            self.confirm_restart(ctx);
+            return;
+        }
         let modal = egui::Modal::new(egui::Id::unique("confirmar")).show(ctx, |ui| {
             ui.set_width(340.0);
             ui.heading(t!("confirm.title"));
             ui.add_space(6.0);
             ui.label(match target {
                 Closing::Session(_) => t!("confirm.this_session").into_owned(),
-                Closing::Workspace | Closing::App => i18n::count("confirm.running", busy),
+                _ => i18n::count("confirm.running", busy),
             });
             ui.weak(t!("confirm.resume"));
             ui.add_space(12.0);
@@ -582,10 +629,54 @@ impl App {
             self.confirm = None;
         }
     }
+
+    fn confirm_restart(&mut self, ctx: &Context) {
+        let running = |claude: bool| {
+            let open = self.sessions.iter().filter(|s| s.terminal.is_running());
+            open.filter(|s| (s.kind == Kind::Claude) == claude).count()
+        };
+        let (agents, terminals) = (running(true), running(false));
+        let agents_text = i18n::count("update.confirm.agents", agents);
+        let terminals_text = i18n::count("update.confirm.terminals", terminals);
+        let modal = egui::Modal::new(egui::Id::unique("reiniciar")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(t!("update.confirm.title"));
+            ui.add_space(6.0);
+            ui.label(match (agents, terminals) {
+                (0, _) => t!("update.confirm.cuts", open = terminals_text),
+                (_, 0) => t!("update.confirm.cuts", open = agents_text),
+                _ => t!(
+                    "update.confirm.cuts_both",
+                    agents = agents_text,
+                    terminals = terminals_text
+                ),
+            });
+            ui.weak(t!("update.confirm.body"));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                let stay = ui.button(t!("update.confirm.stay")).clicked();
+                let restart = RichText::new(t!("update.confirm.restart")).color(ERROR);
+                (stay, ui.button(restart).clicked())
+            })
+            .inner
+        });
+        let (stay, restart) = modal.inner;
+        if restart {
+            self.confirm = None;
+            self.close(ctx, Closing::Update);
+        } else if stay || modal.should_close() {
+            self.confirm = None;
+        }
+    }
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if self.updater.poll() && !self.has_open_sessions() {
+            // Nada que cortar: el mismo clic que la pidió la deja abierta.
+            self.close(ctx, Closing::Update);
+        }
+
         let mut script_finished = false;
         for session in &mut self.sessions {
             let was_running = session.terminal.is_running();
@@ -663,6 +754,11 @@ impl eframe::App for App {
             eframe::set_value(storage, LANGUAGE_KEY, language);
         }
     }
+}
+
+fn update_notice(ui: &mut Ui, updater: &Updater, actions: &mut Vec<Action>) {
+    let press = update_view::notice(ui, updater, ACCENT, ERROR);
+    actions.extend(press.map(Action::Update));
 }
 
 /// Muestra el idioma en uso y, al abrirlo, los que trae la app, cada uno con su propio nombre.

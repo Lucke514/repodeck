@@ -61,6 +61,70 @@
     "cancel": "Cancel",
     "close": "Close anyway"
   },
+  "update": {
+    "available": "Update to %{version}",
+    "changes": "See what changed",
+    "downloading": "Downloading",
+    "verifying": "Checking",
+    "restart": "Restart to update",
+    "failed": "Update failed",
+    "retry": "Try again",
+    "search": "Check for updates",
+    "search_again": "Check again",
+    "searching": "Checking for updates",
+    "up_to_date": "You're up to date",
+    "offline": "We couldn't check. Check your connection.",
+    "no_answer": "GitHub didn't respond. Try again in a while.",
+    "interrupted": {
+      "title": "The download was interrupted",
+      "body": "Your sessions are still open."
+    },
+    "no_space": {
+      "title": "There's no space left on the disk",
+      "body": "Free up some space and try again."
+    },
+    "untrusted": {
+      "title": "We didn't install %{version}",
+      "body": "The file isn't signed by RepoDeck. We already deleted it."
+    },
+    "misplaced": {
+      "title": "Move RepoDeck to Applications",
+      "body": "It can't update from where it is. Move it and open it again."
+    },
+    "read_only": {
+      "title": "We can't write to that folder",
+      "body": "Download the new version and replace it yourself.",
+      "download": "Download %{version}"
+    },
+    "rolled_back": {
+      "title": "The update didn't go through",
+      "body": "We went back to the previous version. Your workspaces haven't changed."
+    },
+    "busy": {
+      "title": "Another window is installing it",
+      "body": "When it's done, open RepoDeck again."
+    },
+    "from_source": {
+      "title": "You built RepoDeck from source",
+      "body": "Update it with git pull."
+    },
+    "confirm": {
+      "title": "Restart RepoDeck now?",
+      "cuts": "This stops %{open}.",
+      "cuts_both": "This stops %{agents} and %{terminals}.",
+      "agents": {
+        "one": "%{count} agent",
+        "other": "%{count} agents"
+      },
+      "terminals": {
+        "one": "%{count} terminal",
+        "other": "%{count} terminals"
+      },
+      "body": "You can pick your conversations up again later. If you'd rather wait, RepoDeck updates when you close it.",
+      "restart": "Restart and update",
+      "stay": "Keep working"
+    }
+  },
   "error": {
     "terminal": "Couldn't open the terminal: %{err}",
     "no_script": "The workspace is missing repos.sh",

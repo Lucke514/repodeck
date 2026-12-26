@@ -1,4 +1,5 @@
-//! Lo que comparten las pruebas de punta a punta.
+//! Lo que comparten las pruebas de punta a punta. Ninguna lo usa todo.
+#![allow(dead_code)]
 
 use std::collections::HashMap;
 use std::fs;
