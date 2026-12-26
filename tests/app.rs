@@ -3,9 +3,14 @@
 mod comun;
 
 use std::fs;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use eframe::egui;
+use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
+use egui_system_font_provider::SystemFontProvider;
+use repodeck::app::App;
 use repodeck::terminal::{Command, Status, Terminal};
 
 use comun::{Saved, origin, wait};
@@ -73,4 +78,44 @@ fn clones_missing_repos_from_the_sidebar() {
             .query_by_label("repos.sh clone. Terminó, todo el workspace")
             .is_some()
     );
+}
+
+/// Guarda una imagen de la ventana para mirarla:
+/// `REPODECK_WS=<workspace> REPODECK_CLICK="Nuevo agente" cargo test --test app -- --ignored`
+#[test]
+#[ignore = "genera una captura, no comprueba nada"]
+fn screenshot() {
+    let root = std::env::var_os("REPODECK_WS").map(Into::into);
+    let mut harness = Harness::builder()
+        .with_size([1200.0, 760.0])
+        .with_pixels_per_point(2.0)
+        .wgpu()
+        .build_eframe(|cc| {
+            // Lo mismo que instala eframe en la app real.
+            cc.egui_ctx
+                .add_font_provider(Arc::new(SystemFontProvider::new()));
+            cc.egui_ctx
+                .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            App::new(&cc.egui_ctx, Some(&Saved::with_language("es")), root)
+        });
+    let settle = |harness: &mut Harness<'_, App>, seconds: u64| {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(seconds) {
+            harness.step();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    settle(&mut harness, 1);
+    for label in std::env::var("REPODECK_CLICK")
+        .iter()
+        .flat_map(|labels| labels.split('|'))
+    {
+        harness.get_all_by_label(label).next().unwrap().click();
+        settle(&mut harness, 3);
+    }
+    harness
+        .render()
+        .unwrap()
+        .save("target/captura.png")
+        .unwrap();
 }

@@ -5,6 +5,7 @@ use rust_i18n::t;
 
 use crate::claude::{Effort, MODELS, Mode, Options, is_model};
 use crate::style;
+use crate::theme::colors;
 
 /// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
 pub fn model(id: &str) -> String {
@@ -61,25 +62,25 @@ pub fn choose(ui: &mut Ui, options: &mut Options) {
     ui.add_space(8.0);
     ui.label(style::strong(t!("settings.effort_title")));
     ui.label(t!("settings.effort_detail"));
-    ui.horizontal_wrapped(|ui| {
-        for option in Effort::ALL {
-            if style::choice(ui, options.effort == Some(option), effort(option)).clicked() {
-                options.effort = Some(option);
-            }
-        }
-    });
+    let names = Effort::ALL.map(effort);
+    let on = Effort::ALL
+        .iter()
+        .position(|option| options.effort == Some(*option));
+    if let Some(chosen) = style::choices(ui, &names.each_ref().map(String::as_str), on) {
+        options.effort = Some(Effort::ALL[chosen]);
+    }
     ui.add_space(8.0);
     ui.label(style::strong(t!("settings.mode_title")));
     if let Some(chosen) = options.mode {
         ui.label(about_mode(chosen));
     }
-    ui.horizontal_wrapped(|ui| {
-        for option in Mode::ALL {
-            if style::choice(ui, options.mode == Some(option), mode(option)).clicked() {
-                options.mode = Some(option);
-            }
-        }
-    });
+    let names = Mode::ALL.map(mode);
+    let on = Mode::ALL
+        .iter()
+        .position(|option| options.mode == Some(*option));
+    if let Some(chosen) = style::choices(ui, &names.each_ref().map(String::as_str), on) {
+        options.mode = Some(Mode::ALL[chosen]);
+    }
 }
 
 pub enum Answer {
@@ -93,7 +94,7 @@ pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer
         ui.label(
             RichText::new(t!("settings.title"))
                 .size(18.0)
-                .color(style::STRONG),
+                .color(colors().strong),
         );
         ui.label(t!("settings.detail"));
         ui.add_space(6.0);

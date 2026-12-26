@@ -19,6 +19,8 @@ use rust_i18n::t;
 use crate::claude::{self, Activity, Options, Place, Start};
 use crate::git::{self, RepoState};
 use crate::icons::Icon;
+use crate::panel::{Panel, Section};
+use crate::specs_view::SpecsView;
 use crate::terminal::{Need, Status, Terminal};
 use crate::workspace::{Repo, Workspace};
 
@@ -42,7 +44,15 @@ pub enum Action {
     StartShell(PathBuf),
     /// Un comando del script del workspace.
     Script(&'static str),
+    /// Otro programa del workspace, con su nombre y sus argumentos.
+    Run {
+        label: String,
+        argv: Vec<String>,
+    },
     ShowRepo(String),
+    Configure(Section),
+    ShowSpecs,
+    EditFile(PathBuf),
     AskSettings(u64),
     Change(u64, Options),
     CancelChange(u64),
@@ -66,19 +76,30 @@ pub enum Closing {
 }
 
 /// Lo que se ve a la derecha de la barra lateral.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum View {
     /// Empezar un agente o retomar una conversación.
     Start,
     Session(u64),
     Repo(String),
+    Panel(Box<Panel>),
+    Specs(Box<SpecsView>),
+}
+
+impl View {
+    pub fn is_session(&self, id: u64) -> bool {
+        matches!(self, Self::Session(shown) if *shown == id)
+    }
+
+    pub fn is_repo(&self, name: &str) -> bool {
+        matches!(self, Self::Repo(shown) if shown == name)
+    }
 }
 
 pub enum Work {
     Claude(Box<claude::Session>),
     Shell(Terminal),
-    /// Un comando del script del workspace; al terminar cambia el estado de los repos.
-    Script(&'static str, Terminal),
+    /// Un comando con su nombre; al terminar pudo cambiar el estado de los repos.
+    Script(String, Terminal),
 }
 
 /// Algo que corre en un workspace.
@@ -190,7 +211,7 @@ impl Session {
             Work::Claude(session) if session.title().is_empty() => t!("work.untitled").into_owned(),
             Work::Claude(session) => session.title().to_owned(),
             Work::Shell(_) => t!("work.terminal").into_owned(),
-            Work::Script(name, _) => format!("repos.sh {name}"),
+            Work::Script(name, _) => name.clone(),
         }
     }
 
@@ -244,6 +265,10 @@ pub struct Desk {
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
     pub view: View,
+    /// La última sesión que se vio, para volver a ella.
+    last: Option<u64>,
+    /// Lo que se pidió cuando el panel preguntó por los cambios sin guardar.
+    pub after_panel: Option<Action>,
     pub error: Option<String>,
     /// La carpeta ya no está.
     pub is_gone: bool,
@@ -259,6 +284,8 @@ impl Desk {
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
             view: View::Start,
+            last: None,
+            after_panel: None,
             is_gone: false,
         };
         desk.refresh(ctx);
@@ -308,6 +335,9 @@ impl Desk {
     /// Pone todo al día. `visible` son las sesiones a la vista. Responde si quizás falta un
     /// programa: algo terminó como terminan los que no están.
     pub fn poll(&mut self, ctx: &Context, visible: &[u64]) -> bool {
+        if let View::Session(id) = self.view {
+            self.last = Some(id);
+        }
         let (mut script_ended, mut tool_failed) = (false, false);
         for session in &mut self.sessions {
             let was_running = session.terminal().is_running();
@@ -385,12 +415,31 @@ impl Desk {
         }
     }
 
+    /// Vuelve de una pantalla del workspace a la última sesión o, sin ninguna, al comienzo.
+    pub fn show_last(&mut self) {
+        let last = self.last.and_then(|id| self.session(id));
+        let last = last.or(self.sessions.last());
+        self.view = last.map_or(View::Start, |last| View::Session(last.id));
+    }
+
+    /// Si se puede dejar lo que está a la vista. Con cambios sin guardar, el panel pregunta, y al
+    /// resolverlo se hace lo de `then`.
+    pub fn leave(&mut self, then: Action) -> Option<Action> {
+        if let View::Panel(panel) = &mut self.view
+            && !panel.ask_to_close()
+        {
+            self.after_panel = Some(then);
+            return None;
+        }
+        Some(then)
+    }
+
     pub fn close(&mut self, id: u64) {
         let Some(index) = self.sessions.iter().position(|s| s.id == id) else {
             return;
         };
         self.sessions.remove(index);
-        if self.view == View::Session(id) {
+        if self.view.is_session(id) {
             // La que ocupó su lugar o, si era la última, la anterior.
             let next = self.sessions.get(index).or(self.sessions.last());
             self.view = next.map_or(View::Start, |next| View::Session(next.id));

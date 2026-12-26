@@ -10,7 +10,9 @@ use super::{Action, Closing, Desk, Session, View, Work};
 use crate::git::{self, RepoState};
 use crate::i18n;
 use crate::icons::Icon;
+use crate::panel::Section;
 use crate::style;
+use crate::theme::colors;
 use crate::workspace::Repo;
 
 /// Lo del pie, que es de la persona y no del workspace.
@@ -26,22 +28,29 @@ pub fn show(ui: &mut Ui, desk: &Desk, footer: Footer<'_>, actions: &mut Vec<Acti
         });
 
     ui.add_space(12.0);
-    ui.add(
-        egui::Label::new(
-            RichText::new(desk.workspace.name())
-                .size(18.0)
-                .color(style::STRONG),
-        )
-        .wrap_mode(TextWrapMode::Truncate),
-    )
-    .on_hover_text(desk.workspace.root.display().to_string());
+    style::trailing(ui, |ui| {
+        if style::secondary(ui, t!("sidebar.configure")).clicked() {
+            actions.push(Action::Configure(Section::default()));
+        }
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            let name = RichText::new(desk.workspace.name()).size(18.0);
+            let name = name.color(colors().strong);
+            ui.add(egui::Label::new(name).wrap_mode(TextWrapMode::Truncate))
+                .on_hover_text(desk.workspace.root.display().to_string());
+        });
+    });
     ui.add_space(2.0);
     let new = style::wide(ui, true, Some(Icon::Add), t!("work.new_agent"));
     if new.clicked() {
         actions.push(Action::AskNew(None));
     }
+    let on = matches!(desk.view, View::Specs(_));
+    let specs = quiet_row(ui, Icon::Document, &t!("specs.title"), on);
+    if specs.clicked() {
+        actions.push(Action::ShowSpecs);
+    }
     if let Some(error) = &desk.error {
-        ui.colored_label(style::ERROR, error);
+        ui.colored_label(colors().error, error);
     }
 
     egui::ScrollArea::vertical()
@@ -61,7 +70,7 @@ pub fn show(ui: &mut Ui, desk: &Desk, footer: Footer<'_>, actions: &mut Vec<Acti
                 });
             }
             for session in &desk.sessions {
-                agent_row(ui, session, desk.view == View::Session(session.id), actions);
+                agent_row(ui, session, desk.view.is_session(session.id), actions);
             }
             ui.add_space(8.0);
             repos(ui, desk, actions);
@@ -140,21 +149,21 @@ impl Row<'_> {
             ui,
             self.title,
             FontId::proportional(14.0),
-            style::STRONG,
+            colors().strong,
             width,
         );
         let detail = style::line(
             ui,
             self.detail,
             FontId::proportional(14.0),
-            style::TEXT,
+            colors().text,
             width,
         );
         let top = rect.center().y - (title.size().y + detail.size().y) / 2.0;
         ui.painter()
-            .galley(pos2(left, top), title.clone(), style::STRONG);
+            .galley(pos2(left, top), title.clone(), colors().strong);
         ui.painter()
-            .galley(pos2(left, top + title.size().y), detail, style::TEXT);
+            .galley(pos2(left, top + title.size().y), detail, colors().text);
         if title.elided {
             return response.on_hover_text(self.title);
         }
@@ -164,9 +173,9 @@ impl Row<'_> {
 
 fn fill(ui: &Ui, rect: egui::Rect, on: bool, response: &Response) {
     let color = if on {
-        style::SELECTED
+        colors().selected
     } else if response.hovered() {
-        style::BUTTON
+        colors().button
     } else {
         Color32::TRANSPARENT
     };
@@ -192,13 +201,13 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
         });
     }
     for repo in &desk.workspace.repos {
-        let on = desk.view == View::Repo(repo.name.clone());
+        let on = desk.view.is_repo(&repo.name);
         let response = repo_row(ui, repo, desk.states.get(&repo.name), on);
         if response.clicked() {
             actions.push(Action::ShowRepo(repo.name.clone()));
         }
     }
-    let add = quiet_row(ui, Icon::Add, &t!("add_repo.title"));
+    let add = quiet_row(ui, Icon::Add, &t!("add_repo.title"), false);
     if add.clicked() {
         actions.push(Action::PickRepos);
     }
@@ -216,21 +225,21 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
     }
 }
 
-fn quiet_row(ui: &mut Ui, icon: Icon, text: &str) -> Response {
+fn quiet_row(ui: &mut Ui, icon: Icon, text: &str, on: bool) -> Response {
     let size = vec2(ui.available_width(), 30.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text));
-    fill(ui, rect, false, &response);
+    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, text));
+    fill(ui, rect, on, &response);
     let middle = rect.center().y;
     let at = pos2(rect.left() + 18.0, middle);
     let icon_rect = egui::Rect::from_center_size(at, vec2(16.0, 16.0));
-    icon.paint(ui.painter(), icon_rect, style::TEXT);
+    icon.paint(ui.painter(), icon_rect, colors().text);
     ui.painter().text(
         pos2(rect.left() + 36.0, middle),
         egui::Align2::LEFT_CENTER,
         text,
         FontId::proportional(14.0),
-        style::TEXT,
+        colors().text,
     );
     response
 }
@@ -238,13 +247,13 @@ fn quiet_row(ui: &mut Ui, icon: Icon, text: &str) -> Response {
 /// En qué está un repo, en palabras, y con qué color.
 fn state_of(state: Option<&RepoState>) -> (String, Color32) {
     let (text, color) = match state {
-        None => (t!("repo.reading"), style::TEXT),
-        Some(RepoState::Missing) => (t!("repo.missing"), style::TEXT),
-        Some(RepoState::Error(_)) => (t!("repo.error"), style::ERROR),
-        Some(RepoState::Ready(git::Status { changes: 0, .. })) => (t!("repo.clean"), style::OK),
+        None => (t!("repo.reading"), colors().text),
+        Some(RepoState::Missing) => (t!("repo.missing"), colors().text),
+        Some(RepoState::Error(_)) => (t!("repo.error"), colors().error),
+        Some(RepoState::Ready(git::Status { changes: 0, .. })) => (t!("repo.clean"), colors().ok),
         Some(RepoState::Ready(status)) => {
             let text = i18n::count("repo.changes", status.changes);
-            return (text, style::WARN);
+            return (text, colors().warn);
         }
     };
     (text.into_owned(), color)
@@ -303,12 +312,18 @@ fn repo_row(ui: &mut Ui, repo: &Repo, state: Option<&RepoState>, on: bool) -> Re
         // El estado va entero a la derecha; el nombre y la rama se cortan antes.
         let state_left = rect.right() - 10.0 - measure(&text) - measure(&commits);
         let end = put(ui, state_left, &text, color, f32::INFINITY);
-        put(ui, end, &commits, style::TEXT, f32::INFINITY);
+        put(ui, end, &commits, colors().text, f32::INFINITY);
         let left = rect.left() + 10.0;
-        let end = put(ui, left, &repo.name, style::STRONG, state_left - 8.0 - left);
+        let end = put(
+            ui,
+            left,
+            &repo.name,
+            colors().strong,
+            state_left - 8.0 - left,
+        );
         let room = state_left - 8.0 - (end + 8.0);
         if room > 20.0 {
-            put(ui, end + 8.0, &branch, style::TEXT, room);
+            put(ui, end + 8.0, &branch, colors().text, room);
         }
     }
     response.on_hover_text(hints.join("\n"))

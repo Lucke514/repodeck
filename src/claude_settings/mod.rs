@@ -139,7 +139,7 @@ pub fn read_object(path: &Path) -> Result<Object, String> {
     config_file::read(path)?.map_or_else(|| Ok(Object::new()), |text| parse_object(path, &text))
 }
 
-fn parse_object(path: &Path, text: &str) -> Result<Object, String> {
+pub fn parse_object(path: &Path, text: &str) -> Result<Object, String> {
     serde_json::from_str(text)
         .map_err(|err| t!("error.read", path = path.display(), err = err).into_owned())
 }

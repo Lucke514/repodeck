@@ -6,6 +6,7 @@ use rust_i18n::t;
 use super::{Action, Closing, Desk, Session, settings};
 use crate::claude::{self, Activity};
 use crate::style;
+use crate::theme::colors;
 
 /// `interactive` en falso si hay una ventana encima.
 pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, interactive: bool, actions: &mut Vec<Action>) {
@@ -30,7 +31,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, interactive: bool, actions: &
 
 fn header(ui: &mut Ui, session: &Session, place: &str, actions: &mut Vec<Action>) {
     let frame = egui::Frame::new()
-        .fill(style::PANEL)
+        .fill(colors().panel)
         .inner_margin(egui::Margin::symmetric(20, 12));
     egui::Panel::top("encabezado").frame(frame).show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -42,7 +43,7 @@ fn header(ui: &mut Ui, session: &Session, place: &str, actions: &mut Vec<Action>
                         ui.spacing_mut().item_spacing.y = 1.0;
                         let title = RichText::new(session.title())
                             .size(18.0)
-                            .color(style::STRONG);
+                            .color(colors().strong);
                         let line = |text| egui::Label::new(text).wrap_mode(TextWrapMode::Truncate);
                         ui.add(line(title));
                         ui.add(line(RichText::new(place)));
@@ -115,10 +116,10 @@ fn facts(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Actio
             }
         });
     } else if claude.is_unmet() {
-        ui.colored_label(style::WARN, t!("agent.unmet"));
+        ui.colored_label(colors().warn, t!("agent.unmet"));
     }
     if let Some(warning) = &claude.warning {
-        ui.colored_label(style::ERROR, warning);
+        ui.colored_label(colors().error, warning);
     }
 }
 
@@ -127,7 +128,7 @@ fn context(ui: &mut Ui, used: u8) {
     let bar = ProgressBar::new(f32::from(used) / 100.0)
         .desired_width(72.0)
         .desired_height(6.0)
-        .fill(style::BUSY);
+        .fill(colors().busy);
     ui.add(bar);
     let (text, hint) = (format!("{used}%"), t!("agent.context_hint"));
     ui.label(text).on_hover_text(hint);
@@ -164,7 +165,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         parts.join(" ")
     };
     let frame = egui::Frame::new()
-        .fill(style::PANEL)
+        .fill(colors().panel)
         .inner_margin(egui::Margin::symmetric(20, 14));
     egui::Panel::bottom("cortada").frame(frame).show(ui, |ui| {
         ui.horizontal_wrapped(|ui| {

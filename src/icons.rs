@@ -6,6 +6,7 @@ use eframe::egui::{
 };
 
 use crate::style;
+use crate::theme::colors;
 
 const GRID: f32 = 16.0;
 const LINE: f32 = 1.5;
@@ -106,11 +107,11 @@ impl Icon {
     /// El color con que siempre va un estado; el resto toma el del texto.
     fn color(self) -> Color32 {
         match self {
-            Self::Waiting => style::ACCENT,
-            Self::Working => style::BUSY,
-            Self::Ready => style::OK,
-            Self::Error => style::ERROR,
-            _ => style::TEXT,
+            Self::Waiting => colors().accent,
+            Self::Working => colors().busy,
+            Self::Ready => colors().ok,
+            Self::Error => colors().error,
+            _ => colors().text,
         }
     }
 
@@ -156,7 +157,7 @@ impl Icon {
         }
         if self == Self::Waiting {
             // La exclamación, calada sobre el disco.
-            let stroke = Stroke::new(LINE, Color32::BLACK);
+            let stroke = Stroke::new(LINE, colors().on_accent);
             line(&[(8.0, 4.75), (8.0, 8.5)], stroke);
             line(&[(8.0, 10.6), (8.0, 11.6)], stroke);
         }
@@ -184,10 +185,10 @@ impl Icon {
         if ui.is_rect_visible(rect) {
             let lit = response.hovered() || response.has_focus();
             if lit {
-                ui.painter().rect_filled(rect, 6.0, style::BUTTON);
+                ui.painter().rect_filled(rect, 6.0, colors().button);
             }
             style::focus_ring(ui, rect, &response);
-            let color = if lit { style::STRONG } else { self.color() };
+            let color = if lit { colors().strong } else { self.color() };
             self.paint(ui.painter(), rect, color);
         }
         response.on_hover_text(name)

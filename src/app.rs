@@ -1,6 +1,6 @@
 //! La ventana: qué hay abierto, qué se ve y qué se hace con lo que pide cada pantalla.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -14,10 +14,14 @@ use crate::claude::{self, Options, Place, Start};
 use crate::conversations::{Conversation, Conversations, now};
 use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
+use crate::panel::{self, Panel};
 use crate::profile::{self, Profile};
 use crate::repo_picker::{Picker, Request, UrlForm};
-use crate::style::{self, ERROR};
+use crate::scripts::Reviewed;
+use crate::specs_view::{self, SpecsView};
+use crate::style;
 use crate::terminal::{Command, Terminal};
+use crate::theme::colors;
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
 use crate::work::closing::{self, Restart};
@@ -30,6 +34,7 @@ use crate::workspace::{NewRepo, Workspace, check_folders};
 const MAX_RECENTS: usize = 8;
 const RECENTS_KEY: &str = "recents";
 const LANGUAGE_KEY: &str = "language";
+const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -48,11 +53,19 @@ enum Dialog {
     Closing(Closing),
 }
 
+type PickFolder = Box<dyn FnMut(&str, bool) -> Option<PathBuf>>;
+type PickFile = Box<dyn FnMut(&str, &[&str]) -> Option<PathBuf>>;
+type OpenFile = Box<dyn FnMut(&Path) -> std::io::Result<()>>;
+
 /// Lo que la app toma del computador. Las pruebas ponen lo suyo.
 pub struct Environment {
     pub tools: Tools,
     /// Pide una carpeta, con un título y si se puede crear una nueva.
-    pub pick_folder: Box<dyn FnMut(&str, bool) -> Option<PathBuf>>,
+    pub pick_folder: PickFolder,
+    /// Pide un archivo, con un título y los tipos que sirven.
+    pub pick_file: PickFile,
+    /// Abre un archivo en el programa que la persona tiene para ese tipo.
+    pub open_file: OpenFile,
 }
 
 impl Default for Environment {
@@ -64,6 +77,23 @@ impl Default for Environment {
                     .set_title(title)
                     .set_can_create_directories(create)
                     .pick_folder()
+            }),
+            pick_file: Box::new(|title, kinds| {
+                rfd::FileDialog::new()
+                    .set_title(title)
+                    .add_filter(kinds.join(", "), kinds)
+                    .pick_file()
+            }),
+            open_file: Box::new(|path| {
+                let opener = if cfg!(target_os = "macos") {
+                    "open"
+                } else {
+                    "xdg-open"
+                };
+                let mut child = std::process::Command::new(opener).arg(path).spawn()?;
+                // Espera en otro hilo, para no dejar un proceso terminado sin recoger.
+                std::thread::spawn(move || child.wait());
+                Ok(())
             }),
         }
     }
@@ -87,6 +117,8 @@ pub struct App {
     /// Lo que se está escribiendo en la pantalla para empezar, por workspace.
     forms: Vec<Form>,
     conversations: Conversations,
+    /// Qué scripts revisó la persona en este computador.
+    reviewed: Reviewed,
     dialog: Option<Dialog>,
     next_id: u64,
     /// En el inicio. Los de un workspace van en el suyo.
@@ -136,6 +168,9 @@ impl App {
             front: None,
             forms: Vec::new(),
             conversations: Conversations::load(storage),
+            reviewed: storage
+                .and_then(|storage| eframe::get_value(storage, REVIEWED_KEY))
+                .unwrap_or_default(),
             dialog: None,
             next_id: 0,
             error: None,
@@ -229,11 +264,11 @@ impl App {
     }
 
     /// Un programa en la terminal, que no es Claude.
-    fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, script: Option<&'static str>) {
+    fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, label: Option<String>) {
         match Terminal::spawn(ctx, command, &cwd) {
             Ok(terminal) => {
                 let repo = self.desk().and_then(|desk| desk.repo_at(&cwd));
-                let work = match script {
+                let work = match label {
                     Some(name) => Work::Script(name, terminal),
                     None => Work::Shell(terminal),
                 };
@@ -271,7 +306,43 @@ impl App {
         }
     }
 
+    /// Con cambios sin guardar en un panel, se pregunta antes de hacer algo que lo cierre.
+    fn may_leave(&mut self, action: Action) -> Option<Action> {
+        let index = match &action {
+            Action::Close(Closing::App) => {
+                let unsaved = |desk: &mut Desk| desk.leave(Action::Close(Closing::App)).is_none();
+                let index = self.desks.iter_mut().position(unsaved);
+                self.front = index.or(self.front);
+                return index.is_none().then_some(action);
+            }
+            Action::Close(Closing::Workspace(index)) => Some(*index),
+            Action::Select(id) => self
+                .desks
+                .iter()
+                .position(|desk| desk.session(*id).is_some()),
+            Action::StartClaude { .. }
+            | Action::StartShell(_)
+            | Action::Script(_)
+            | Action::Run { .. }
+            | Action::ShowRepo(_)
+            | Action::Configure(_)
+            | Action::ShowSpecs => self.front,
+            _ => return Some(action),
+        };
+        let Some(desk) = index.and_then(|index| self.desks.get_mut(index)) else {
+            return Some(action);
+        };
+        let action = desk.leave(action);
+        if action.is_none() {
+            self.front = index;
+        }
+        action
+    }
+
     fn apply(&mut self, ctx: &Context, action: Action) {
+        let Some(action) = self.may_leave(action) else {
+            return;
+        };
         match action {
             Action::Home => self.front = None,
             Action::Show(index) if index < self.desks.len() => self.front = Some(index),
@@ -296,6 +367,32 @@ impl App {
             } => self.start_claude(ctx, place, options, start),
             Action::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
             Action::Script(name) => self.run_script(ctx, name),
+            Action::Run { label, argv } => {
+                let Some(root) = self.desk().map(|desk| desk.workspace.root.clone()) else {
+                    return;
+                };
+                let argv: Vec<_> = argv.iter().map(String::as_str).collect();
+                let command = self.environment.tools.command(&argv);
+                self.run(ctx, command, root, Some(label));
+            }
+            Action::Configure(section) => {
+                if let Some(desk) = self.desk() {
+                    let panel = Panel::open(&desk.workspace.root, section);
+                    desk.view = View::Panel(Box::new(panel));
+                }
+            }
+            Action::ShowSpecs => {
+                if let Some(desk) = self.desk() {
+                    let specs = SpecsView::open(&desk.workspace.root);
+                    desk.view = View::Specs(Box::new(specs));
+                }
+            }
+            Action::EditFile(path) => {
+                if let Err(err) = (self.environment.open_file)(&path) {
+                    let text = t!("error.open", path = path.display(), err = err);
+                    self.say(text.into_owned());
+                }
+            }
             Action::ShowRepo(name) => {
                 if let Some(desk) = self.desk() {
                     desk.view = View::Repo(name);
@@ -357,7 +454,7 @@ impl App {
         };
         let argv = ["/bin/sh", &script.to_string_lossy(), name];
         let command = self.environment.tools.command(&argv);
-        self.run(ctx, command, root, Some(name));
+        self.run(ctx, command, root, Some(format!("repos.sh {name}")));
     }
 
     fn close(&mut self, ctx: &Context, target: Closing) {
@@ -616,7 +713,7 @@ impl App {
         });
         ui.add_space(top - bar.response.rect.height());
         ui.vertical_centered(|ui| {
-            ui.heading(RichText::new("RepoDeck").size(28.0).color(style::BRAND));
+            ui.heading(RichText::new("RepoDeck").size(28.0).color(colors().brand));
             ui.label(t!("home.tagline"));
             ui.add_space(20.0);
             if ui
@@ -639,7 +736,7 @@ impl App {
             }
             if let Some(error) = &self.error {
                 ui.add_space(12.0);
-                ui.colored_label(ERROR, error);
+                ui.colored_label(colors().error, error);
             }
             if !self.recents.is_empty() {
                 ui.add_space(24.0);
@@ -678,17 +775,35 @@ impl App {
                 };
                 sidebar::show(ui, desk, &mut footer, actions);
             });
-        let frame = egui::Frame::new().fill(style::PANEL);
+        let frame = egui::Frame::new().fill(colors().panel);
         let content = egui::CentralPanel::default().frame(frame);
-        content.show(ui, |ui| match desk.view.clone() {
+        content.show(ui, |ui| match &mut desk.view {
             _ if desk.is_gone => agent::gone(ui, desk),
-            View::Session(id) => agent::show(ui, desk, id, interactive, actions),
-            View::Repo(name) => repo::show(ui, desk, &name, actions),
+            View::Session(id) => {
+                let id = *id;
+                agent::show(ui, desk, id, interactive, actions);
+            }
+            View::Repo(name) => {
+                let name = name.clone();
+                repo::show(ui, desk, &name, actions);
+            }
             View::Start => {
                 let form = &mut self.forms[index];
                 let last = self.conversations.of_workspace(&desk.workspace.root);
                 new_agent::start_view(ui, form, desk, last, actions);
             }
+            View::Panel(_) => {
+                show_panel(ui, desk, &mut self.environment, &mut self.reviewed, actions);
+            }
+            View::Specs(specs) => match specs.show(ui) {
+                Some(specs_view::Request::Close) => desk.show_last(),
+                Some(specs_view::Request::Claude(prompt)) => actions.push(ask(desk, prompt)),
+                Some(specs_view::Request::Edit(path)) => actions.push(Action::EditFile(path)),
+                Some(specs_view::Request::Sdd) => {
+                    actions.push(Action::Configure(panel::Section::Sdd));
+                }
+                None => {}
+            },
         });
     }
 
@@ -816,6 +931,13 @@ impl eframe::App for App {
             let tools = &self.environment.tools;
             self.checking_tools = Some(welcome::check_tools(ctx, tools));
         }
+        for desk in &mut self.desks {
+            let mut claudes = desk.sessions.iter_mut().filter_map(Session::claude_mut);
+            if let Some(prompt) = claudes.find_map(claude::Session::take_refused_draft) {
+                ctx.copy_text(prompt);
+                desk.error = Some(t!("agent.prompt_copied").into_owned());
+            }
+        }
         self.note_conversations();
         let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
         if sessions.any(|session| session.claude().is_some()) {
@@ -824,12 +946,16 @@ impl eframe::App for App {
             ctx.request_repaint_after(REFRESH_EVERY);
         }
 
-        if ctx.input(|i| i.viewport().close_requested())
-            && !self.quitting
-            && !closing::interrupted(&self.desks, Closing::App).is_empty()
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.dialog = Some(Dialog::Closing(Closing::App));
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+            let close = Action::Close(Closing::App);
+            let may_leave = self.may_leave(close).is_some();
+            let busy = !closing::interrupted(&self.desks, Closing::App).is_empty();
+            if !may_leave || busy {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            }
+            if may_leave && busy {
+                self.dialog = Some(Dialog::Closing(Closing::App));
+            }
         }
     }
 
@@ -844,7 +970,7 @@ impl eframe::App for App {
                 self.shortcuts(&ctx, &mut actions);
             }
             if !self.desks.is_empty() {
-                let frame = egui::Frame::new().fill(style::PANEL);
+                let frame = egui::Frame::new().fill(colors().panel);
                 egui::Panel::top("workspaces").frame(frame).show(ui, |ui| {
                     tabs::show(ui, &self.desks, self.front, &mut actions);
                 });
@@ -869,7 +995,59 @@ impl eframe::App for App {
         }
         self.profile.save(storage);
         self.conversations.save(storage);
+        eframe::set_value(storage, REVIEWED_KEY, &self.reviewed);
         profile::save_welcomed(storage, self.welcome.is_none());
+    }
+}
+
+/// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
+fn ask(desk: &Desk, prompt: String) -> Action {
+    Action::StartClaude {
+        place: desk.place(None),
+        options: Options::default(),
+        start: Start::Draft(prompt),
+    }
+}
+
+fn show_panel(
+    ui: &mut Ui,
+    desk: &mut Desk,
+    environment: &mut Environment,
+    reviewed: &mut Reviewed,
+    actions: &mut Vec<Action>,
+) {
+    let repos = desk.workspace.repos.iter();
+    let repos: Vec<_> = repos.map(|repo| repo.name.clone()).collect();
+    let View::Panel(panel) = &mut desk.view else {
+        return;
+    };
+    let mut host = panel::Host {
+        tools: &environment.tools,
+        repos: &repos,
+        reviewed,
+    };
+    let request = panel.show(ui, &mut host);
+    if request.is_none() && !panel.is_leaving() {
+        desk.after_panel = None;
+    }
+    match request {
+        Some(panel::Request::Close) => {
+            desk.show_last();
+            actions.extend(desk.after_panel.take());
+        }
+        Some(panel::Request::PickFolder(title)) => {
+            panel.picked((environment.pick_folder)(&title, false));
+        }
+        Some(panel::Request::PickFile(title, kinds)) => {
+            panel.picked((environment.pick_file)(&title, kinds));
+        }
+        Some(panel::Request::Claude(prompt)) => {
+            // La conversación termina aquí: sigue en la sesión nueva.
+            desk.show_last();
+            actions.push(ask(desk, prompt));
+        }
+        Some(panel::Request::Run { label, argv }) => actions.push(Action::Run { label, argv }),
+        None => {}
     }
 }
 

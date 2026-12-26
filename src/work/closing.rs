@@ -7,6 +7,7 @@ use super::{Closing, Desk, Session};
 use crate::i18n;
 use crate::icons::Icon;
 use crate::style;
+use crate::theme::colors;
 
 /// Lo que interrumpiría un cierre.
 pub fn interrupted(desks: &[Desk], target: Closing) -> Vec<&Session> {
@@ -107,6 +108,6 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
 }
 
 fn heading(ui: &mut Ui, text: String) {
-    ui.label(RichText::new(text).size(18.0).color(style::STRONG));
+    ui.label(RichText::new(text).size(18.0).color(colors().strong));
     ui.add_space(2.0);
 }

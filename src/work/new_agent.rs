@@ -18,6 +18,7 @@ use crate::conversations::{Conversation, now};
 use crate::dates;
 use crate::git::RepoState;
 use crate::style;
+use crate::theme::colors;
 
 /// Lo que se va llenando.
 #[derive(Debug, Default)]
@@ -57,7 +58,7 @@ impl Form {
         let edit = TextEdit::multiline(&mut self.prompt)
             .id(Id::unique(id))
             .hint_text(hint)
-            .text_color(style::STRONG)
+            .text_color(colors().strong)
             .margin(egui::Margin::symmetric(12, 10))
             .desired_rows(3)
             .desired_width(f32::INFINITY);
@@ -180,7 +181,7 @@ pub fn dialog(ctx: &Context, form: &mut Form, desk: &Desk, actions: &mut Vec<Act
         ui.label(
             RichText::new(t!("work.new_agent"))
                 .size(18.0)
-                .color(style::STRONG),
+                .color(colors().strong),
         );
         let label = ui.label(style::strong(t!("new_agent.what")));
         let prompt = form.prompt(ui, "pedido").labelled_by(label.id);
@@ -243,7 +244,7 @@ pub fn start_view<'a>(
                 ui.label(
                     RichText::new(t!("new_agent.title"))
                         .size(28.0)
-                        .color(style::STRONG),
+                        .color(colors().strong),
                 );
                 if desk.sessions.is_empty() {
                     ui.label(t!("new_agent.none_open"));
@@ -278,7 +279,7 @@ pub fn start_view<'a>(
                 ui.label(
                     RichText::new(t!("new_agent.resume"))
                         .size(18.0)
-                        .color(style::STRONG),
+                        .color(colors().strong),
                 );
                 style::card(ui, |ui| {
                     for conversation in last {

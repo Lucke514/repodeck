@@ -10,6 +10,7 @@ use super::{Action, Closing, Desk};
 use crate::i18n;
 use crate::icons::Icon;
 use crate::style;
+use crate::theme::colors;
 
 const HEIGHT: f32 = 44.0;
 
@@ -44,20 +45,20 @@ fn brand(ui: &mut Ui) -> Response {
     let font = FontId::proportional(16.0);
     let name = ui
         .painter()
-        .layout_no_wrap("RepoDeck".into(), font, style::BRAND);
+        .layout_no_wrap("RepoDeck".into(), font, colors().brand);
     let size = vec2(name.size().x + 32.0, HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, "RepoDeck"));
     style::focus_ring(ui, rect, &response);
     let at = rect.center() - name.size() / 2.0;
-    ui.painter().galley(at, name, style::BRAND);
+    ui.painter().galley(at, name, colors().brand);
     response
 }
 
 fn tab(ui: &mut Ui, desk: &Desk, index: usize, on: bool, actions: &mut Vec<Action>) {
     let name = desk.workspace.name();
     let waiting = desk.waiting();
-    let color = if on { style::STRONG } else { style::TEXT };
+    let color = if on { colors().strong } else { colors().text };
     let text = ui
         .painter()
         .layout_no_wrap(name.clone(), FontId::proportional(14.0), color);
@@ -75,9 +76,9 @@ fn tab(ui: &mut Ui, desk: &Desk, index: usize, on: bool, actions: &mut Vec<Actio
     });
     let painter = ui.painter();
     if on {
-        painter.rect_filled(rect, 0.0, style::CARD);
+        painter.rect_filled(rect, 0.0, colors().card);
         let line = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max);
-        painter.rect_filled(line, 0.0, style::ACCENT);
+        painter.rect_filled(line, 0.0, colors().accent);
     }
     let middle = rect.center().y;
     painter.galley(

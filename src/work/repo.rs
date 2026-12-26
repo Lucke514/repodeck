@@ -6,19 +6,20 @@ use rust_i18n::t;
 use super::{Action, Desk};
 use crate::git::RepoState;
 use crate::style;
+use crate::theme::colors;
 
 pub fn show(ui: &mut Ui, desk: &Desk, name: &str, actions: &mut Vec<Action>) {
     let Some(repo) = desk.repo(name) else {
         return;
     };
     let frame = egui::Frame::new()
-        .fill(style::PANEL)
+        .fill(colors().panel)
         .inner_margin(egui::Margin::symmetric(20, 12));
     egui::Panel::top("repo").frame(frame).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(RichText::new(name).size(18.0).color(style::STRONG));
+                ui.label(RichText::new(name).size(18.0).color(colors().strong));
                 ui.label(desk.branch(name).unwrap_or(&repo.url));
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

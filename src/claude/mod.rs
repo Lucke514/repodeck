@@ -31,6 +31,8 @@ const EVENTS: [&str; 2] = ["UserPromptSubmit", "Stop"];
 const THEME: &str = "dark-ansi";
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
 const CLOSING: Duration = Duration::from_secs(5);
+/// Si termina antes de esto al abrirla con un pedido escrito, no aceptó la opción.
+const TOO_SOON: Duration = Duration::from_secs(5);
 /// Cada cuánto se mira si la línea de estado trajo algo nuevo.
 const LOOK_EVERY: Duration = Duration::from_millis(300);
 const TITLE: usize = 60;
@@ -46,6 +48,8 @@ pub struct Place {
 pub enum Start {
     /// Con lo primero que se le pide, o vacío.
     New(String),
+    /// Con un pedido escrito y sin enviar.
+    Draft(String),
     /// Una conversación que Claude Code ya tiene, con su título.
     Resume { id: String, title: String },
 }
@@ -87,6 +91,9 @@ pub struct Session {
     /// Ya tiene algo que retomar.
     talked: bool,
     title: String,
+    /// El pedido con que se abrió, sin enviar.
+    draft: Option<String>,
+    opened: Instant,
 }
 
 struct Reopening {
@@ -104,7 +111,7 @@ impl Session {
         start: Start,
     ) -> Result<Self, String> {
         let id = match &start {
-            Start::New(_) => new_id().map_err(|err| failed(&err))?,
+            Start::New(_) | Start::Draft(_) => new_id().map_err(|err| failed(&err))?,
             Start::Resume { id, .. } => id.clone(),
         };
         let mut launch = launch::claude(&place.root, &place.cwd);
@@ -126,7 +133,15 @@ impl Session {
         let mut argv = vec!["claude".to_owned()];
         argv.extend(launch.arguments());
         argv.extend(options.arguments());
+        let mut draft = None;
         let (title, talked) = match start {
+            Start::Draft(prompt) => {
+                argv.extend(["--session-id".into(), id.clone()]);
+                argv.extend(["--prefill".into(), prompt.clone()]);
+                let title = beginning(&prompt);
+                draft = Some(prompt);
+                (title, false)
+            }
             Start::New(prompt) => {
                 argv.extend(["--session-id".into(), id.clone()]);
                 let prompt = prompt.trim();
@@ -163,6 +178,8 @@ impl Session {
             unmet: false,
             talked,
             title,
+            draft,
+            opened: Instant::now(),
         })
     }
 
@@ -191,7 +208,26 @@ impl Session {
         {
             self.reopen(options, self.same());
         }
+        if self.is_draft_refused() && self.reopening.is_none() {
+            self.reopen(self.options.clone(), Start::New(String::new()));
+        }
         self.finish_reopening(ctx);
+    }
+
+    /// Una versión que no acepta un pedido ya escrito: termina apenas se abre.
+    fn is_draft_refused(&self) -> bool {
+        self.draft.is_some()
+            && self.opened.elapsed() < TOO_SOON
+            && self.activity() == Activity::Cut
+            && !self.terminal.is_running()
+    }
+
+    /// El pedido que Claude Code no aceptó, para entregárselo a la persona de otra forma.
+    pub fn take_refused_draft(&mut self) -> Option<String> {
+        if self.is_draft_refused() {
+            return self.draft.take();
+        }
+        None
     }
 
     fn hear(&mut self, event: &Event) {

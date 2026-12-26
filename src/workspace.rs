@@ -223,7 +223,7 @@ pub fn check_folders(
             let repeated = repos[..index]
                 .iter()
                 .any(|other| same(other.folder(), name));
-            repeated.then(|| t!("error.folder_repeated", name = name).into_owned())
+            repeated.then(|| t!("error.folder_twice", name = name).into_owned())
         })
         .collect()
 }
@@ -324,7 +324,7 @@ fn validate_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn validate_url(url: &str) -> Result<(), String> {
+pub fn validate_url(url: &str) -> Result<(), String> {
     if url.is_empty()
         || url.starts_with('-')
         || url.contains(|c: char| c.is_whitespace() || c == '#')

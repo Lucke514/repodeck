@@ -1,0 +1,683 @@
+//! «Configurar»: los ajustes, las instrucciones y las herramientas de un workspace.
+//!
+//! El panel no guarda nada por su cuenta: muestra lo que hay en los archivos del workspace, que
+//! también cambian Claude o un editor, y escribe solo lo que la persona guarda.
+
+mod agents;
+mod attribution;
+mod files;
+mod instructions;
+mod permissions;
+mod review;
+mod scripts;
+mod sdd;
+mod skills;
+mod studio;
+mod suggestions;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use eframe::egui::{
+    self, Align, Color32, Context, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Ui,
+};
+use rust_i18n::t;
+use serde_json::Value;
+
+use crate::claude_settings::EditError;
+use crate::draft::Goal;
+use crate::scripts::{Reviewed, mark_reviewed};
+use crate::style;
+use crate::theme::colors;
+use crate::tools::Tools;
+use agents::Agents;
+use attribution::Attribution;
+use files::Files;
+use instructions::Instructions;
+use permissions::Permissions;
+use scripts::Scripts;
+use sdd::SddSection;
+use skills::Skills;
+use studio::{Outcome, Studio};
+use suggestions::Suggestions;
+
+pub use sdd::state_name;
+
+/// Cada cuánto se miran los archivos, por si cambiaron fuera del panel.
+const REFRESH_EVERY: Duration = Duration::from_secs(2);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Section {
+    #[default]
+    Attribution,
+    Permissions,
+    Instructions,
+    Skills,
+    Agents,
+    Scripts,
+    Sdd,
+    Suggestions,
+}
+
+impl Section {
+    const ALL: [Self; 8] = [
+        Self::Attribution,
+        Self::Permissions,
+        Self::Instructions,
+        Self::Skills,
+        Self::Agents,
+        Self::Scripts,
+        Self::Sdd,
+        Self::Suggestions,
+    ];
+
+    /// Se edita y después se guarda. Las demás aplican cada acción al momento.
+    fn has_footer(self) -> bool {
+        matches!(
+            self,
+            Self::Attribution | Self::Permissions | Self::Instructions
+        )
+    }
+
+    fn name(self) -> String {
+        match self {
+            Self::Attribution => t!("panel.attribution"),
+            Self::Permissions => t!("panel.permissions"),
+            Self::Instructions => t!("panel.instructions"),
+            Self::Skills => t!("panel.skills"),
+            Self::Agents => t!("panel.agents"),
+            Self::Scripts => t!("panel.scripts"),
+            Self::Sdd => t!("panel.sdd"),
+            Self::Suggestions => t!("panel.suggestions"),
+        }
+        .into_owned()
+    }
+}
+
+/// Lo que el panel le pide a la app.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Request {
+    Close,
+    /// Elegir una carpeta, con este título. La respuesta llega por `Panel::picked`.
+    PickFolder(String),
+    /// Elegir un archivo de alguno de estos tipos.
+    PickFile(String, &'static [&'static str]),
+    /// Correr algo en una pestaña, en la raíz del workspace.
+    Run {
+        label: String,
+        argv: Vec<String>,
+    },
+    /// Una sesión de Claude en la raíz, con este pedido escrito y sin enviar.
+    Claude(String),
+}
+
+/// Lo que el panel toma de la app.
+pub struct Host<'a> {
+    pub tools: &'a Tools,
+    /// Los repos del workspace, por su carpeta.
+    pub repos: &'a [String],
+    /// Qué scripts revisó la persona en este computador.
+    pub reviewed: &'a mut Reviewed,
+}
+
+/// Lo que usa cada sección mientras se dibuja.
+struct Cx<'a> {
+    root: &'a Path,
+    tools: &'a Tools,
+    repos: &'a [String],
+    reviewed: &'a mut Reviewed,
+    request: &'a mut Option<Request>,
+    note: &'a mut Option<Note>,
+    go_to: &'a mut Option<Section>,
+    /// Definir algo conversando con Claude.
+    studio: &'a mut Option<Studio>,
+}
+
+impl Cx<'_> {
+    /// Abre la conversación para crear algo, o para cambiar algo que ya existe.
+    fn talk(&mut self, goal: Goal, existing: Option<&str>) {
+        *self.note = None;
+        *self.studio = Some(Studio::open(goal, existing.map(str::to_owned)));
+    }
+
+    /// Cuenta cómo terminó algo que se guardó al momento.
+    fn saved(&mut self, result: Result<Option<String>, String>) {
+        *self.note = Some(match result {
+            Ok(warning) => Note::saved(warning.map_or(t!("panel.applies_later"), Into::into)),
+            Err(err) => Note::error(t!("panel.not_saved"), err),
+        });
+    }
+
+    /// Lo que se escribió aquí ya está revisado.
+    fn wrote(&mut self, script: &Path, code: &str) {
+        mark_reviewed(self.reviewed, script, code);
+        *self.note = Some(Note::saved(""));
+    }
+}
+
+/// Algo que decir después de una acción.
+struct Note {
+    color: Color32,
+    title: String,
+    detail: String,
+}
+
+impl Note {
+    fn error(title: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            color: colors().error,
+            title: title.into(),
+            detail: detail.into(),
+        }
+    }
+
+    fn warning(title: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            color: colors().warn,
+            ..Self::error(title, detail)
+        }
+    }
+
+    fn saved(detail: impl Into<String>) -> Self {
+        Self {
+            color: colors().ok,
+            ..Self::error(t!("panel.saved"), detail)
+        }
+    }
+}
+
+pub struct Panel {
+    root: PathBuf,
+    name: String,
+    section: Section,
+    files: Files,
+    read_at: Instant,
+    attribution: Attribution,
+    permissions: Permissions,
+    instructions: Instructions,
+    skills: Skills,
+    agents: Agents,
+    scripts: Scripts,
+    sdd: SddSection,
+    suggestions: Suggestions,
+    studio: Option<Studio>,
+    note: Option<Note>,
+    /// Lo que un ajuste tiene ahora en disco, cuando cambió lo mismo que se editó.
+    conflict: Option<Option<Value>>,
+    /// Pidió cerrar con cambios sin guardar.
+    leaving: bool,
+    /// Deja el foco en la sección abierta.
+    focus: bool,
+    /// Lo último que tuvo el foco fuera de una ventana.
+    focused: Option<egui::Id>,
+    had_dialog: bool,
+}
+
+impl Panel {
+    pub fn open(root: &Path, section: Section) -> Self {
+        let mut panel = Self {
+            root: root.to_owned(),
+            name: root
+                .file_name()
+                .unwrap_or(root.as_os_str())
+                .to_string_lossy()
+                .into_owned(),
+            section,
+            files: Files::default(),
+            read_at: Instant::now(),
+            attribution: Attribution::default(),
+            permissions: Permissions::default(),
+            instructions: Instructions::default(),
+            skills: Skills::default(),
+            agents: Agents::default(),
+            scripts: Scripts::default(),
+            sdd: SddSection::default(),
+            suggestions: Suggestions::default(),
+            studio: None,
+            note: None,
+            conflict: None,
+            leaving: false,
+            focus: true,
+            focused: None,
+            had_dialog: false,
+        };
+        panel.reload_settings();
+        panel.refresh();
+        panel
+    }
+
+    /// Lo que la persona eligió después de pedir una carpeta o un archivo.
+    pub fn picked(&mut self, path: Option<PathBuf>) {
+        let Some(path) = path else { return };
+        let done = match self.section {
+            Section::Agents => self.agents.picked(&path),
+            Section::Scripts => self.scripts.picked(&path),
+            _ => self.skills.picked(&self.root, &path),
+        };
+        self.note = done
+            .err()
+            .map(|err| Note::error(t!("panel.cannot_load"), err));
+    }
+
+    /// Descarta lo editado en los ajustes y muestra lo que hay en disco.
+    fn reload_settings(&mut self) {
+        self.files = Files::read(&self.root);
+        self.attribution.load(&self.files);
+        self.permissions.load(&self.files);
+        self.conflict = None;
+    }
+
+    /// Mira si algo cambió en disco. Lo que la persona está editando no se toca.
+    fn refresh(&mut self) {
+        self.read_at = Instant::now();
+        let files = Files::read(&self.root);
+        if files != self.files {
+            self.files = files;
+            if !self.attribution.is_dirty() {
+                self.attribution.load(&self.files);
+            }
+            if !self.permissions.is_dirty() {
+                self.permissions.load(&self.files);
+            }
+        }
+        self.instructions.refresh(&self.root);
+        self.skills.refresh(&self.root);
+        self.agents.refresh(&self.root);
+        self.scripts.refresh(&self.root);
+        self.sdd.refresh(&self.root);
+    }
+
+    /// Los archivos con cambios sin guardar.
+    fn unsaved(&self) -> Vec<Section> {
+        Section::ALL
+            .into_iter()
+            .filter(|section| self.is_dirty(*section))
+            .collect()
+    }
+
+    fn is_dirty(&self, section: Section) -> bool {
+        match section {
+            Section::Attribution => self.attribution.is_dirty(),
+            Section::Permissions => self.permissions.is_dirty(),
+            Section::Instructions => self.instructions.is_dirty(),
+            Section::Agents => self.agents.is_editing(),
+            Section::Scripts => self.scripts.is_editing(),
+            Section::Skills | Section::Sdd | Section::Suggestions => false,
+        }
+    }
+
+    fn has_dialog(&self) -> bool {
+        self.leaving
+            || self.skills.has_dialog()
+            || self.agents.has_dialog()
+            || self.scripts.has_dialog()
+            || self.sdd.has_dialog()
+    }
+
+    /// Pregunta antes de cerrar si hay cambios. Devuelve si ya se puede.
+    pub fn ask_to_close(&mut self) -> bool {
+        self.leaving = self.has_draft() || !self.unsaved().is_empty();
+        !self.leaving
+    }
+
+    /// Hay un borrador que se perdería al cerrar.
+    fn has_draft(&self) -> bool {
+        self.studio.as_ref().is_some_and(Studio::is_dirty)
+    }
+
+    /// Está preguntando qué hacer con los cambios sin guardar.
+    pub fn is_leaving(&self) -> bool {
+        self.leaving
+    }
+
+    fn discard(&mut self) {
+        match self.section {
+            Section::Attribution => self.attribution.load(&self.files),
+            Section::Permissions => self.permissions.load(&self.files),
+            Section::Instructions => self.instructions.discard(),
+            _ => {}
+        }
+        self.note = None;
+        self.conflict = None;
+    }
+
+    /// Guarda una sección. `false` si no se pudo, y la nota o el conflicto dice por qué.
+    fn save(&mut self, section: Section, force: bool) -> bool {
+        self.note = None;
+        self.conflict = None;
+        let result = match section {
+            Section::Attribution => self.attribution.save(&self.root, force).map(|()| None),
+            Section::Permissions => self.permissions.save(&self.root, force),
+            Section::Instructions => match self.instructions.save() {
+                Ok(true) => Ok(None),
+                Ok(false) => return false,
+                Err(err) => Err(EditError::Failed(err)),
+            },
+            // Se guardan en su propia ventana.
+            _ => Ok(None),
+        };
+        match result {
+            Ok(warning) => {
+                self.files = Files::read(&self.root);
+                match section {
+                    Section::Attribution => self.attribution.load(&self.files),
+                    Section::Permissions => self.permissions.load(&self.files),
+                    _ => {}
+                }
+                self.note = Some(Note {
+                    color: colors().ok,
+                    title: t!("panel.saved").into_owned(),
+                    detail: warning.unwrap_or_else(|| t!("panel.applies_later").into_owned()),
+                });
+                true
+            }
+            Err(EditError::Conflict(value)) => {
+                self.section = section;
+                self.conflict = Some(value);
+                false
+            }
+            Err(EditError::Failed(err)) => {
+                self.section = section;
+                self.note = Some(Note::error(t!("panel.not_saved"), err));
+                false
+            }
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, host: &mut Host<'_>) -> Option<Request> {
+        if self.read_at.elapsed() >= REFRESH_EVERY {
+            self.refresh();
+        }
+        ui.ctx().request_repaint_after(REFRESH_EVERY);
+        let mut request = None;
+        Frame::new()
+            .fill(colors().panel)
+            .inner_margin(Margin::symmetric(24, 20))
+            .show(ui, |ui| {
+                style::apply(ui);
+                ui.set_min_size(ui.available_size());
+                if self.studio.is_some() {
+                    self.studio(ui, host, &mut request);
+                    return;
+                }
+                if self.header(ui) && self.ask_to_close() {
+                    request = Some(Request::Close);
+                }
+                ui.separator();
+                ui.add_space(8.0);
+                self.body(ui, host, &mut request);
+            });
+        if self.leaving_dialog(ui.ctx()) {
+            request = Some(Request::Close);
+        }
+        self.keep_focus(ui.ctx());
+        request
+    }
+
+    /// La conversación ocupa el lugar de las secciones hasta que se guarda o se cancela.
+    fn studio(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
+        let Some(mut studio) = self.studio.take() else {
+            return;
+        };
+        let mut cx = Cx {
+            root: &self.root,
+            tools: host.tools,
+            repos: host.repos,
+            reviewed: host.reviewed,
+            request,
+            note: &mut self.note,
+            go_to: &mut None,
+            studio: &mut None,
+        };
+        match studio.show(ui, &mut cx) {
+            Outcome::Open => self.studio = Some(studio),
+            Outcome::Closed => {
+                self.note = None;
+                self.focus = true;
+            }
+            Outcome::Saved => {
+                self.focus = true;
+                self.refresh();
+            }
+        }
+    }
+
+    /// Al cerrar una ventana, el foco vuelve adonde estaba al abrirla.
+    fn keep_focus(&mut self, ctx: &Context) {
+        let is_open = self.has_dialog();
+        let focused = ctx.memory(|memory| memory.focused());
+        if !is_open && self.had_dialog {
+            if let Some(id) = self.focused.take() {
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
+        } else if !is_open {
+            self.focused = focused;
+        }
+        self.had_dialog = is_open;
+    }
+
+    /// Devuelve si pidió volver.
+    fn header(&mut self, ui: &mut Ui) -> bool {
+        let back = ui
+            .horizontal(|ui| {
+                let title = t!("panel.title", name = self.name);
+                ui.label(style::strong(title).size(22.0));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    style::secondary(ui, t!("panel.back")).clicked()
+                })
+                .inner
+            })
+            .inner;
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for section in Section::ALL {
+                let mut name = section.name();
+                if self.is_dirty(section) {
+                    name.push_str(" •");
+                }
+                let tab = ui.selectable_label(section == self.section, style::strong(name));
+                if section == self.section && std::mem::take(&mut self.focus) {
+                    tab.request_focus();
+                }
+                if tab.clicked() && section != self.section {
+                    self.section = section;
+                    self.note = None;
+                    self.conflict = None;
+                }
+            }
+        });
+        let typing = ui.ctx().egui_wants_keyboard_input();
+        let escape =
+            !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
+        back || escape
+    }
+
+    fn body(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
+        self.notes(ui);
+        if self.section.has_footer() {
+            egui::Panel::bottom("guardar")
+                .show_separator_line(false)
+                .frame(Frame::new().inner_margin(Margin {
+                    top: 12,
+                    ..Margin::ZERO
+                }))
+                .show(ui, |ui| self.footer(ui));
+        }
+        match self.section {
+            Section::Instructions => {
+                self.instructions.show(ui);
+                match self.instructions.settle() {
+                    Ok(true) => {
+                        self.save(Section::Instructions, false);
+                    }
+                    Ok(false) => {}
+                    Err(err) => self.note = Some(Note::error(t!("panel.not_saved"), err)),
+                }
+            }
+            Section::Attribution => {
+                scroll(ui, |ui| {
+                    ui.set_max_width(640.0);
+                    self.attribution(ui);
+                });
+            }
+            Section::Permissions => scroll(ui, |ui| self.permissions.show(ui)),
+            section => {
+                let mut go_to = None;
+                let mut studio = None;
+                let mut cx = Cx {
+                    root: &self.root,
+                    tools: host.tools,
+                    repos: host.repos,
+                    reviewed: host.reviewed,
+                    request,
+                    note: &mut self.note,
+                    go_to: &mut go_to,
+                    studio: &mut studio,
+                };
+                let ctx = ui.ctx().clone();
+                scroll(ui, |ui| {
+                    ui.set_max_width(760.0);
+                    match section {
+                        Section::Skills => self.skills.show(ui, &mut cx),
+                        Section::Agents => self.agents.show(ui, &mut cx),
+                        Section::Scripts => self.scripts.show(ui, &mut cx),
+                        Section::Suggestions => self.suggestions.show(ui, &mut cx),
+                        _ => self.sdd.show(ui, &mut cx),
+                    }
+                });
+                match section {
+                    Section::Skills => self.skills.dialogs(&ctx, &mut cx),
+                    Section::Agents => self.agents.dialogs(&ctx, &mut cx),
+                    Section::Scripts => self.scripts.dialogs(&ctx, &mut cx),
+                    Section::Suggestions => {}
+                    _ => self.sdd.dialogs(&ctx, &mut cx),
+                }
+                if let Some(section) = go_to {
+                    self.section = section;
+                }
+                if studio.is_some() {
+                    self.studio = studio;
+                }
+            }
+        }
+    }
+
+    fn attribution(&mut self, ui: &mut Ui) {
+        if attribution::is_overridden(&self.files) {
+            let detail = t!("panel.other_attribution_detail");
+            let remove = t!("panel.remove_mine");
+            let title = t!("panel.other_attribution");
+            if style::notice(ui, colors().warn, title, detail, &[&remove]).is_some() {
+                match attribution::remove_mine(&self.root) {
+                    Ok(()) => self.refresh(),
+                    Err(EditError::Failed(err)) => {
+                        self.note = Some(Note::error(t!("panel.not_saved"), err));
+                    }
+                    Err(EditError::Conflict(_)) => {}
+                }
+            }
+            ui.add_space(12.0);
+        }
+        self.attribution.show(ui);
+    }
+
+    fn notes(&mut self, ui: &mut Ui) {
+        if let Some((path, err)) = &self.files.problem
+            && self.section != Section::Instructions
+        {
+            let title = t!("panel.bad_settings", file = path.display());
+            style::notice(ui, colors().error, title, err.clone(), &[]);
+            ui.add_space(12.0);
+        }
+        if let Some(value) = self.conflict.clone() {
+            let now = value.map_or_else(
+                || t!("panel.no_value").into_owned(),
+                |value| value.to_string(),
+            );
+            let detail = t!("panel.setting_now", value = now);
+            let (mine, file) = (t!("panel.keep_mine"), t!("panel.keep_file"));
+            let title = t!("panel.setting_changed");
+            match style::notice(ui, colors().warn, title, detail, &[&mine, &file]) {
+                Some(0) => {
+                    self.save(self.section, true);
+                }
+                Some(_) => {
+                    self.conflict = None;
+                    self.files = Files::read(&self.root);
+                    self.discard();
+                }
+                None => {}
+            }
+            ui.add_space(12.0);
+        }
+        if let Some(note) = &self.note {
+            style::notice(ui, note.color, &note.title, &note.detail, &[]);
+            ui.add_space(12.0);
+        }
+    }
+
+    fn footer(&mut self, ui: &mut Ui) {
+        let is_broken = self.files.problem.is_some() && self.section != Section::Instructions;
+        let ready = self.is_dirty(self.section) && !is_broken && self.conflict.is_none();
+        let keys = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
+        let by_key = ready && ui.input_mut(|input| input.consume_shortcut(&keys));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if style::primary(ui, ready, t!("panel.save")).clicked() || by_key {
+                self.save(self.section, false);
+            }
+            let discard = ui.add_enabled_ui(self.is_dirty(self.section), |ui| {
+                style::secondary(ui, t!("panel.discard")).clicked()
+            });
+            if discard.inner {
+                self.discard();
+            }
+        });
+    }
+
+    /// Devuelve si ya se puede cerrar.
+    fn leaving_dialog(&mut self, ctx: &Context) -> bool {
+        if !self.leaving {
+            return false;
+        }
+        if self.has_draft() {
+            match studio::confirm_leaving(ctx) {
+                Some(true) => self.studio = None,
+                Some(false) => self.leaving = false,
+                None => {}
+            }
+            // Puede quedar algo más sin guardar en otra sección.
+            return self.studio.is_none() && self.unsaved().is_empty();
+        }
+        let unsaved = self.unsaved();
+        let names: Vec<_> = unsaved.iter().map(|section| section.name()).collect();
+        let mut leave = false;
+        let modal = style::modal(ctx, "sin guardar", 440.0, |ui| {
+            style::title(ui, t!("panel.unsaved"));
+            ui.label(t!("panel.unsaved_detail", places = names.join(", ")));
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if style::danger(ui, t!("panel.close_without_saving")).clicked() {
+                    leave = true;
+                }
+                if style::secondary(ui, t!("panel.keep_editing")).clicked() {
+                    self.leaving = false;
+                }
+                if style::primary(ui, true, t!("panel.save_and_close")).clicked() {
+                    self.leaving = false;
+                    leave = unsaved.iter().all(|section| self.save(*section, false));
+                }
+            });
+        });
+        if modal.should_close() {
+            self.leaving = false;
+        }
+        leave
+    }
+}
+
+fn scroll(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, content);
+}
