@@ -9,7 +9,8 @@
     "create": "Create workspace",
     "create_title": "Folder for the new workspace",
     "recents": "Recent",
-    "forget": "Remove from recent"
+    "forget": "Remove from recent",
+    "pick_repos": "Choose GitHub repos"
   },
   "sidebar": {
     "switch": "Switch",
@@ -125,6 +126,129 @@
       "stay": "Keep working"
     }
   },
+  "skills": {
+    "not_a_skill": "That folder isn't a skill: it has no %{file} file",
+    "bad_header": "Its header is malformed, so Claude won't know when to use it: %{err}",
+    "no_description": "It has no description, so Claude won't know when to pick it",
+    "bad_name": "“%{name}” can't be the name: use lowercase letters, numbers and hyphens",
+    "none_in_repo": "That repo has no skills: no folder has a SKILL.md"
+  },
+  "agents": {
+    "role": "Role",
+    "steps": "What it does",
+    "result": "What it delivers",
+    "bad_header": "Claude ignores it, because its header is malformed: %{err}",
+    "no_name": "Claude ignores it, because it has no name",
+    "no_description": "Claude ignores it, because it doesn't say when to use it",
+    "bad_name": "“%{name}” can't be the name: it can't start with “-” or contain “:” or “/”",
+    "taken": "There is already a “%{name}” subagent"
+  },
+  "scripts": {
+    "bad_name": "“%{name}” can't be the name: use letters, numbers, “-” or “_”, and end in .py, .sh or .rs",
+    "taken": "%{name} already exists: choose another name"
+  },
+  "config": {
+    "changed": "The file changed while you were editing it"
+  },
+  "tools": {
+    "missing_one": "%{name} is missing.",
+    "missing_many": "%{names} and %{last} are missing.",
+    "shell": "Couldn't use your shell: %{err}",
+    "how_to": "Get it at %{url}"
+  },
+  "github": {
+    "connect": "Connect GitHub",
+    "retry": "Try again",
+    "signed_out": "You're not signed in to GitHub.",
+    "silent": "GitHub didn't respond in 20 seconds.",
+    "offline": "Can't reach GitHub.",
+    "limited": "GitHub is limiting requests for now. Wait a few minutes.",
+    "unreadable": "Couldn't understand GitHub's response: %{err}"
+  },
+  "signin": {
+    "title": "Connect your GitHub",
+    "detail": "This terminal belongs to GitHub CLI.",
+    "step_copy": "Copy the code shown in the terminal.",
+    "step_enter": "Press Enter to open your browser.",
+    "step_paste": "Paste the code on GitHub and authorize.",
+    "copy": "Copy code",
+    "privacy": "RepoDeck never sees or stores your password or token.",
+    "failed": "We couldn't connect your GitHub",
+    "failed_detail": "Check your connection and try again. What you typed is still saved.",
+    "back": "Back"
+  },
+  "welcome": {
+    "title": "Welcome",
+    "hello": "Hi, %{name}",
+    "subtitle": "Set up RepoDeck your way before you start.",
+    "point_repos": "Bring your repos together",
+    "point_repos_detail": "A workspace holds the ones you work on together.",
+    "point_claude": "Open Claude where you need it",
+    "point_claude_detail": "Across the whole workspace or inside one repo.",
+    "point_state": "See how each one is doing",
+    "point_state_detail": "Branch, changes, and commits to push or pull.",
+    "connect_why": "You need it to get started. It brings in your name and photo.",
+    "on_github": "@%{login} on GitHub",
+    "connected": "Connected",
+    "name": "What should we call you?",
+    "name_hint": "Your name or nickname",
+    "needs": "What you need installed",
+    "ready": "Ready",
+    "not_installed": "Not installed",
+    "checking": "Checking…",
+    "how_to_install": "How to install",
+    "check_again": "Check again",
+    "install_and_check": "Install what's missing, then check again.",
+    "connect_to_start": "Connect your GitHub to get started.",
+    "privacy": "All of this stays on this computer. RepoDeck doesn't store it on any server.",
+    "start": "Get started"
+  },
+  "picker": {
+    "title": "Add repos to %{name}",
+    "title_new": "Choose your workspace's repos",
+    "new_detail": "You choose the folder next. RepoDeck clones them there right away.",
+    "from_github": "From your GitHub",
+    "by_url": "By URL",
+    "connected_as": "Connected as @%{login}",
+    "search_hint": "Search by name or organization",
+    "loading": "Getting your repos…",
+    "loading_count": "Getting your repos, %{count} so far",
+    "no_match": "No repos match your search.",
+    "empty": "Your account has no repos yet",
+    "empty_detail": "Create one on GitHub or add another by its URL.",
+    "reload": "Reload",
+    "add_by_url": "Add by URL",
+    "failed": "We couldn't get your repos",
+    "unchanged": "What you already have in your workspaces hasn't changed.",
+    "signed_out": "Connect your GitHub to see your repos",
+    "signed_out_detail": "Your session expired or was closed. Your workspaces keep working.",
+    "missing": "Missing a repo?",
+    "missing_detail": "Its organization may limit which apps can see its repos. You can still add it by its URL.",
+    "already_there": "Already in the workspace",
+    "private": "Private",
+    "archived": "Archived",
+    "private_archived": "Private, archived",
+    "none_marked": "Pick one or more",
+    "marked": {
+      "one": "%{count} repo selected",
+      "other": "%{count} repos selected"
+    },
+    "add": {
+      "one": "Add %{count} repo",
+      "other": "Add %{count} repos"
+    },
+    "choose_folder": "Choose folder and create",
+    "checking_git": "Checking Git's access…",
+    "rename": "These repos need another folder",
+    "git_title": "Git can't clone your private repos yet",
+    "git_detail": "Use your GitHub CLI account? This changes Git's settings on your whole computer.",
+    "git_yes": "Yes, use it",
+    "git_no": "Not now",
+    "url_detail": "Works with any Git server, not just GitHub.",
+    "url": "Repo URL",
+    "folder": "Folder (optional)",
+    "unfinished": "%{err}. Not added: %{left}"
+  },
   "error": {
     "terminal": "Couldn't open the terminal: %{err}",
     "no_script": "The workspace is missing repos.sh",
@@ -132,6 +256,7 @@
     "read": "Couldn't read %{path}: %{err}",
     "create": "Couldn't create %{path}: %{err}",
     "write": "Couldn't write %{path}: %{err}",
+    "settings_shape": "RepoDeck expected a different structure in that key",
     "not_a_workspace": "%{path} isn't a workspace: %{file} is missing",
     "folder_taken": "There's already a repo in the folder “%{name}”",
     "folder_reserved": "The folder “%{name}” is reserved for the workspace's specs: choose another one",
@@ -140,6 +265,7 @@
     "folder_invalid": "invalid folder “%{name}”: use letters, numbers, “-”, “_” or “.”, and don't start with “-” or “.”",
     "url_invalid": "The repo URL isn't valid",
     "url_credentials": "The URL contains credentials and the manifest is versioned: remove them",
-    "run_git": "couldn't run git: %{err}"
+    "run_git": "couldn't run git: %{err}",
+    "remove": "Couldn't remove %{path}: %{err}"
   }
 }

@@ -46,18 +46,12 @@ impl Command {
     /// Un programa con el entorno del shell del usuario. Una app abierta desde el Finder no
     /// hereda el PATH de la terminal, y ahí es donde suele estar `claude`.
     pub fn in_login_shell(argv: &[&str]) -> Self {
-        let shell = user_shell();
-        let is_posix = matches!(shell.rsplit('/').next(), Some("zsh" | "bash" | "ksh"));
-        let program = if is_posix {
-            shell
-        } else {
-            "/bin/sh".to_owned()
-        };
-        // Los argumentos van como parámetros posicionales: el shell no los vuelve a interpretar.
-        let mut args: Vec<String> = ["-l", "-i", "-c", "exec \"$@\"", "repodeck"]
-            .map(String::from)
-            .to_vec();
-        args.extend(argv.iter().map(|arg| (*arg).to_owned()));
+        Self::with_shell(&user_shell(), argv)
+    }
+
+    /// Lo mismo, con un shell determinado.
+    pub fn with_shell(shell: &str, argv: &[&str]) -> Self {
+        let (program, args) = login_shell(shell, "exec \"$@\"", argv);
         Self { program, args }
     }
 
@@ -70,7 +64,17 @@ impl Command {
     }
 }
 
-fn user_shell() -> String {
+/// Cómo correr `script` en el shell de la persona, con la configuración que carga al abrirse.
+/// Los argumentos van como parámetros posicionales: el shell no los vuelve a interpretar.
+pub fn login_shell(shell: &str, script: &str, argv: &[&str]) -> (String, Vec<String>) {
+    let is_posix = matches!(shell.rsplit('/').next(), Some("zsh" | "bash" | "ksh"));
+    let program = if is_posix { shell } else { "/bin/sh" };
+    let args = ["-l", "-i", "-c", script, "repodeck"];
+    let args = args.iter().chain(argv).map(|arg| (*arg).to_owned());
+    (program.to_owned(), args.collect())
+}
+
+pub fn user_shell() -> String {
     std::env::var("SHELL")
         .ok()
         .filter(|shell| !shell.is_empty())
