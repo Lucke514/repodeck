@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use eframe::egui::{self, Context, Ui};
+use eframe::egui::{self, Align, Context, Layout, Ui};
 use rust_i18n::t;
 
 use super::review::{self, Editor};
@@ -11,6 +11,7 @@ use super::{Cx, Note, Request};
 use crate::core::agents::{self, Agent, Card};
 use crate::core::claude_settings;
 use crate::services::draft::Goal;
+use crate::ui::markdown;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -247,20 +248,24 @@ impl Agents {
     }
 
     fn card(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, agent: &Agent) {
-        ui.horizontal_wrapped(|ui| {
-            if style::secondary(ui, t!("agents.back")).clicked() {
+        ui.set_max_width(720.0);
+        ui.horizontal(|ui| {
+            if style::back(ui, &t!("agents.back")).clicked() {
                 self.open = None;
             }
-            if style::primary(ui, true, t!("studio.change_with_claude")).clicked() {
-                cx.talk(Goal::Agent, Some(&agent.file.to_string_lossy()));
-            }
-            if style::secondary(ui, t!("panel.edit")).clicked() {
-                self.edit_file(cx, agent);
-            }
+            ui.add_space(4.0);
+            heading(ui, agent);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if style::secondary(ui, t!("panel.edit")).clicked() {
+                    self.edit_file(cx, agent);
+                }
+                if style::primary(ui, true, t!("agents.change")).clicked() {
+                    cx.talk(Goal::Agent, Some(&agent.file.to_string_lossy()));
+                }
+            });
         });
-        ui.add_space(8.0);
-        ui.label(style::code(&agent.name).size(22.0));
         if let Some(problem) = &agent.problem {
+            ui.add_space(8.0);
             style::notice(ui, colors().error, problem.clone(), "", &[]);
         }
         let (mine, repos) = &self.twins;
@@ -270,8 +275,7 @@ impl Agents {
         if !repos.is_empty() {
             review::mark(ui, colors().warn, t!("agents.repo_wins"), &repos.join(", "));
         }
-        ui.add_space(8.0);
-        details(ui, agent);
+        details(ui, agent, true);
     }
 
     pub fn dialogs(&mut self, ctx: &Context, cx: &mut Cx<'_>) {
@@ -313,6 +317,7 @@ impl Agents {
                 t!("agents.new")
             };
             style::title(ui, title);
+            ui.add_space(4.0);
             if let Some(editor) = &mut form.editor
                 && editor.theirs.is_some()
             {
@@ -329,14 +334,17 @@ impl Agents {
                 return;
             }
             form.fields(ui, height);
+            ui.add_space(4.0);
+            ui.label(t!("agents.shared"));
+            ui.add_space(4.0);
             let error = form.error.clone();
             let error = error.or_else(|| form.editor.as_ref()?.error.clone());
             if let Some(error) = error {
                 style::notice(ui, colors().error, t!("panel.not_saved"), error, &[]);
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 save = style::primary(ui, form.is_ready(), t!("panel.save")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if save {
@@ -379,9 +387,9 @@ impl Agents {
                     &[],
                 );
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 go = style::primary(ui, true, t!("agents.load")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if go {
@@ -511,32 +519,72 @@ fn tools_summary(agent: &Agent) -> String {
     }
 }
 
-/// La ficha: qué hace un subagente, con las mismas instrucciones que recibe Claude.
-pub fn details(ui: &mut Ui, agent: &Agent) {
-    let part = |ui: &mut Ui, title: String, text: &str| {
-        ui.label(style::strong(title));
-        ui.label(if text.is_empty() {
-            t!("agents.to_define").into_owned()
-        } else {
-            text.to_owned()
+/// El nombre de un subagente, con su color.
+pub fn heading(ui: &mut Ui, agent: &Agent) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 12.0;
+        style::dot(ui, dot_color(agent));
+        ui.label(style::strong(&agent.name).size(22.0));
+    });
+}
+
+/// La ficha: qué hace un subagente, con las mismas instrucciones que recibe Claude. Mientras no
+/// está listo, lo que Claude no ha escrito queda por definir.
+pub fn details(ui: &mut Ui, agent: &Agent, is_settled: bool) {
+    let part = |ui: &mut Ui, title: String, content: &dyn Fn(&mut Ui)| {
+        let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(0, 12));
+        frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 5.0;
+            ui.label(egui::RichText::new(title).color(colors().muted));
+            content(ui);
         });
-        ui.add_space(8.0);
+        style::rule(ui);
     };
-    let card = agents::card(&agent.body);
-    if let Some(card) = &card {
-        part(ui, t!("agents.role").into_owned(), &card.role);
-    }
-    part(ui, t!("agents.when").into_owned(), &agent.description);
-    if let Some(card) = &card {
-        part(ui, t!("agents.steps").into_owned(), &card.steps);
-        part(ui, t!("agents.result").into_owned(), &card.result);
-    }
-    let tools = tools_summary(agent);
-    part(ui, t!("agents.tools").into_owned(), &tools);
-    part(ui, t!("panel.model").into_owned(), &model_name(agent));
+    let to_define = |ui: &mut Ui| {
+        let text = egui::RichText::new(t!("agents.to_define"));
+        ui.label(text.color(colors().muted));
+    };
+    let written = |text: &str| {
+        let text = text.trim().to_owned();
+        move |ui: &mut Ui| {
+            if text.is_empty() {
+                to_define(ui);
+            } else {
+                markdown::show_in(ui, &text, colors().strong);
+            }
+        }
+    };
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let card = agents::card(&agent.body);
+        if let Some(card) = &card {
+            part(ui, t!("agents.role").into_owned(), &written(&card.role));
+        }
+        let when = written(&agent.description);
+        part(ui, t!("agents.when").into_owned(), &when);
+        if let Some(card) = &card {
+            part(ui, t!("agents.steps").into_owned(), &written(&card.steps));
+            part(ui, t!("agents.result").into_owned(), &written(&card.result));
+        }
+        part(ui, t!("agents.tools").into_owned(), &|ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                tool_names(agent).iter().for_each(|name| chip(ui, name));
+            });
+        });
+        part(ui, t!("panel.model").into_owned(), &|ui| {
+            if agent.model.is_none() && !is_settled {
+                to_define(ui);
+            } else {
+                ui.label(style::strong(model_name(agent)));
+            }
+        });
+    });
+    ui.add_space(12.0);
     marks(ui, &agents::marks(&agents::text(agent, "")));
     ui.add_space(8.0);
-    if card.is_none() && !agent.body.is_empty() {
+    if agents::card(&agent.body).is_none() && !agent.body.is_empty() {
         ui.label(style::strong(t!("agents.instructions")));
         style::file_view(ui, "instrucciones", &agent.body, 320.0);
     } else if !agent.body.is_empty() {
@@ -544,6 +592,35 @@ pub fn details(ui: &mut Ui, agent: &Agent) {
             style::file_view(ui, "instrucciones", &agent.body, 320.0);
         });
     }
+}
+
+/// Lo que puede usar, dicho por lo que hace y sin repetir.
+fn tool_names(agent: &Agent) -> Vec<String> {
+    let Some(tools) = &agent.tools else {
+        return vec![t!("agents.all_tools").into_owned()];
+    };
+    let mut names: Vec<String> = Vec::new();
+    for tool in tools {
+        let name = match &tool[..] {
+            "Read" => t!("agents.tool_read").into_owned(),
+            "Grep" | "Glob" => t!("agents.tool_search").into_owned(),
+            "Edit" | "Write" => t!("agents.tool_edit").into_owned(),
+            "Bash" => t!("agents.tool_run").into_owned(),
+            _ => tool.clone(),
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+}
+
+fn chip(ui: &mut Ui, text: &str) {
+    egui::Frame::new()
+        .stroke(egui::Stroke::new(1.0, colors().control_line))
+        .corner_radius(6)
+        .inner_margin(egui::Margin::symmetric(9, 3))
+        .show(ui, |ui| ui.label(style::strong(text)));
 }
 
 /// Qué podrá hacer, más allá de leer.

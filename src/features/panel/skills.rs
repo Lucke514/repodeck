@@ -340,10 +340,7 @@ impl Skills {
                 style::notice(ui, colors().error, title, error.clone(), &[]);
             }
             let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
-            ui.horizontal(|ui| {
-                if style::secondary(ui, t!("confirm.cancel")).clicked() {
-                    close = true;
-                }
+            style::buttons(ui, |ui| {
                 let ready = !is_busy && !text.trim().is_empty();
                 let go = style::primary(ui, ready, t!("panel.look_inside")).clicked();
                 if ready && (go || enter) {
@@ -356,6 +353,9 @@ impl Skills {
                             (scratch, found)
                         });
                     }
+                }
+                if style::secondary(ui, t!("confirm.cancel")).clicked() {
+                    close = true;
                 }
                 if is_busy {
                     ui.spinner();
@@ -382,7 +382,7 @@ impl Skills {
         let modal = style::modal(ctx, "revisar skill", 900.0, |ui| {
             style::title(ui, t!("panel.review_skill", name = load.review.name));
             ui.label(t!("panel.comes_from", origin = load.origin));
-            review::marks(ui, &load.review.marks);
+            ui.add_space(4.0);
             if !load.review.skipped.is_empty() {
                 let names: Vec<_> = load.review.skipped.iter().map(|p| p.display()).collect();
                 let names: Vec<_> = names.iter().map(ToString::to_string).collect();
@@ -408,7 +408,7 @@ impl Skills {
                 let detail = changes(&load.changes);
                 style::notice(ui, colors().warn, title, detail, &[]);
             }
-            review::files(ui, &load.review.files, &mut load.selected, height);
+            review::beside(ui, &load.review, &mut load.selected, height);
             if load.replaces {
                 differences(ui, cx.root, &load.name, &load.review.files, load.selected);
             }
@@ -416,10 +416,11 @@ impl Skills {
                 let title = t!("panel.not_saved");
                 style::notice(ui, colors().error, title, error.clone(), &[]);
             }
-            ui.horizontal(|ui| {
-                if style::secondary(ui, t!("confirm.cancel")).clicked() {
-                    close = true;
-                }
+            let place = Path::new(skills::FOLDER).join(&load.name);
+            ui.add_space(8.0);
+            ui.label(t!("panel.copied_to", folder = place.display()));
+            ui.add_space(4.0);
+            style::buttons(ui, |ui| {
                 let text = if load.replaces {
                     t!("panel.replace_skill")
                 } else {
@@ -427,6 +428,9 @@ impl Skills {
                 };
                 let ready = skills::check_name(&load.name).is_ok();
                 confirm = style::primary(ui, ready, text).clicked();
+                if style::secondary(ui, t!("confirm.cancel")).clicked() {
+                    close = true;
+                }
             });
         });
         if confirm {
@@ -486,8 +490,7 @@ fn view(ctx: &Context, review: Review, mut selected: usize, height: f32) -> Opti
     let mut close = false;
     let modal = style::modal(ctx, "ver skill", 900.0, |ui| {
         style::title(ui, format!("/{}", review.name));
-        review::marks(ui, &review.marks);
-        review::files(ui, &review.files, &mut selected, height);
+        review::beside(ui, &review, &mut selected, height);
         close = style::secondary(ui, t!("panel.close")).clicked();
     });
     (!close && !modal.should_close()).then_some(Dialog::View { review, selected })

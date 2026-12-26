@@ -12,7 +12,6 @@ mod scripts;
 mod sdd;
 mod skills;
 mod studio;
-mod suggestions;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -37,8 +36,7 @@ use permissions::Permissions;
 use scripts::Scripts;
 use sdd::SddSection;
 use skills::Skills;
-use studio::{Outcome, Studio};
-use suggestions::Suggestions;
+use studio::{Outcome, Studio, Suggestions};
 
 pub use sdd::state_name;
 
@@ -322,7 +320,7 @@ impl Panel {
 
     /// Hay un borrador que se perdería al cerrar.
     fn has_draft(&self) -> bool {
-        self.studio.as_ref().is_some_and(Studio::is_dirty)
+        self.studio.as_ref().is_some_and(Studio::is_dirty) || self.suggestions.is_dirty()
     }
 
     /// Está preguntando qué hacer con los cambios sin guardar.
@@ -402,9 +400,14 @@ impl Panel {
         }
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
+        // La conversación llega hasta los bordes.
+        let margin = match self.studio {
+            Some(_) => Margin::ZERO,
+            None => Margin::symmetric(24, 20),
+        };
         Frame::new()
             .fill(colors().panel)
-            .inner_margin(Margin::symmetric(24, 20))
+            .inner_margin(margin)
             .show(ui, |ui| {
                 style::apply(ui);
                 ui.set_min_size(ui.available_size());
@@ -416,7 +419,7 @@ impl Panel {
                     request = Some(Request::Close);
                 }
                 style::rule_across(ui);
-                ui.add_space(12.0);
+                ui.add_space(16.0);
                 self.body(ui, host, &mut request);
             });
         // Seguir en una sesión también cierra el panel: antes se pregunta por lo no guardado.
@@ -486,7 +489,11 @@ impl Panel {
             })
             .inner;
         ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
+        // El nombre de la primera queda bajo el título, no su fondo.
+        let mut place = ui.available_rect_before_wrap();
+        place.min.x -= 14.0;
+        let mut row = ui.new_child(egui::UiBuilder::new().max_rect(place));
+        row.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             for section in Section::ALL {
                 let mut name = section.name();
@@ -504,6 +511,7 @@ impl Panel {
                 }
             }
         });
+        ui.allocate_space(egui::vec2(place.width() - 14.0, row.min_rect().height()));
         let typing = ui.ctx().egui_wants_keyboard_input();
         let escape =
             !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
@@ -547,6 +555,20 @@ impl Panel {
                 ui.add_space(12.0);
                 self.footer(ui);
             }),
+            Section::Suggestions => {
+                let is_free = !self.leaving;
+                let mut cx = Cx {
+                    root: &self.root,
+                    tools: host.tools,
+                    repos: host.repos,
+                    reviewed: host.reviewed,
+                    request,
+                    note: &mut self.note,
+                    go_to: &mut None,
+                    studio: &mut None,
+                };
+                self.suggestions.show(ui, &mut cx, is_free);
+            }
             section => {
                 let mut go_to = None;
                 let mut studio = None;
@@ -565,17 +587,12 @@ impl Panel {
                     Section::Skills => self.skills.show(ui, &mut cx),
                     Section::Agents => self.agents.show(ui, &mut cx),
                     Section::Scripts => self.scripts.show(ui, &mut cx),
-                    Section::Suggestions => {
-                        ui.set_max_width(760.0);
-                        self.suggestions.show(ui, &mut cx);
-                    }
                     _ => self.sdd.show(ui, &mut cx),
                 });
                 match section {
                     Section::Skills => self.skills.dialogs(&ctx, &mut cx),
                     Section::Agents => self.agents.dialogs(&ctx, &mut cx),
                     Section::Scripts => self.scripts.dialogs(&ctx, &mut cx),
-                    Section::Suggestions => {}
                     _ => self.sdd.dialogs(&ctx, &mut cx),
                 }
                 if let Some(section) = go_to {
@@ -668,12 +685,15 @@ impl Panel {
         // Quien sigue en una sesión ya decidió dejar el borrador.
         if self.has_draft() && self.then.is_none() {
             match studio::confirm_leaving(ctx) {
-                Some(true) => self.studio = None,
+                Some(true) => {
+                    self.studio = None;
+                    self.suggestions.discard();
+                }
                 Some(false) => self.leaving = false,
                 None => {}
             }
             // Puede quedar algo más sin guardar en otra sección.
-            return self.studio.is_none() && self.unsaved().is_empty();
+            return !self.has_draft() && self.unsaved().is_empty();
         }
         let unsaved = self.unsaved();
         let names: Vec<_> = unsaved.iter().map(|section| section.name()).collect();
@@ -682,13 +702,7 @@ impl Panel {
             style::title(ui, t!("panel.unsaved"));
             ui.label(t!("panel.unsaved_detail", places = names.join(", ")));
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                if style::danger(ui, t!("panel.close_without_saving")).clicked() {
-                    leave = true;
-                }
-                if style::secondary(ui, t!("panel.keep_editing")).clicked() {
-                    self.leaving = false;
-                }
+            style::buttons(ui, |ui| {
                 if style::primary(ui, true, t!("panel.save_and_close")).clicked() {
                     self.leaving = false;
                     leave = unsaved
@@ -698,6 +712,12 @@ impl Panel {
                     if !leave && self.then.is_some() {
                         self.studio = None;
                     }
+                }
+                if style::secondary(ui, t!("panel.keep_editing")).clicked() {
+                    self.leaving = false;
+                }
+                if style::danger(ui, t!("panel.close_without_saving")).clicked() {
+                    leave = true;
                 }
             });
         });

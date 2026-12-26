@@ -352,10 +352,15 @@ impl Scripts {
             }
             let enter =
                 field.lost_focus() && ui.input(|input| input.key_pressed(eframe::egui::Key::Enter));
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            if !is_reviewed {
+                ui.add_space(4.0);
+                ui.label(t!("scripts.review_once"));
+            }
+            ui.add_space(4.0);
+            style::buttons(ui, |ui| {
                 let ready = !is_missing && foreign.is_none();
                 go = style::primary(ui, ready, t!("scripts.run")).clicked() || (enter && ready);
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if again {
@@ -414,13 +419,14 @@ impl Scripts {
             if style::labeled_field(ui, "nombre", label, &mut name, "").changed() {
                 error = None;
             }
+            ui.add_space(4.0);
             ui.label(t!("scripts.load_detail"));
             if let Some(error) = &error {
                 style::notice(ui, colors().error, error.clone(), "", &[]);
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 go = style::primary(ui, true, t!("scripts.load")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if go {
@@ -463,10 +469,10 @@ impl Scripts {
                     &[],
                 );
             }
-            ui.horizontal(|ui| {
-                close = style::secondary(ui, t!("confirm.cancel")).clicked();
+            style::buttons(ui, |ui| {
                 let ready = editor.text != editor.file.text();
                 save = style::primary(ui, ready, t!("panel.save")).clicked();
+                close = style::secondary(ui, t!("confirm.cancel")).clicked();
             });
         });
         if save && editor.save() {

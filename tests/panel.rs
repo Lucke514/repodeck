@@ -269,11 +269,7 @@ fn an_agent_is_written_and_explained() {
     let mut screen = open(&dir, Section::Agents);
     click(&mut screen, "Escribirlo yo");
     type_in(&mut screen, "Nombre", "seguridad-api");
-    type_in(
-        &mut screen,
-        "Cuándo lo usa Claude",
-        "Antes de un pull request",
-    );
+    type_in(&mut screen, "Cuándo usarlo", "Antes de un pull request");
     picture(&mut screen, "subagente-editar");
     click(&mut screen, "Guardar");
     let text = read(&dir, ".claude/agents/seguridad-api.md");
@@ -367,7 +363,7 @@ fn saving_and_closing_keeps_the_open_subagent() {
     let mut screen = open(&dir, Section::Agents);
     click(&mut screen, "Escribirlo yo");
     type_in(&mut screen, "Nombre", "seguridad");
-    type_in(&mut screen, "Cuándo lo usa Claude", "Antes de publicar");
+    type_in(&mut screen, "Cuándo usarlo", "Antes de publicar");
     save_and_close(&mut screen);
     assert_eq!(screen.state().request, Some(Request::Close));
     let text = read(&dir, ".claude/agents/seguridad.md");
@@ -382,7 +378,7 @@ fn a_subagent_that_cannot_be_saved_stays_open() {
     type_in(&mut screen, "Nombre", "sin-descripcion");
     save_and_close(&mut screen);
     assert_eq!(screen.state().request, None);
-    assert!(screen.query_by_label("Cuándo lo usa Claude").is_some());
+    assert!(screen.query_by_label("Cuándo usarlo").is_some());
     let file = "mi-workspace/.claude/agents/sin-descripcion.md";
     assert!(!dir.path().join(file).exists());
 }

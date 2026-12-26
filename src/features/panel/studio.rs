@@ -1,23 +1,30 @@
 //! La pantalla para definir algo conversando con Claude: a un lado la conversación y al otro lo
-//! que va escribiendo. Sirve igual para una skill, un subagente, un script o una sugerencia.
+//! que va escribiendo. Sirve igual para una skill, un subagente o un script. Las
+//! sugerencias usan la misma conversación, dentro de su sección.
 
 mod ask;
+mod chat;
+mod suggestions;
 mod talk;
 mod view;
 
 use std::time::Duration;
 
-use eframe::egui::{Align, Context, Layout, Ui};
+use eframe::egui::{self, Align, Context, Frame, Layout, Margin, Ui};
 use rust_i18n::t;
 
-use super::{Cx, Note};
-use crate::services::draft::{Content, Goal};
+use super::{Cx, Note, Section};
+use crate::services::draft::Goal;
 use crate::ui::style;
 
 use talk::Talk;
 
-pub use ask::{Ask, Words};
+pub use suggestions::Suggestions;
 
+use ask::{Ask, Words};
+
+/// El ancho de la pregunta con que empieza.
+const WIDTH: f32 = 632.0;
 /// Cada cuánto se mira el borrador.
 const READ_EVERY: Duration = Duration::from_millis(500);
 
@@ -53,17 +60,19 @@ impl Studio {
         }
     }
 
-    /// Con el pedido ya escrito.
-    pub fn start(goal: Goal, prompt: &str, ctx: &Context, cx: &mut Cx<'_>) -> Option<Self> {
-        let mut studio = Self::open(goal, None);
-        studio.talk(prompt, ctx, cx);
-        studio.talk.is_some().then_some(studio)
-    }
-
     /// Hay algo que se perdería al cerrarla.
     pub fn is_dirty(&self) -> bool {
-        let Some(talk) = &self.talk else { return false };
-        talk.is_working || !matches!(talk.content, Content::Empty)
+        self.talk.as_ref().is_some_and(|talk| talk.is_dirty())
+    }
+
+    /// La sección a la que se vuelve.
+    fn place(&self) -> String {
+        match self.goal {
+            Goal::Agent => Section::Agents,
+            Goal::Script { .. } => Section::Scripts,
+            _ => Section::Skills,
+        }
+        .name()
     }
 
     fn talk(&mut self, prompt: &str, ctx: &Context, cx: &mut Cx<'_>) {
@@ -76,20 +85,30 @@ impl Studio {
     pub fn show(&mut self, ui: &mut Ui, cx: &mut Cx<'_>) -> Outcome {
         let mut outcome = Outcome::Open;
         let mut leave = false;
-        ui.horizontal(|ui| {
-            ui.label(style::strong(&self.words.title).size(22.0));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if let Some(talk) = &mut self.talk {
-                    talk.actions(ui, cx);
-                }
-                leave = style::secondary(ui, t!("studio.cancel")).clicked();
+        if let Some(talk) = &mut self.talk {
+            talk.poll(ui.ctx());
+        }
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let header = Frame::new().inner_margin(Margin::symmetric(20, 14));
+        header.show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                leave = style::back(ui, &t!("studio.back", place = self.place())).clicked();
+                ui.label(style::strong(&self.words.title).size(22.0));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(talk) = &mut self.talk {
+                        leave |= talk.actions(ui, cx);
+                    }
+                });
             });
         });
-        ui.separator();
-        ui.add_space(8.0);
+        style::rule(ui);
         if let Some(note) = cx.note.as_ref() {
-            style::notice(ui, note.color, &note.title, &note.detail, &[]);
-            ui.add_space(8.0);
+            Frame::new()
+                .inner_margin(Margin::symmetric(20, 12))
+                .show(ui, |ui| {
+                    style::notice(ui, note.color, &note.title, &note.detail, &[]);
+                });
         }
         if let Some(talk) = &mut self.talk {
             talk.show(ui, cx, self.leaving);
@@ -98,14 +117,21 @@ impl Studio {
             }
         } else {
             let mut sent = false;
-            ui.vertical_centered(|ui| {
-                ui.set_max_width(680.0);
-                ui.add_space(40.0);
-                ui.with_layout(Layout::top_down(Align::Min), |ui| {
-                    let focus = std::mem::take(&mut self.focus);
-                    sent = self.ask.show(ui, cx, &self.words, focus);
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    style::apply(ui);
+                    let side = ((ui.available_width() - WIDTH) / 2.0).max(24.0);
+                    ui.add_space(72.0);
+                    ui.horizontal_top(|ui| {
+                        ui.add_space(side);
+                        ui.vertical(|ui| {
+                            ui.set_width((ui.available_width() - 24.0).min(WIDTH));
+                            let focus = std::mem::take(&mut self.focus);
+                            sent = self.ask.show(ui, cx, &self.words, focus);
+                        });
+                    });
                 });
-            });
             if sent {
                 let prompt = self.ask.text().to_owned();
                 self.talk(&prompt, ui.ctx(), cx);
@@ -136,12 +162,12 @@ pub fn confirm_leaving(ctx: &Context) -> Option<bool> {
         style::title(ui, t!("studio.leave"));
         ui.label(t!("studio.leave_detail"));
         ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            if style::danger(ui, t!("studio.leave_anyway")).clicked() {
-                answer = Some(true);
-            }
+        style::buttons(ui, |ui| {
             if style::primary(ui, true, t!("studio.keep_talking")).clicked() {
                 answer = Some(false);
+            }
+            if style::danger(ui, t!("studio.leave_anyway")).clicked() {
+                answer = Some(true);
             }
         });
     });
