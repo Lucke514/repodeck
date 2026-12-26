@@ -61,6 +61,8 @@ pub enum AgentAction {
     CancelChange(u64),
     AskRestart(u64),
     Resume(u64),
+    /// Seguir una sesión que terminó, con este pedido.
+    ResumeWith(u64, String),
     StartOver(u64),
     Stop(u64),
     ForgetConversation(String),

@@ -34,6 +34,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
             actions.push(Action::View(ViewAction::Configure(Section::default())));
         }
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            ui.add_space(10.0);
             let name = RichText::new(desk.workspace.name()).size(18.0);
             let name = name.color(colors().strong);
             ui.add(egui::Label::new(name).wrap_mode(TextWrapMode::Truncate))
@@ -52,8 +53,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         actions.push(Action::Agent(AgentAction::AskNew(None)));
     }
     let on = matches!(desk.view, View::Specs(_));
-    let specs = quiet_row(ui, Icon::Document, &t!("specs.title"), on);
-    if specs.clicked() {
+    let doing = match desk.specs_in_progress {
+        0 => String::new(),
+        count => t!("sidebar.in_progress", count = count).into_owned(),
+    };
+    let title = t!("specs.title");
+    if menu_row(ui, Icon::Document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
     }
     if let Some(error) = &desk.error {
@@ -220,7 +225,14 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
             actions.push(Action::View(ViewAction::ShowRepo(repo.name.clone())));
         }
     }
-    let add = quiet_row(ui, Icon::Add, &t!("add_repo.title"), false);
+    let add = menu_row(
+        ui,
+        Icon::Add,
+        &t!("add_repo.title"),
+        colors().text,
+        "",
+        false,
+    );
     if add.clicked() {
         actions.push(Action::PickRepos);
     }
@@ -238,10 +250,18 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     }
 }
 
-fn quiet_row(ui: &mut Ui, icon: Icon, text: &str, on: bool) -> Response {
-    let size = vec2(ui.available_width(), 30.0);
+/// Una fila que lleva a otra parte, con una nota a la derecha si hay algo que contar.
+fn menu_row(ui: &mut Ui, icon: Icon, text: &str, color: Color32, note: &str, on: bool) -> Response {
+    let size = vec2(ui.available_width(), 34.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, text));
+    response.widget_info(|| {
+        let label = if note.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{text}. {note}")
+        };
+        WidgetInfo::selected(Role::Button, true, on, label)
+    });
     fill(ui, rect, on, &response);
     let middle = rect.center().y;
     let at = pos2(rect.left() + 18.0, middle);
@@ -251,6 +271,13 @@ fn quiet_row(ui: &mut Ui, icon: Icon, text: &str, on: bool) -> Response {
         pos2(rect.left() + 36.0, middle),
         egui::Align2::LEFT_CENTER,
         text,
+        FontId::proportional(14.0),
+        color,
+    );
+    ui.painter().text(
+        pos2(rect.right() - 10.0, middle),
+        egui::Align2::RIGHT_CENTER,
+        note,
         FontId::proportional(14.0),
         colors().text,
     );

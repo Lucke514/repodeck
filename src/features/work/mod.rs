@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod closing;
+mod conversation;
 mod desk;
 pub mod dialog;
 pub mod new_agent;
