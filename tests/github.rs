@@ -14,7 +14,7 @@ use repodeck::github;
 use repodeck::workspace::Workspace;
 
 use comun::github::{Computer, TOKEN};
-use comun::{Saved, app_with, click, contents, expect, git, has, on_screen, wait};
+use comun::{Saved, app_with, click, contents, expect, has, on_screen, wait};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 

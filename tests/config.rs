@@ -161,3 +161,36 @@ fn a_broken_workspace_file_is_reported_and_claude_still_opens() {
     harness.step();
     assert!(harness.query_by_label_contains("settings.json").is_some());
 }
+
+#[test]
+fn the_panel_and_the_specs_open_from_the_sidebar() {
+    home();
+    let (_dir, root) = workspace("desde-la-app", "{}", &[]);
+    let spec = root.join("specs/in-progress/pagos/spec.md");
+    fs::create_dir_all(spec.parent().unwrap()).unwrap();
+    fs::write(
+        &spec,
+        "# Spec: Pagos en cuotas\n\n> Status: approved\n\n- **R1** Paga\n",
+    )
+    .unwrap();
+    let mut harness = open(root.clone());
+    comun::click(&mut harness, "Specs");
+    comun::click(&mut harness, "Pagos en cuotas");
+    comun::expect(&mut harness, "approved");
+    comun::click(&mut harness, "Volver a Specs");
+    // Claude parte con el pedido escrito, sin enviarlo.
+    comun::click(&mut harness, "Pagos en cuotas");
+    comun::click(&mut harness, "Seguir con Claude");
+    let opened = arguments("desde-la-app");
+    assert_eq!(opened[0], "--prefill");
+    assert!(opened[1].contains("specs/in-progress/pagos"), "{opened:?}");
+
+    // Cerrar el workspace con algo sin guardar pregunta primero.
+    comun::click(&mut harness, "Configurar");
+    comun::click(&mut harness, "Ninguna");
+    comun::click(&mut harness, "Cambiar");
+    comun::click(&mut harness, "Guardar y cerrar");
+    let settings = fs::read_to_string(root.join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("\"commit\": \"\""), "{settings}");
+    assert!(comun::has(&harness, "Abrir workspace…") || !comun::has(&harness, "Configurar"));
+}

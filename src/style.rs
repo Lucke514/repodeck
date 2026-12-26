@@ -231,6 +231,34 @@ pub fn choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<
     chosen
 }
 
+/// Un interruptor. Cambia `on` cuando la persona lo pulsa.
+pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
+    let (rect, mut response) = ui.allocate_exact_size(vec2(40.0, 22.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *on, label));
+    let (fill, line, dot) = if *on {
+        (ACCENT, ACCENT, Color32::BLACK)
+    } else {
+        (Color32::TRANSPARENT, CONTROL_LINE, TEXT)
+    };
+    let radius = rect.height() / 2.0;
+    let stroke = Stroke::new(1.0, line);
+    ui.painter()
+        .rect(rect, radius, fill, stroke, StrokeKind::Inside);
+    let x = if *on {
+        rect.right() - radius
+    } else {
+        rect.left() + radius
+    };
+    ui.painter()
+        .circle_filled(pos2(x, rect.center().y), radius - 5.0, dot);
+    focus_ring(ui, rect.expand(3.0), &response);
+    response
+}
+
 /// Una lista que se abre. `current` es lo que muestra cerrada.
 pub fn select(
     ui: &mut Ui,
@@ -263,6 +291,19 @@ pub fn select(
         list.request_focus();
     }
     chosen
+}
+
+/// Un texto largo en un máximo de líneas. Completo al pasar el puntero.
+pub fn brief(ui: &mut Ui, text: &str, rows: usize) {
+    let font = font_of(ui);
+    let mut job = LayoutJob::simple(text.to_owned(), font, TEXT, ui.available_width());
+    job.wrap.max_rows = rows;
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let is_cut = galley.elided;
+    let label = ui.label(galley);
+    if is_cut {
+        label.on_hover_text(text);
+    }
 }
 
 /// El fondo de lo que va en letra de ancho fijo: un archivo, un comando, un cambio.
@@ -306,7 +347,7 @@ pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
                 for line in lines {
                     if line.change != Change::Removed {
                         if before > 0 && line.number > before + 1 {
-                            ui.label("⋯");
+                            ui.label("…");
                         }
                         before = line.number;
                     }
@@ -532,6 +573,18 @@ pub fn error_icon(ui: &mut Ui) {
         .line_segment([arm(-2.2, -2.2), arm(2.2, 2.2)], stroke);
     ui.painter()
         .line_segment([arm(2.2, -2.2), arm(-2.2, 2.2)], stroke);
+}
+
+/// «Atención», para poner antes de un texto.
+pub fn warning_icon(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+    let at = |x: f32, y: f32| rect.center() + vec2(x, y);
+    let stroke = Stroke::new(1.5, WARN);
+    let triangle = vec![at(0.0, -5.5), at(6.0, 5.0), at(-6.0, 5.0)];
+    ui.painter().add(egui::Shape::closed_line(triangle, stroke));
+    ui.painter()
+        .line_segment([at(0.0, -1.5), at(0.0, 1.0)], stroke);
+    ui.painter().circle_filled(at(0.0, 3.0), 0.9, WARN);
 }
 
 /// La foto de la persona o, si no hay, sus iniciales.

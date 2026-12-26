@@ -101,7 +101,7 @@ fn screenshot() {
                 .add_font_provider(Arc::new(SystemFontProvider::new()));
             cc.egui_ctx
                 .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-            App::new(&cc.egui_ctx, None, root)
+            App::new(&cc.egui_ctx, Some(&Saved::with_language("es")), root)
         });
     let settle = |harness: &mut Harness<'_, App>, seconds: u64| {
         let start = Instant::now();
@@ -111,9 +111,12 @@ fn screenshot() {
         }
     };
     settle(&mut harness, 1);
-    if let Ok(label) = std::env::var("REPODECK_CLICK") {
-        harness.get_all_by_label(&label).next().unwrap().click();
-        settle(&mut harness, 8);
+    for label in std::env::var("REPODECK_CLICK")
+        .iter()
+        .flat_map(|labels| labels.split('|'))
+    {
+        harness.get_all_by_label(label).next().unwrap().click();
+        settle(&mut harness, 3);
     }
     harness
         .render()
