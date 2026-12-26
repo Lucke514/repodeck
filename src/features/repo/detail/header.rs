@@ -91,7 +91,7 @@ pub fn branch_chip(ui: &mut Ui, name: &str) {
         .rect_stroke(rect, 13.0, stroke, StrokeKind::Inside);
     let middle = rect.center().y;
     let icon = egui::Rect::from_center_size(pos2(rect.left() + 17.0, middle), Vec2::splat(16.0));
-    Icon::Branch.paint(ui.painter(), icon, colors().text);
+    Icon::Branch.paint(ui.painter(), icon, colors().accent);
     let elided = text.elided;
     let at = pos2(rect.left() + 32.0, middle - text.size().y / 2.0);
     ui.painter().galley(at, text, colors().strong);

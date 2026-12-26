@@ -17,6 +17,9 @@ use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
+/// Ancho de los nombres de los programas, para que su estado quede alineado.
+const TOOL: f32 = 98.0;
+
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
 const TWO_COLUMNS: f32 = 860.0;
 const NARROW: f32 = 560.0;
@@ -258,7 +261,9 @@ impl Welcome {
                     Some(false) => style::check_icon(ui),
                     None => ui.add_space(24.0),
                 }
+                let at = ui.cursor().left();
                 ui.label(style::strong(tool.name()));
+                ui.add_space((at + TOOL - ui.cursor().left()).max(0.0));
                 match missing {
                     Some(true) => {
                         ui.colored_label(colors().error, t!("welcome.not_installed"));
