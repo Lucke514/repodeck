@@ -91,7 +91,7 @@ pub fn show(
             let answer = if busy.is_empty() {
                 Some(closing::Answer::Close)
             } else if target == Closing::Update {
-                closing::update(ctx, &busy)
+                closing::update(ctx, &bench.desks)
             } else {
                 closing::dialog(ctx, &busy, name.as_deref())
             };

@@ -5,6 +5,7 @@
 
 mod agents;
 mod attribution;
+mod broken;
 mod instructions;
 mod permissions;
 mod review;
@@ -92,6 +93,8 @@ pub enum Request {
     PickFolder(String),
     /// Elegir un archivo de alguno de estos tipos.
     PickFile(String, &'static [&'static str]),
+    /// Abrir un archivo en el editor de la persona.
+    Edit(PathBuf),
     /// Correr algo en una pestaña, en la raíz del workspace.
     Run {
         label: String,
@@ -519,7 +522,7 @@ impl Panel {
     }
 
     fn body(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
-        self.notes(ui);
+        self.notes(ui, request);
         if self.section == Section::Instructions {
             egui::Panel::bottom("guardar")
                 .show_separator_line(false)
@@ -528,6 +531,11 @@ impl Panel {
                     ..Margin::ZERO
                 }))
                 .show(ui, |ui| self.footer(ui));
+        }
+        let is_settings = matches!(self.section, Section::Attribution | Section::Permissions);
+        if is_settings && self.files.problem.is_some() {
+            // Mostrar los ajustes vacíos haría creer que se perdieron.
+            return;
         }
         match self.section {
             Section::Instructions => {
@@ -624,13 +632,23 @@ impl Panel {
         self.attribution.show(ui);
     }
 
-    fn notes(&mut self, ui: &mut Ui) {
+    fn notes(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
         if let Some((path, err)) = &self.files.problem
             && self.section != Section::Instructions
         {
-            let title = t!("panel.bad_settings", file = path.display());
-            style::notice(ui, colors().error, title, err.clone(), &[]);
+            let file = path.strip_prefix(&self.root).unwrap_or(path);
+            let again = match broken::show(ui, file, path, err) {
+                Some(broken::Answer::Open) => {
+                    *request = Some(Request::Edit(path.clone()));
+                    false
+                }
+                Some(broken::Answer::ReadAgain) => true,
+                None => false,
+            };
             ui.add_space(12.0);
+            if again {
+                self.refresh();
+            }
         }
         if let Some(value) = self.conflict.clone() {
             let now = value.map_or_else(
