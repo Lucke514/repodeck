@@ -330,11 +330,7 @@ fn new_workspace(ui: &mut Ui, rect: Rect, request: &mut Option<Request>) {
         if revealed(style::wide(ui, false, None, t!("home.use_folder"))).clicked() {
             *request = Some(Request::UseFolder);
         }
-        let repos = eframe::egui::Button::new(style::strong(t!("home.pick_repos")))
-            .fill(eframe::egui::Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, colors().accent));
-        let size = vec2(ui.available_width(), 36.0);
-        if revealed(ui.add_sized(size, repos)).clicked() {
+        if revealed(style::github(ui, t!("home.pick_repos"))).clicked() {
             *request = Some(Request::PickRepos);
         }
     });

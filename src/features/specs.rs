@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Align, CornerRadius, Frame, Key, Layout, Margin, RichText, ScrollArea, Sense, Stroke, Ui,
-    UiBuilder,
+    self, Align, CornerRadius, Frame, Key, Label, Layout, Margin, RichText, ScrollArea, Sense,
+    Stroke, Ui, UiBuilder,
 };
 use rust_i18n::t;
 
@@ -116,7 +116,7 @@ impl SpecsView {
 
     fn board(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
         ui.horizontal(|ui| {
-            ui.label(style::strong(t!("specs.title")).size(22.0));
+            ui.label(style::strong(t!("specs.title")).size(26.0));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if style::secondary(ui, t!("panel.back")).clicked() {
                     *request = Some(Request::Close);
@@ -166,13 +166,19 @@ impl SpecsView {
                 ui.columns(columns, |uis| {
                     for (index, (state, specs)) in self.specs.by_state.iter().enumerate() {
                         let ui = &mut uis[index % columns];
+                        let folder = self.sdd.folders.iter().find(|(other, _)| other == state);
+                        let folder = folder.map(|(_, path)| path.display().to_string());
                         ui.horizontal(|ui| {
                             style::heading(ui, state_name(*state));
                             ui.label(specs.len().to_string());
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                let folder = match folder {
+                                    Some(folder) => RichText::new(folder).monospace().size(13.0),
+                                    None => RichText::new(t!("sdd.no_folder")),
+                                };
+                                ui.add(Label::new(folder).truncate());
+                            });
                         });
-                        let folder = self.sdd.folders.iter().find(|(other, _)| other == state);
-                        let folder = folder.map(|(_, path)| path.display().to_string());
-                        ui.label(folder.unwrap_or_else(|| t!("sdd.no_folder").into_owned()));
                         ui.add_space(6.0);
                         for spec in specs {
                             if tile(ui, spec, "").clicked() {
@@ -334,14 +340,14 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
             Frame::new()
                 .fill(colors().card)
                 .stroke(Stroke::new(1.0, line))
-                .corner_radius(CornerRadius::same(6))
-                .inner_margin(Margin::symmetric(12, 10))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(14))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.style_mut().interaction.selectable_labels = false;
                     ui.label(style::strong(name.clone()).size(16.0));
-                    ui.label(RichText::new(&spec.slug).monospace().size(12.0));
-                    ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(&spec.slug).monospace().size(13.0));
+                    ui.horizontal(|ui| {
                         if spec.is_scope {
                             ui.label(t!("specs.divided"));
                         } else if let Some(status) = &spec.status {
@@ -350,7 +356,9 @@ fn tile(ui: &mut Ui, spec: &Spec, reason: &str) -> egui::Response {
                             ui.label(t!("specs.no_status"));
                         }
                         if let Some(changed) = spec.changed {
-                            ui.label(ago(changed));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(ago(changed));
+                            });
                         }
                     });
                     if !spec.is_scope && !spec.has_spec {

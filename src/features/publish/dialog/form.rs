@@ -1,6 +1,6 @@
 //! El formulario: dueño, nombre, visibilidad, firma y archivos.
 
-use eframe::egui::{Align, ComboBox, Frame, Layout, Margin, ScrollArea, Stroke, Ui};
+use eframe::egui::{Align, Frame, Layout, Margin, ScrollArea, Stroke, Ui};
 use rust_i18n::t;
 
 use super::{Prepared, Publish, ROW, Request};
@@ -101,16 +101,14 @@ impl Publish {
             let of = |name: &str| format!("{name} ({})", t!("publish.organization"));
             let current = self.organization.as_deref().map_or(mine.clone(), of);
             let width = left.available_width();
-            let picker = ComboBox::from_id_salt("dueño")
-                .width(width)
-                .selected_text(style::strong(current))
-                .show_ui(left, |ui| {
-                    ui.selectable_value(&mut self.organization, None, mine);
-                    for name in organizations {
-                        ui.selectable_value(&mut self.organization, Some(name.clone()), of(name));
-                    }
-                });
-            picker.response.labelled_by(label.id);
+            let look = style::Closed::Field(width);
+            let picker = style::list(left, "dueño", look, current, |ui| {
+                ui.selectable_value(&mut self.organization, None, mine);
+                for name in organizations {
+                    ui.selectable_value(&mut self.organization, Some(name.clone()), of(name));
+                }
+            });
+            picker.labelled_by(label.id);
             let label = t!("publish.name");
             let name = style::labeled_field(right, "nombre del repo", label, &mut self.name, "");
             if std::mem::take(&mut self.focus) {
