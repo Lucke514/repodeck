@@ -94,7 +94,7 @@ conversado no se guarda.
 ## Lo que conviene saber
 
 - **El estado de los agentes necesita Claude Code 2.1.295 o posterior.** Con uno anterior aparecen como
-  abiertos y se usan igual.
+  abiertos y se pueden usar, pero un cambio de ajustes no espera a que Claude termine: cierra la sesión al aplicarlo.
 - **Claude Code hace una pregunta propia**, como si confías en la carpeta: respóndela en la terminal.
 - **Una conversación que Claude Code ya borró** lo dice al retomarla y ofrece quitarla.
 - **Cerrar RepoDeck detiene los agentes.** No siguen en segundo plano.
