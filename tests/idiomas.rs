@@ -13,6 +13,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
 
+use comun::github::Computer;
 use comun::{Saved, app, click, contents, expect, git, has, on_screen, origin};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
@@ -149,6 +150,60 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
         "This session is still running and will be interrupted.",
     );
     assert_no_spanish(&harness);
+}
+
+/// Las pantallas de GitHub: en inglés no queda nada en español, y en la ventana más chica no se
+/// corta ningún botón.
+#[test]
+fn the_github_screens_are_translated_and_fit() {
+    let _lock = one_at_a_time();
+    let window = Rect::from_min_size(pos2(0.0, 0.0), MIN_SIZE.into());
+    for (code, texts) in textos::all() {
+        let computer = Computer::signed_in();
+        let root = computer.path("ws");
+        fs::create_dir(&root).unwrap();
+        repodeck::workspace::Workspace::create(&root).unwrap();
+        git(&root, &["init", "-q"]);
+        let open = |saved: &Saved, root: Option<&Path>| {
+            let root = root.map(Path::to_owned);
+            comun::app_with(saved, root, MIN_SIZE, computer.environment())
+        };
+        let check = |harness: &mut Harness<'_, App>, keys: &[&str]| {
+            harness.run_steps(8);
+            if code == "en" {
+                assert_no_spanish(harness);
+            }
+            let shown: Vec<_> = buttons(harness, window)
+                .into_iter()
+                .filter(|(text, _)| keys.iter().any(|key| texts[*key] == *text))
+                .collect();
+            assert_eq!(shown.len(), keys.len(), "{code}: {shown:?}");
+            assert_buttons_fit(&code, window, &shown);
+        };
+
+        let mut first = Saved::first_time();
+        eframe::set_value(&mut first, "language", &code);
+        computer.install("gh", false);
+        let mut harness = open(&first, None);
+        expect(&mut harness, &texts["welcome.not_installed"]);
+        check(&mut harness, &["github.connect", "welcome.how_to_install"]);
+        computer.install("gh", true);
+        computer.set("signed-in", false);
+        let mut harness = open(&first, None);
+        expect(&mut harness, &texts["welcome.connect_to_start"]);
+        click(&mut harness, &texts["github.connect"]);
+        expect(&mut harness, &texts["signin.copy"]);
+        if code == "en" {
+            assert_no_spanish(&harness);
+        }
+        computer.set("signed-in", true);
+
+        let mut harness = open(&Saved::with_language(&code), Some(&root));
+        click(&mut harness, &texts["place.publish"]);
+        expect(&mut harness, &texts["publish.owner"]);
+        click(&mut harness, &texts["publish.public"]);
+        check(&mut harness, &["publish.submit_public", "confirm.cancel"]);
+    }
 }
 
 #[test]
