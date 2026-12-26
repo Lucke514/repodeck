@@ -3,17 +3,19 @@
 use std::sync::mpsc::Receiver;
 
 use eframe::egui::{
-    self, Align, Button, Color32, Context, Frame, Layout, Margin, RichText, ScrollArea, Stroke,
-    TextureHandle, Ui, vec2,
+    self, Align, Button, Color32, Context, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense,
+    Stroke, TextureHandle, Ui, Vec2, vec2,
 };
 use rust_i18n::t;
 
 use crate::github::{Connection, Failure, State, in_background};
+use crate::icons::Icon;
+use crate::preferences::Preferences;
 use crate::profile::Profile;
 use crate::signin::{Outcome, SignIn};
-use crate::style;
 use crate::theme::colors;
 use crate::tools::{Tool, Tools};
+use crate::{place, style};
 
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
 const TWO_COLUMNS: f32 = 860.0;
@@ -24,6 +26,22 @@ pub struct Welcome {
     /// Lo que falta, o por qué no se pudo revisar. `None` hasta la primera respuesta.
     missing: Option<Result<Vec<Tool>, Failure>>,
     signin: Option<SignIn>,
+    /// No se pudo crear la carpeta elegida.
+    failed: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    Start,
+    PickFolder,
+}
+
+/// Lo que la bienvenida muestra y deja elegir.
+pub struct Fields<'a> {
+    pub connection: &'a mut Connection,
+    pub profile: &'a mut Profile,
+    pub photo: Option<&'a TextureHandle>,
+    pub preferences: &'a mut Preferences,
 }
 
 impl Welcome {
@@ -32,6 +50,7 @@ impl Welcome {
             checking: None,
             missing: None,
             signin: None,
+            failed: None,
         };
         welcome.check(ctx, tools);
         welcome
@@ -56,100 +75,122 @@ impl Welcome {
         matches!(&self.missing, Some(Ok(missing)) if missing.is_empty())
     }
 
-    /// Dibuja la bienvenida y responde si la persona puede y quiere empezar.
-    pub fn show(
-        &mut self,
-        ui: &mut Ui,
-        tools: &Tools,
-        connection: &mut Connection,
-        profile: &mut Profile,
-        photo: Option<&TextureHandle>,
-        language: impl FnOnce(&mut Ui),
-    ) -> bool {
-        let name = profile.name.trim().to_owned();
-        let mut start = false;
+    /// Dibuja la bienvenida y responde lo que la persona pide.
+    pub fn show(&mut self, ui: &mut Ui, tools: &Tools, mut fields: Fields<'_>) -> Option<Request> {
+        let name = fields.profile.name.trim().to_owned();
+        let mut request = None;
         ScrollArea::vertical()
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("RepoDeck").size(22.0).color(colors().brand));
-                    ui.with_layout(Layout::right_to_left(Align::Center), language);
-                });
-                ui.add_space(16.0);
                 let width = ui.available_width();
-                let mut form = |ui: &mut Ui| self.form(ui, tools, connection, &mut *profile, photo);
                 if width >= TWO_COLUMNS {
-                    let gap = 48.0;
-                    let half = (width.min(1120.0) - gap) / 2.0;
+                    let gap = 72.0;
+                    let right = ((width - gap) / 2.0).min(540.0);
+                    let left = right.min(460.0);
+                    ui.add_space(24.0);
                     ui.horizontal_top(|ui| {
-                        ui.add_space((width - 2.0 * half - gap) / 2.0);
+                        ui.add_space(((width - left - right - gap) / 2.0).max(0.0));
                         ui.spacing_mut().item_spacing.x = 0.0;
-                        ui.allocate_ui(vec2(half, 0.0), |ui| {
-                            ui.set_width(half);
+                        ui.allocate_ui(vec2(left, 0.0), |ui| {
                             ui.vertical(|ui| {
-                                ui.add_space(24.0);
-                                introduction(ui, &name, true);
+                                ui.set_width(left);
+                                ui.spacing_mut().item_spacing.x = 8.0;
+                                // Centrada a lo alto, con la medida del cuadro anterior.
+                                let id = Id::unique("alto de la presentación");
+                                let height: f32 =
+                                    ui.data(|data| data.get_temp(id)).unwrap_or_default();
+                                let room = ui.ctx().content_rect().height() - height - 48.0;
+                                ui.add_space((room / 2.0).max(0.0));
+                                let used = ui.vertical(|ui| {
+                                    header(ui, fields.preferences);
+                                    introduction(ui, &name, true);
+                                });
+                                let height = used.response.rect.height();
+                                ui.data_mut(|data| data.insert_temp(id, height));
                             });
                         });
                         ui.add_space(gap);
-                        ui.allocate_ui(vec2(half, 0.0), |ui| {
+                        ui.allocate_ui(vec2(right, 0.0), |ui| {
                             ui.vertical(|ui| {
+                                ui.set_width(right);
                                 ui.spacing_mut().item_spacing.x = 8.0;
-                                start = form(ui);
+                                request = self.form(ui, tools, &mut fields);
                             });
                         });
                     });
+                    ui.add_space(24.0);
                 } else {
                     ui.set_max_width(width.min(NARROW));
+                    header(ui, fields.preferences);
                     introduction(ui, &name, false);
                     ui.add_space(8.0);
-                    start = form(ui);
+                    request = self.form(ui, tools, &mut fields);
                 }
             });
-        start
+        request
     }
 
-    fn form(
-        &mut self,
-        ui: &mut Ui,
-        tools: &Tools,
-        connection: &mut Connection,
-        profile: &mut Profile,
-        photo: Option<&TextureHandle>,
-    ) -> bool {
+    /// Algo que la persona tiene que saber antes de empezar.
+    pub fn warn(&mut self, text: String) {
+        self.failed = Some(text);
+    }
+
+    /// Al empezar, la carpeta elegida queda creada.
+    fn start_in(&mut self, preferences: &Preferences) -> Option<Request> {
+        self.failed = place::prepare(preferences.folder_text()).err();
+        self.failed.is_none().then_some(Request::Start)
+    }
+
+    fn form(&mut self, ui: &mut Ui, tools: &Tools, fields: &mut Fields<'_>) -> Option<Request> {
         let frame = Frame::new()
             .fill(colors().card)
             .stroke(Stroke::new(1.0, colors().line))
             .corner_radius(10)
-            .inner_margin(Margin::same(20));
+            .inner_margin(Margin::same(24));
         frame
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
+                ui.spacing_mut().interact_size.y = 34.0;
                 if let Some(signin) = &mut self.signin {
                     match signin.show(ui, tools) {
                         Outcome::Pending => {}
                         Outcome::Done => {
                             self.signin = None;
-                            connection.check(ui.ctx(), tools);
+                            fields.connection.check(ui.ctx(), tools);
                         }
                         Outcome::Cancelled => self.signin = None,
                     }
-                    return false;
+                    return None;
                 }
-                self.account(ui, tools, connection, photo);
-                ui.add_space(6.0);
+                self.account(ui, tools, fields.connection, fields.photo);
+                ui.add_space(8.0);
                 let hint = t!("welcome.name_hint");
                 let label = t!("welcome.name");
+                let profile = &mut *fields.profile;
                 let name = style::labeled_field(ui, "tu nombre", label, &mut profile.name, &hint);
                 if name.changed() {
                     profile.typed = !profile.name.trim().is_empty();
                 }
-                ui.add_space(6.0);
+                ui.add_space(8.0);
+                let pick = fields.preferences.folder_field(ui);
+                if let Some(failed) = &self.failed {
+                    ui.colored_label(colors().error, failed);
+                }
+                ui.add_space(8.0);
+                fields.preferences.theme_picker(ui);
+                ui.add_space(8.0);
                 self.requirements(ui);
-                ui.add_space(6.0);
-                ui.label(t!("welcome.privacy"));
-                ui.add_space(6.0);
-                self.finish(ui, tools, connection)
+                ui.add_space(8.0);
+                privacy(ui);
+                ui.add_space(8.0);
+                let start = self.finish(ui, tools, fields);
+                if pick {
+                    Some(Request::PickFolder)
+                } else if start {
+                    self.start_in(fields.preferences)
+                } else {
+                    None
+                }
             })
             .inner
     }
@@ -162,11 +203,16 @@ impl Welcome {
         photo: Option<&TextureHandle>,
     ) {
         if let Some(account) = connection.account() {
-            ui.horizontal(|ui| {
-                style::avatar(ui, photo, account.display_name(), 44.0);
+            account_box(ui, colors().line, |ui| {
+                style::avatar(ui, photo, account.display_name(), 48.0);
                 ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 2.0;
+                    ui.add_space(4.0);
                     ui.label(style::strong(account.display_name()).size(16.0));
-                    ui.label(t!("welcome.on_github", login = account.login));
+                    ui.label(
+                        RichText::new(t!("welcome.on_github", login = account.login))
+                            .color(colors().muted),
+                    );
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.colored_label(colors().ok, t!("welcome.connected"));
@@ -194,7 +240,9 @@ impl Welcome {
                 }
             }
             _ => {
-                ui.label(t!("welcome.connect_why"));
+                ui.vertical_centered(|ui| {
+                    ui.label(RichText::new(t!("welcome.connect_why")).color(colors().muted));
+                });
             }
         }
     }
@@ -238,16 +286,29 @@ impl Welcome {
         }
     }
 
-    fn finish(&mut self, ui: &mut Ui, tools: &Tools, connection: &mut Connection) -> bool {
+    fn finish(&mut self, ui: &mut Ui, tools: &Tools, fields: &Fields<'_>) -> bool {
+        let connection = &fields.connection;
         let complete = self.has_everything();
-        let can_start = complete && connection.account().is_some();
+        let folder_is_fine = fields.preferences.folder_problem().is_none();
+        let can_start = complete && connection.account().is_some() && folder_is_fine;
         let busy = self.checking.is_some();
         let mut start = false;
         ui.horizontal(|ui| {
-            start = style::primary(ui, can_start, t!("welcome.start")).clicked();
+            let count = if complete { 1.0 } else { 2.0 };
+            let width = (ui.available_width() - 8.0 * (count - 1.0)) / count;
+            ui.spacing_mut().interact_size = vec2(width, 40.0);
+            start = ui
+                .allocate_ui_with_layout(
+                    vec2(width, 40.0),
+                    Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| style::primary(ui, can_start, t!("welcome.start")).clicked(),
+                )
+                .inner;
             if !complete {
                 let again = Button::new(style::strong(t!("welcome.check_again")));
-                if ui.add_enabled(!busy, again).clicked() {
+                let size = vec2(width, 40.0);
+                let again = ui.add_enabled_ui(!busy, |ui| ui.add_sized(size, again));
+                if again.inner.clicked() {
                     self.check(ui.ctx(), tools);
                 }
             }
@@ -262,12 +323,49 @@ impl Welcome {
                     t!("welcome.install_and_check")
                 )
             }
-            _ if !can_start => t!("welcome.connect_to_start").into_owned(),
+            _ if connection.account().is_none() => t!("welcome.connect_to_start").into_owned(),
+            _ if !folder_is_fine => t!("welcome.choose_folder").into_owned(),
             _ => return start,
         };
         ui.colored_label(colors().warn, why);
         start
     }
+}
+
+/// El recuadro de la cuenta de GitHub.
+pub fn account_box(ui: &mut Ui, line: Color32, content: impl FnOnce(&mut Ui)) {
+    Frame::new()
+        .stroke(Stroke::new(1.0, line))
+        .corner_radius(8)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                content(ui);
+            });
+        });
+}
+
+/// Que lo de la persona no sale de su computador.
+pub fn privacy(ui: &mut Ui) {
+    ui.horizontal_top(|ui| {
+        let (place, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+        Icon::Lock.paint(ui.painter(), place, colors().accent);
+        let text = RichText::new(t!("welcome.privacy")).color(colors().muted);
+        ui.add(egui::Label::new(text).wrap());
+    });
+}
+
+/// El nombre de la app y el idioma.
+fn header(ui: &mut Ui, preferences: &mut Preferences) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("RepoDeck").size(22.0).color(colors().brand));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            preferences.language_choices(ui);
+        });
+    });
+    ui.add_space(16.0);
 }
 
 /// Revisa en otro hilo qué programas faltan.

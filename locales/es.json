@@ -11,17 +11,87 @@
     "detail": "Los nuevos se crean aquí. Puedes elegir otra cada vez.",
     "change": "Cambiar carpeta",
     "not_absolute": "Escribe la ruta completa, como ~/workspaces.",
-    "is_a_file": "%{path} es un archivo, no una carpeta.",
-    "no_write": "No se puede escribir en %{path}. Elige otra carpeta."
+    "is_a_file": "Esto es un archivo. Elige una carpeta.",
+    "no_write": "RepoDeck no puede escribir en esta carpeta."
   },
   "home": {
-    "tagline": "Claude Code sobre varios repositorios a la vez",
+    "tagline": "Cada uno reúne sus repos para que Claude trabaje en todos a la vez.",
+    "greeting": "Hola, %{name}. ¿En qué workspace seguimos?",
+    "greeting_anonymous": "¿En qué workspace seguimos?",
     "open": "Abrir workspace",
-    "create": "Crear workspace",
-    "create_title": "Carpeta del nuevo workspace",
-    "recents": "Recientes",
+    "create_title": "Carpeta para el workspace nuevo",
+    "open_other": "Abrir otra carpeta",
+    "settings": "Ajustes",
+    "settings_for": "Ajustes de %{name}",
+    "open_claude": "Abrir con Claude",
+    "card_open": "Abrir",
+    "go": "Ir",
+    "more": "Más opciones",
     "forget": "Quitar de recientes",
-    "pick_repos": "Elegir repos de GitHub"
+    "forget_detail": "La carpeta no se toca",
+    "repos": {
+      "one": "%{count} repo",
+      "other": "%{count} repos"
+    },
+    "path_and_repos": "%{path}, %{repos}",
+    "reading": "Leyendo los repos",
+    "no_changes": "Sin cambios locales",
+    "no_repos": "Todavía sin repos",
+    "files_changed": {
+      "one": "%{count} archivo cambiado",
+      "other": "%{count} archivos cambiados"
+    },
+    "lines_in": {
+      "one": "líneas en %{count} archivo",
+      "other": "líneas en %{count} archivos"
+    },
+    "missing_repos": {
+      "one": "falta %{count} repo",
+      "other": "faltan %{count} repos"
+    },
+    "files": {
+      "one": "%{count} archivo",
+      "other": "%{count} archivos"
+    },
+    "git_error": "error de Git",
+    "silent": "no respondió",
+    "not_cloned": "sin clonar",
+    "clean": "limpio",
+    "to_pull": "%{count} por traer",
+    "to_push": "%{count} por subir",
+    "create_card": "Crear workspace",
+    "create_card_detail": "Marca tus repos de GitHub y RepoDeck los clona en una carpeta, o parte de una que ya tengas.",
+    "pick_repos": "Elegir repos de GitHub",
+    "use_folder": "Usar una carpeta",
+    "empty_title": "Hola, %{name}. Armemos tu primer workspace",
+    "empty_title_anonymous": "Armemos tu primer workspace",
+    "empty_detail": "Es una carpeta que reúne varios repos para que Claude trabaje en todos a la vez.",
+    "from_github": "Desde GitHub",
+    "from_github_detail": "Marca tus repos en una lista y RepoDeck los clona en el workspace.",
+    "in_folder": "En una carpeta",
+    "in_folder_detail": "Usa una nueva o una que ya tengas. Tus archivos quedan igual.",
+    "have_one": "Ya tengo un workspace",
+    "have_one_detail": "Abre la carpeta que contiene su archivo workspace.repos.",
+    "open_folder": "Abrir carpeta",
+    "no_permission": "RepoDeck no puede leer esta carpeta",
+    "retry": "Reintentar",
+    "remove": "Quitar",
+    "no_manifest": "Le falta la lista de sus repos",
+    "convert": "Convertirla en workspace",
+    "broken_line": "tiene un error en la línea %{line}",
+    "broken": "tiene un error",
+    "gone": "No encontramos esta carpeta",
+    "gone_detail": "Quizás la moviste o le cambiaste el nombre.",
+    "find": "Buscarla",
+    "find_title": "¿Dónde quedó el workspace?",
+    "not_workspace_title": "La carpeta «%{name}» todavía no es un workspace",
+    "not_workspace_before": "Le falta",
+    "not_workspace_after": ", la lista de sus repos. Podemos crearla ahí mismo y tus archivos quedan igual.",
+    "choose_other": "Elegir otra",
+    "or_continue": "O sigue en uno de estos",
+    "container_title": "Cada workspace necesita su carpeta",
+    "container_name": "Nombre de la carpeta nueva, dentro de %{path}",
+    "create_folder": "Crear carpeta"
   },
   "sidebar": {
     "repos": "Repos",
@@ -130,7 +200,8 @@
       "body": "Las conversaciones se pueden retomar después. Si prefieres esperar, se actualiza cuando cierres RepoDeck.",
       "restart": "Reiniciar y actualizar",
       "stay": "Seguir trabajando"
-    }
+    },
+    "found": "Hay una versión nueva"
   },
   "skills": {
     "not_a_skill": "Esa carpeta no es una skill: le falta el archivo %{file}",
@@ -238,7 +309,7 @@
   "welcome": {
     "title": "Te damos la bienvenida",
     "hello": "Hola, %{name}",
-    "subtitle": "Deja RepoDeck a tu gusto antes de empezar.",
+    "subtitle": "Deja RepoDeck a tu gusto antes de empezar. Lo puedes cambiar cuando quieras.",
     "point_repos": "Junta tus repos",
     "point_repos_detail": "Un workspace reúne los que trabajas juntos.",
     "point_claude": "Abre Claude donde lo necesites",
@@ -259,7 +330,8 @@
     "install_and_check": "Instala lo que falta y vuelve a revisar.",
     "connect_to_start": "Conecta tu GitHub para empezar.",
     "privacy": "Todo esto queda en este computador. RepoDeck no lo guarda en ningún servidor.",
-    "start": "Empezar"
+    "start": "Empezar",
+    "choose_folder": "Elige otra carpeta para empezar."
   },
   "picker": {
     "title": "Agregar repos a %{name}",
@@ -842,6 +914,29 @@
       "one": "%{count} seguidor",
       "other": "%{count} seguidores"
     },
-    "not_connected": "GitHub sin conectar"
+    "not_connected": "GitHub sin conectar",
+    "settings": "Ajustes"
+  },
+  "settings_screen": {
+    "title": "Ajustes",
+    "name": "Tu nombre",
+    "expired": "Tu sesión de GitHub venció",
+    "save": "Guardar",
+    "delete": "Borrar mis datos de este computador"
+  },
+  "erase": {
+    "title": "¿Borrar tus datos de este computador?",
+    "deleted": "Se borra",
+    "deleted_profile": "Tu nombre, idioma y tema",
+    "deleted_folder": "La carpeta que elegiste",
+    "deleted_github": "Tu foto y usuario de GitHub",
+    "deleted_lists": "La lista de workspaces y de conversaciones",
+    "kept": "No se toca",
+    "kept_workspaces": "Tus workspaces y sus repos",
+    "kept_conversations": "Las conversaciones de Claude Code",
+    "kept_github": "Tu sesión de GitHub",
+    "then": "Después vuelves a la bienvenida.",
+    "confirm": "Borrar mis datos",
+    "failed": "No se pudo borrar todo. Sigue guardado: %{keys}."
   }
 }

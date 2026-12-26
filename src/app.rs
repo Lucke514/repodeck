@@ -2,24 +2,25 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use eframe::egui::{
-    self, Align, Button, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
-    TextureHandle, Ui,
-};
+use eframe::egui::{self, Context, Key, KeyboardShortcut, Modifiers, TextureHandle, Ui};
 use rust_i18n::t;
 
 use crate::claude::{self, Options, Place, Start};
 use crate::conversations::{Conversation, Conversations, now};
 use crate::github::{self, Connection, Failure, in_background};
-use crate::i18n;
+use crate::home::{self, Banner, Home};
 use crate::panel::{self, Panel};
+use crate::place;
+use crate::preferences::Preferences;
 use crate::profile::{self, Profile};
 use crate::publish::{self, Identity, Trouble};
 use crate::publish_dialog::{self, Publish, StateRequest};
+use crate::recents::Recents;
 use crate::repo_picker::{Picker, Request, UrlForm};
 use crate::scripts::Reviewed;
+use crate::settings::{self as preferences_screen, Settings};
 use crate::signin::{Outcome, SignIn};
 use crate::specs_view::{self, SpecsView};
 use crate::style;
@@ -36,24 +37,18 @@ use crate::work::{
     Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings,
     sidebar, tabs,
 };
-use crate::workspace::{NewRepo, Workspace, check_folders};
+use crate::workspace::{self, NewRepo, Problem, Workspace, check_folders};
 
-const MAX_RECENTS: usize = 8;
-const RECENTS_KEY: &str = "recents";
-const LANGUAGE_KEY: &str = "language";
 const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// Con menos espacio que esto, dos agentes no caben uno al lado del otro.
 const MIN_FOR_TWO: f32 = 760.0;
-
-/// Lo que se pide desde el inicio.
-enum HomeAction {
-    Pick { create: bool },
-    Open(PathBuf),
-    Forget(PathBuf),
-}
+/// Lo que se le da al disco para terminar de escribir, antes de mirar qué quedó.
+const WRITE_TIME: Duration = Duration::from_millis(500);
+/// Una clave que solo sirve para que `eframe` vuelva a escribir.
+const REWRITE_KEY: &str = "rewrite";
 
 /// Una ventana encima de la pantalla.
 enum Dialog {
@@ -85,30 +80,35 @@ enum Pending {
 
 type FirstCommit = (PathBuf, Vec<String>, Result<(), Trouble>);
 
-type PickFolder = Box<dyn FnMut(&str, bool) -> Option<PathBuf>>;
+type PickFolder = Box<dyn FnMut(&str, bool, Option<&Path>) -> Option<PathBuf>>;
 type PickFile = Box<dyn FnMut(&str, &[&str]) -> Option<PathBuf>>;
 type OpenFile = Box<dyn FnMut(&Path) -> std::io::Result<()>>;
 
 /// Lo que la app toma del computador. Las pruebas ponen lo suyo.
 pub struct Environment {
     pub tools: Tools,
-    /// Pide una carpeta, con un título y si se puede crear una nueva.
+    /// Pide una carpeta, con un título, si se puede crear una nueva y dónde partir.
     pub pick_folder: PickFolder,
     /// Pide un archivo, con un título y los tipos que sirven.
     pub pick_file: PickFile,
     /// Abre un archivo en el programa que la persona tiene para ese tipo.
     pub open_file: OpenFile,
+    /// Donde quedan los datos de la app, para revisar que un borrado se hizo.
+    pub data_file: Option<PathBuf>,
 }
 
 impl Default for Environment {
     fn default() -> Self {
         Self {
             tools: Tools::default(),
-            pick_folder: Box::new(|title, create| {
-                rfd::FileDialog::new()
+            pick_folder: Box::new(|title, create, start| {
+                let mut dialog = rfd::FileDialog::new()
                     .set_title(title)
-                    .set_can_create_directories(create)
-                    .pick_folder()
+                    .set_can_create_directories(create);
+                if let Some(start) = start {
+                    dialog = dialog.set_directory(start);
+                }
+                dialog.pick_folder()
             }),
             pick_file: Box::new(|title, kinds| {
                 rfd::FileDialog::new()
@@ -127,6 +127,7 @@ impl Default for Environment {
                 std::thread::spawn(move || child.wait());
                 Ok(())
             }),
+            data_file: eframe::storage_dir("repodeck").map(|dir| dir.join("app.ron")),
         }
     }
 }
@@ -168,9 +169,24 @@ pub struct App {
     /// En el inicio. Los de un workspace van en el suyo.
     error: Option<String>,
     quitting: bool,
-    recents: Vec<PathBuf>,
-    /// El que eligió la persona. Sin elección, la app sigue al sistema.
-    language: Option<String>,
+    recents: Recents,
+    /// Lo guardado: idioma, tema y carpeta para los workspaces.
+    preferences: Preferences,
+    home: Home,
+    /// El inicio está a la vista: al entrar se vuelve a leer.
+    at_home: bool,
+    /// Algo de una carpeta que el inicio pide resolver.
+    banner: Option<Banner>,
+    /// La carpeta que se movió, mientras se convierte en workspace la que se eligió.
+    moving: Option<PathBuf>,
+    /// Ajustes, si está abierto.
+    settings: Option<Settings>,
+    /// El botón al que vuelve el teclado al cerrar Ajustes.
+    opener: Option<egui::Id>,
+    /// Se borraron los datos y falta escribirlo.
+    erasing: bool,
+    /// Cuándo revisar lo que quedó escrito.
+    checking_erase: Option<Instant>,
     updater: Updater,
     reopen: Reopen,
 }
@@ -191,12 +207,8 @@ impl App {
         environment: Environment,
     ) -> Self {
         style::install(ctx, theme::Theme::default());
-        let recents = storage
-            .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
-            .unwrap_or_default();
-        let language: Option<String> =
-            storage.and_then(|storage| eframe::get_value(storage, LANGUAGE_KEY));
-        i18n::start(language.as_deref());
+        let preferences = Preferences::load(storage);
+        preferences.apply(ctx);
         let profile = Profile::load(storage);
         let welcome =
             (!profile::welcomed(storage)).then(|| Welcome::start(ctx, &environment.tools));
@@ -229,13 +241,21 @@ impl App {
             next_id: 0,
             error: None,
             quitting: false,
-            recents,
-            language,
+            recents: Recents::load(storage),
+            preferences,
+            home: Home::default(),
+            at_home: false,
+            banner: None,
+            moving: None,
+            settings: None,
+            opener: None,
+            erasing: false,
+            checking_erase: None,
             updater: Updater::new(ctx),
             reopen: Reopen::default(),
         };
         if let Some(path) = initial {
-            app.open(ctx, Workspace::open(&path));
+            app.open_path(ctx, &path);
         }
         app
     }
@@ -257,9 +277,8 @@ impl App {
         };
         self.error = None;
         self.all = false;
-        self.recents.retain(|path| *path != workspace.root);
-        self.recents.insert(0, workspace.root.clone());
-        self.recents.truncate(MAX_RECENTS);
+        self.banner = None;
+        self.recents.remember(&workspace.root);
         let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
         if let Some(index) = self.desks.iter().position(is_open) {
             self.front = Some(index);
@@ -389,28 +408,89 @@ impl App {
         }
     }
 
-    fn pick_folder(&mut self, ctx: &Context, create: bool) {
-        let title = if create {
-            t!("home.create_title")
+    /// Pide una carpeta. La ventana parte en la de los workspaces, o en la que se diga.
+    fn ask_folder(&mut self, title: &str, create: bool, start: Option<&Path>) -> Option<PathBuf> {
+        let folder = self.preferences.start_folder();
+        let start = start.and_then(place::nearest).or(folder.as_deref());
+        (self.environment.pick_folder)(title, create, start)
+    }
+
+    fn use_folder(&mut self, ctx: &Context) {
+        if let Some(path) = self.ask_folder(&t!("home.create_title"), true, None) {
+            self.create(ctx, path);
+        }
+    }
+
+    fn open_folder(&mut self, ctx: &Context) {
+        if let Some(path) = self.ask_folder(&t!("home.open"), false, None) {
+            self.open_path(ctx, &path);
+        }
+    }
+
+    /// Si es la carpeta que junta a los workspaces, y no uno de ellos.
+    fn is_container(&self, path: &Path) -> bool {
+        let real = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+        !path.join(workspace::MANIFEST).exists() && real(path) == real(&self.preferences.folder())
+    }
+
+    /// Abre la carpeta o, si todavía no es un workspace, lo explica. Responde si se abrió.
+    fn open_path(&mut self, ctx: &Context, path: &Path) -> bool {
+        if let Err(Problem::NotAWorkspace) = Workspace::probe(path) {
+            self.not_yet(path.to_owned(), None);
+            return false;
+        }
+        let result = Workspace::open(path);
+        let opened = result.is_ok();
+        if !opened {
+            self.home.retry(path);
+        }
+        self.open(ctx, result);
+        opened
+    }
+
+    fn not_yet(&mut self, path: PathBuf, moved_from: Option<PathBuf>) {
+        self.front = None;
+        self.error = None;
+        self.banner = Some(if self.is_container(&path) {
+            Banner::Container {
+                name: String::new(),
+            }
         } else {
-            t!("home.open")
+            Banner::NotWorkspace { path, moved_from }
+        });
+    }
+
+    /// Decir dónde quedó un workspace que ya no está donde estaba.
+    fn find(&mut self, ctx: &Context, from: PathBuf) {
+        let title = t!("home.find_title");
+        let Some(to) = self.ask_folder(&title, false, Some(&from)) else {
+            return;
         };
-        let picked = (self.environment.pick_folder)(&title, create);
-        if let Some(path) = picked {
-            if create {
-                self.create(ctx, path);
-            } else {
-                self.open(ctx, Workspace::open(&path));
+        match Workspace::probe(&to) {
+            Err(Problem::NotAWorkspace) => self.not_yet(to, Some(from)),
+            Err(_) => self.open(ctx, Workspace::open(&to)),
+            Ok(_) => {
+                self.banner = None;
+                self.error = None;
+                self.recents.relocate(&from, &to);
+                self.home.retry(&to);
             }
         }
     }
 
     fn create(&mut self, ctx: &Context, path: PathBuf) {
+        if self.is_container(&path) {
+            self.not_yet(path, None);
+            return;
+        }
         if self.is_nested(&path, || Pending::Create) {
             return;
         }
         match Workspace::create_listing(&path) {
             Ok((workspace, created)) => {
+                if let Some(from) = self.moving.take() {
+                    self.recents.relocate(&from, &workspace.root);
+                }
                 self.commit_first(ctx, workspace.root.clone(), created);
                 self.open(ctx, Ok(workspace));
             }
@@ -427,7 +507,7 @@ impl App {
     /// Con cambios sin guardar en un panel, se pregunta antes de hacer algo que lo cierre.
     fn may_leave(&mut self, action: Action) -> Option<Action> {
         let index = match &action {
-            Action::Close(target @ (Closing::App | Closing::Update)) => {
+            Action::Close(target @ (Closing::App | Closing::Update | Closing::Erase)) => {
                 let unsaved = |desk: &mut Desk| desk.leave(Action::Close(*target)).is_none();
                 let index = self.desks.iter_mut().position(unsaved);
                 self.front = index.or(self.front);
@@ -576,10 +656,6 @@ impl App {
             Action::Update(Press::Search) => self.updater.search(),
             Action::Update(Press::Install) => self.updater.install(),
             Action::Update(Press::Restart) => self.apply(ctx, Action::Close(Closing::Update)),
-            Action::SetLanguage(code) => {
-                i18n::set(&code);
-                self.language = Some(code);
-            }
         }
     }
 
@@ -618,6 +694,7 @@ impl App {
                 };
             }
             Closing::Workspace(_) => {}
+            Closing::Erase => self.erase(ctx),
             Closing::App | Closing::Update => {
                 if target == Closing::Update {
                     let root = self.desk().map(|desk| desk.workspace.root.clone());
@@ -663,9 +740,21 @@ impl App {
         let mut written = Vec::new();
         if target.is_none() {
             if picker.place.is_none() {
-                picker.place = (self.environment.pick_folder)(&t!("home.create_title"), true);
+                let start = self.preferences.start_folder();
+                let title = t!("home.create_title");
+                picker.place = (self.environment.pick_folder)(&title, true, start.as_deref());
             }
             let Some(place) = picker.place.clone() else {
+                return;
+            };
+            if self.is_container(&place) {
+                if let Some(picker) = &mut self.picker {
+                    picker.error = Some(t!("home.container_title").into_owned());
+                    picker.place = None;
+                }
+                return;
+            }
+            let Some(picker) = &mut self.picker else {
                 return;
             };
             // Antes de escribir nada: la carpeta puede tener ya otras cosas.
@@ -1030,78 +1119,229 @@ impl App {
     }
 
     fn show_home(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
-        let mut asked = None;
-        egui::CentralPanel::default().show(ui, |ui| self.home(ui, actions, &mut asked));
-        let ctx = ui.ctx().clone();
-        match asked {
-            Some(HomeAction::Pick { create }) => self.pick_folder(&ctx, create),
-            Some(HomeAction::Open(path)) => self.open(&ctx, Workspace::open(&path)),
-            Some(HomeAction::Forget(path)) => self.recents.retain(|recent| *recent != path),
-            None => {}
+        let open: Vec<&Path> = self
+            .desks
+            .iter()
+            .map(|desk| desk.workspace.root.as_path())
+            .collect();
+        let folder = self.preferences.folder();
+        let contents = home::Contents {
+            recents: &self.recents,
+            name: &self.profile.name,
+            photo: self.photo.as_ref(),
+            open: &open,
+            banner: self.banner.as_mut(),
+            folder: &folder,
+            error: self.error.as_deref(),
+        };
+        let frame = egui::Frame::new().fill(colors().panel);
+        let request = egui::CentralPanel::default()
+            .frame(frame)
+            .show(ui, |ui| {
+                self.home.show(
+                    ui,
+                    contents,
+                    |ui| self.preferences.language_list(ui),
+                    |ui| update_notice(ui, &self.updater, actions),
+                )
+            })
+            .inner;
+        if let Some(request) = request {
+            let ctx = ui.ctx().clone();
+            self.answer_home(&ctx, request, actions);
+            ctx.request_repaint();
         }
     }
 
-    fn home(&self, ui: &mut Ui, actions: &mut Vec<Action>, asked: &mut Option<HomeAction>) {
-        let top = ui.available_height() * 0.2;
-        let bar = ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                language_picker(ui, actions);
-                update_notice(ui, &self.updater, actions);
-            });
-        });
-        ui.add_space(top - bar.response.rect.height());
-        ui.vertical_centered(|ui| {
-            ui.heading(RichText::new("RepoDeck").size(28.0).color(colors().brand));
-            ui.label(t!("home.tagline"));
-            ui.add_space(20.0);
-            if ui
-                .add_sized([240.0, 32.0], Button::new(t!("home.open")))
-                .clicked()
-            {
-                *asked = Some(HomeAction::Pick { create: false });
+    fn answer_home(&mut self, ctx: &Context, request: home::Request, actions: &mut Vec<Action>) {
+        match request {
+            home::Request::Open(path) => {
+                self.open_path(ctx, &path);
             }
-            if ui
-                .add_sized([240.0, 32.0], Button::new(t!("home.create")))
-                .clicked()
-            {
-                *asked = Some(HomeAction::Pick { create: true });
-            }
-            if ui
-                .add_sized([240.0, 32.0], Button::new(t!("home.pick_repos")))
-                .clicked()
-            {
-                actions.push(Action::PickRepos);
-            }
-            if let Some(error) = &self.error {
-                ui.add_space(12.0);
-                ui.colored_label(colors().error, error);
-            }
-            if !self.recents.is_empty() {
-                ui.add_space(24.0);
-                ui.weak(t!("home.recents"));
-                for path in &self.recents {
-                    let link = ui.link(path.display().to_string());
-                    if link.clicked() {
-                        *asked = Some(HomeAction::Open(path.clone()));
-                    }
-                    link.context_menu(|ui| {
-                        if ui.button(t!("home.forget")).clicked() {
-                            *asked = Some(HomeAction::Forget(path.clone()));
-                            ui.close();
-                        }
+            home::Request::Claude(path) => {
+                if self.open_path(ctx, &path)
+                    && let Some(desk) = self.desk()
+                {
+                    actions.push(Action::StartClaude {
+                        place: desk.place(None),
+                        options: Options::default(),
+                        start: Start::New(String::new()),
                     });
                 }
             }
-        });
-        egui::Panel::bottom("version")
-            .show_separator_line(false)
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    let press = update_view::version_row(ui, &self.updater);
-                    actions.extend(press.map(Action::Update));
-                });
-                ui.add_space(6.0);
-            });
+            home::Request::Forget(path) => self.recents.forget(&path),
+            home::Request::Find(from) => self.find(ctx, from),
+            home::Request::Convert(path) => {
+                self.moving = match self.banner.take() {
+                    Some(Banner::NotWorkspace { moved_from, .. }) => moved_from,
+                    _ => None,
+                };
+                self.create(ctx, path);
+            }
+            home::Request::Retry(path) => self.home.retry(&path),
+            home::Request::PickRepos => actions.push(Action::PickRepos),
+            home::Request::UseFolder => self.use_folder(ctx),
+            home::Request::OpenFolder => self.open_folder(ctx),
+            home::Request::Settings(opener) => self.open_settings(ctx, Some(opener)),
+            home::Request::ChooseOther => match self.banner.take() {
+                Some(Banner::Container { .. }) => self.use_folder(ctx),
+                Some(Banner::NotWorkspace {
+                    moved_from: Some(from),
+                    ..
+                }) => self.find(ctx, from),
+                _ => self.open_folder(ctx),
+            },
+            home::Request::CreateInside => {
+                let Some(Banner::Container { name }) = &self.banner else {
+                    return;
+                };
+                let path = self.preferences.folder().join(name.trim());
+                if let Err(err) = place::prepare(&path.to_string_lossy()) {
+                    self.error = Some(err);
+                    return;
+                }
+                self.banner = None;
+                self.create(ctx, path);
+            }
+        }
+    }
+
+    fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
+        self.card = None;
+        self.opener = opener;
+        self.settings = Some(Settings::open(
+            ctx,
+            &self.environment.tools,
+            &mut self.connection,
+            &self.profile,
+            &self.preferences,
+        ));
+    }
+
+    /// Vuelve a donde estaba la persona, con lo guardado.
+    fn close_settings(&mut self, ctx: &Context) -> Option<Settings> {
+        let settings = self.settings.take()?;
+        self.preferences.apply(ctx);
+        if let Some(opener) = self.opener.take() {
+            ctx.memory_mut(|memory| memory.request_focus(opener));
+        }
+        ctx.request_repaint();
+        Some(settings)
+    }
+
+    fn show_settings(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(settings) = &mut self.settings else {
+            return;
+        };
+        let shown = preferences_screen::Shown {
+            tools: &self.environment.tools,
+            connection: &mut self.connection,
+            profile: &self.profile,
+            photo: self.photo.as_ref(),
+            updater: &self.updater,
+        };
+        match settings.show(ctx, shown) {
+            None => {}
+            Some(preferences_screen::Request::Cancel) => {
+                self.close_settings(ctx);
+            }
+            Some(preferences_screen::Request::Save) => {
+                self.preferences = settings.preferences.clone();
+                let name = settings.name.clone();
+                self.rename(name);
+                self.close_settings(ctx);
+            }
+            Some(preferences_screen::Request::PickFolder) => {
+                let start = settings.preferences.start_folder();
+                let title = t!("folder.label");
+                let picked = (self.environment.pick_folder)(&title, true, start.as_deref());
+                if let Some(path) = picked {
+                    settings.preferences.set_folder(&path);
+                }
+            }
+            Some(preferences_screen::Request::Update(press)) => actions.push(Action::Update(press)),
+            Some(preferences_screen::Request::Erase) => {
+                // Sin Ajustes encima: un panel con cambios o un agente pueden tener que preguntar.
+                self.close_settings(ctx);
+                actions.push(Action::Close(Closing::Erase));
+            }
+        }
+    }
+
+    /// Un nombre vacío deja el de GitHub.
+    fn rename(&mut self, name: String) {
+        if name == self.profile.name {
+            return;
+        }
+        self.profile.typed = !name.trim().is_empty();
+        self.profile.name = match self.connection.account() {
+            Some(account) if !self.profile.typed => account.display_name().to_owned(),
+            _ => name,
+        };
+    }
+
+    /// Deja la app como recién instalada. Los workspaces, sus repos, las conversaciones de Claude
+    /// Code y la sesión de `gh` no se tocan.
+    fn erase(&mut self, ctx: &Context) {
+        self.desks.clear();
+        self.forms.clear();
+        self.front = None;
+        self.all = false;
+        self.aside = None;
+        self.card = None;
+        self.picker = None;
+        self.publish = None;
+        self.nested = None;
+        self.unsigned = None;
+        self.accepted = None;
+        self.committing = None;
+        self.url_form = UrlForm::default();
+        self.error = None;
+        self.banner = None;
+        self.moving = None;
+        self.recents = Recents::default();
+        self.conversations = Conversations::default();
+        self.reviewed = Reviewed::default();
+        self.profile = Profile::default();
+        self.photo = None;
+        self.loading_photo = None;
+        self.connection = Connection::default();
+        self.preferences = Preferences::default();
+        self.preferences.apply(ctx);
+        self.home = Home::default();
+        self.welcome = Some(Welcome::start(ctx, &self.environment.tools));
+        self.erasing = true;
+        ctx.request_repaint();
+    }
+
+    /// Escribe el borrado en el momento y, al rato, mira si quedó algo.
+    fn finish_erasing(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
+        if std::mem::take(&mut self.erasing) {
+            if let Some(storage) = frame.storage_mut() {
+                eframe::App::save(self, storage);
+                storage.remove_string(REWRITE_KEY);
+                storage.flush();
+            }
+            self.checking_erase = Some(Instant::now() + WRITE_TIME);
+        }
+        let Some(at) = self.checking_erase else {
+            return;
+        };
+        let now = Instant::now();
+        if now < at {
+            ctx.request_repaint_after(at - now);
+            return;
+        }
+        self.checking_erase = None;
+        let Some(file) = &self.environment.data_file else {
+            return;
+        };
+        let left = keys_left(file);
+        if let Some(welcome) = &mut self.welcome
+            && !left.is_empty()
+        {
+            welcome.warn(t!("erase.failed", keys = left.join(", ")).into_owned());
+        }
     }
 
     /// Dos agentes, uno al lado del otro.
@@ -1152,10 +1392,10 @@ impl App {
         profile: &Profile,
         photo: Option<&TextureHandle>,
         card: Option<&mut Card>,
-        actions: &mut Vec<Action>,
+        preferences: &mut Preferences,
     ) -> Option<profile_card::Request> {
         style::trailing(ui, |ui| {
-            language_picker(ui, actions);
+            preferences.language_list(ui);
             let width = ui.available_width();
             profile_card::show(ui, width, profile, photo, card)
         })
@@ -1179,7 +1419,8 @@ impl App {
                 let mut footer = |ui: &mut Ui, actions: &mut Vec<Action>| {
                     update_notice(ui, updater, actions);
                     let (photo, card) = (self.photo.as_ref(), self.card.as_mut());
-                    asked = Self::footer(ui, &self.profile, photo, card, actions);
+                    let preferences = &mut self.preferences;
+                    asked = Self::footer(ui, &self.profile, photo, card, preferences);
                 };
                 sidebar::show(ui, desk, &mut footer, actions);
             });
@@ -1193,6 +1434,7 @@ impl App {
                 let signin = SignIn::start(ui.ctx(), &self.environment.tools);
                 self.dialog = Some(Dialog::SignIn(signin));
             }
+            Some(profile_card::Request::Settings) => self.open_settings(ui.ctx(), None),
             None => {}
         }
         let frame = egui::Frame::new().fill(colors().panel);
@@ -1370,32 +1612,41 @@ impl App {
         }
     }
 
-    fn show_welcome(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+    fn show_welcome(&mut self, ui: &mut Ui) {
         let Some(welcome) = &mut self.welcome else {
             return;
         };
-        let start = egui::CentralPanel::default()
-            .show(ui, |ui| {
-                welcome.show(
-                    ui,
-                    &self.environment.tools,
-                    &mut self.connection,
-                    &mut self.profile,
-                    self.photo.as_ref(),
-                    |ui| language_picker(ui, actions),
-                )
-            })
+        let fields = welcome::Fields {
+            connection: &mut self.connection,
+            profile: &mut self.profile,
+            photo: self.photo.as_ref(),
+            preferences: &mut self.preferences,
+        };
+        let request = egui::CentralPanel::default()
+            .show(ui, |ui| welcome.show(ui, &self.environment.tools, fields))
             .inner;
-        if start {
-            self.welcome = None;
+        match request {
+            Some(welcome::Request::Start) => {
+                self.welcome = None;
+                ui.ctx().request_repaint();
+            }
+            Some(welcome::Request::PickFolder) => {
+                let title = t!("folder.label");
+                if let Some(path) = self.ask_folder(&title, true, None) {
+                    self.preferences.set_folder(&path);
+                }
+            }
+            None => {}
         }
     }
 }
 
 impl eframe::App for App {
-    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &Context, frame: &mut eframe::Frame) {
         self.receive(ctx);
+        self.finish_erasing(ctx, frame);
         let is_free = self.dialog.is_none()
+            && self.settings.is_none()
             && !self.has_unsaved()
             && closing::interrupted(&self.desks, Closing::Update).is_empty();
         if self.updater.poll() && is_free {
@@ -1443,10 +1694,21 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
+        let at_home = self.welcome.is_none()
+            && (self.front.is_none() && !(self.all && !self.desks.is_empty()));
+        let returned = ctx.input(|i| {
+            let focused = |event: &egui::Event| matches!(event, egui::Event::WindowFocused(true));
+            i.events.iter().any(focused)
+        });
+        if at_home && (!self.at_home || returned) {
+            self.home.reread();
+        }
+        self.at_home = at_home;
         if self.welcome.is_some() {
-            self.show_welcome(ui, &mut actions);
+            self.show_welcome(ui);
         } else {
             let interactive = self.dialog.is_none()
+                && self.settings.is_none()
                 && self.picker.is_none()
                 && self.publish.is_none()
                 && self.nested.is_none()
@@ -1470,6 +1732,7 @@ impl eframe::App for App {
                 Some(index) => self.show_desk(ui, index, interactive, &mut actions),
                 None => self.show_home(ui, &mut actions),
             }
+            self.show_settings(&ctx, &mut actions);
             self.show_picker(&ctx);
             self.show_publish(&ctx, &mut actions);
             self.workspace_dialogs(&ctx);
@@ -1482,15 +1745,34 @@ impl eframe::App for App {
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
-        eframe::set_value(storage, RECENTS_KEY, &self.recents);
-        if let Some(language) = &self.language {
-            eframe::set_value(storage, LANGUAGE_KEY, language);
-        }
+        self.recents.save(storage);
+        self.preferences.save(storage);
         self.profile.save(storage);
         self.conversations.save(storage);
-        eframe::set_value(storage, REVIEWED_KEY, &self.reviewed);
+        if self.reviewed.is_empty() {
+            storage.remove_string(REVIEWED_KEY);
+        } else {
+            eframe::set_value(storage, REVIEWED_KEY, &self.reviewed);
+        }
         profile::save_welcomed(storage, self.welcome.is_none());
     }
+}
+
+/// Lo que sigue escrito de la persona, después de un borrado.
+fn keys_left(file: &Path) -> Vec<&'static str> {
+    let Ok(text) = std::fs::read_to_string(file) else {
+        // Sin archivo no queda nada. Si no se puede leer, no hay cómo saber qué quedó.
+        return Vec::new();
+    };
+    let others = [REVIEWED_KEY];
+    crate::recents::KEYS
+        .into_iter()
+        .chain(crate::preferences::KEYS)
+        .chain(crate::profile::KEYS)
+        .chain([crate::conversations::KEY])
+        .chain(others)
+        .filter(|key| text.contains(&format!("\"{key}\":")))
+        .collect()
 }
 
 /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
@@ -1529,7 +1811,7 @@ fn show_panel(
             actions.extend(desk.after_panel.take());
         }
         Some(panel::Request::PickFolder(title)) => {
-            panel.picked((environment.pick_folder)(&title, false));
+            panel.picked((environment.pick_folder)(&title, false, None));
         }
         Some(panel::Request::PickFile(title, kinds)) => {
             panel.picked((environment.pick_file)(&title, kinds));
@@ -1555,29 +1837,4 @@ fn load_photo(ctx: &Context, profile: &Profile) -> Option<TextureHandle> {
     let size = [photo.width() as usize, photo.height() as usize];
     let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &photo);
     Some(ctx.load_texture("foto", pixels, egui::TextureOptions::LINEAR))
-}
-
-/// Muestra el idioma en uso y, al abrirlo, los que trae la app, cada uno con su propio nombre.
-fn language_picker(ui: &mut Ui, actions: &mut Vec<Action>) {
-    let current = i18n::current();
-    let mut chosen_by_keyboard = false;
-    let picker = egui::ComboBox::from_id_salt("idioma")
-        .selected_text(i18n::name(&current))
-        .show_ui(ui, |ui| {
-            for code in i18n::available() {
-                if ui
-                    .selectable_label(code == current, i18n::name(&code))
-                    .clicked()
-                {
-                    chosen_by_keyboard = !ui.input(|i| i.pointer.any_click());
-                    actions.push(Action::SetLanguage(code));
-                }
-            }
-        })
-        .response
-        .on_hover_text(t!("language.label"));
-    if chosen_by_keyboard {
-        // La opción desaparece con la lista; sin esto, el foco se iría a la terminal.
-        picker.request_focus();
-    }
 }

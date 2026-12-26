@@ -158,12 +158,13 @@ impl Computer {
         let picks = self.picks.clone();
         Environment {
             tools: self.tools(),
-            pick_folder: Box::new(move |_, _| {
+            pick_folder: Box::new(move |_, _, _| {
                 let mut picks = picks.lock().unwrap();
                 (!picks.is_empty()).then(|| picks.remove(0))
             }),
             pick_file: Box::new(|_, _| None),
             open_file: Box::new(|_| Ok(())),
+            data_file: None,
         }
     }
 

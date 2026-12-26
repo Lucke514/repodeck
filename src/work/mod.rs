@@ -78,7 +78,6 @@ pub enum Action {
     /// Iniciar Git o publicar el workspace.
     Workspace(StateRequest),
     Update(Press),
-    SetLanguage(String),
 }
 
 /// Cierres que pueden interrumpir a alguien.
@@ -90,6 +89,8 @@ pub enum Closing {
     App,
     /// Cerrar y abrir la versión que se acaba de instalar.
     Update,
+    /// Cerrar todo para borrar los datos de la persona.
+    Erase,
 }
 
 /// Lo que se ve a la derecha de la barra lateral.

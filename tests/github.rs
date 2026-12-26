@@ -155,10 +155,10 @@ fn the_welcome_connects_the_account_and_shows_once() {
     expect(&mut again, "Lo que necesitas instalado");
 
     click(&mut harness, "Empezar");
-    expect(&mut harness, "Abrir workspace");
+    expect(&mut harness, "Abrir carpeta");
     save(&mut harness, &mut saved);
     let mut again = open(&computer, &saved, None);
-    expect(&mut again, "Abrir workspace");
+    expect(&mut again, "Abrir carpeta");
     assert!(!has(&again, "Empezar"));
 }
 
@@ -562,7 +562,7 @@ fn an_answer_for_a_closed_workspace_is_dropped() {
     click(&mut harness, "Cancelar");
     click(&mut harness, "Cerrar ws");
     computer.will_pick(&second);
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     expect(&mut harness, "otro");
     computer.set("slow", false);
     harness.run_steps(20);

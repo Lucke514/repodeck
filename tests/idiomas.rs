@@ -85,6 +85,10 @@ fn only_in(code: &str, other: &str) -> Vec<String> {
 fn assert_no_spanish(harness: &Harness<'_, App>) {
     let spanish = only_in("es", "en");
     for text in on_screen(harness) {
+        // Cada idioma se ofrece con su propio nombre.
+        if text == "Español" {
+            continue;
+        }
         let leftover = spanish.iter().find(|part| text.contains(*part));
         assert_eq!(leftover, None, "quedó en español: «{text}»");
     }
@@ -100,18 +104,14 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
 
     // Inicio, con recientes y con el error de una carpeta que no es un workspace.
     let mut harness = app(&saved, Some(dir.path().to_owned()), SIZE);
-    for label in ["Open workspace", "Create workspace", "Recent"] {
+    for label in ["Open another folder", "Create workspace", "Use a folder"] {
         expect(&mut harness, label);
     }
-    let error = format!(
-        "{} isn't a workspace: workspace.repos is missing",
-        dir.path().canonicalize().unwrap().display()
-    );
-    expect(&mut harness, &error);
+    let name = dir.path().file_name().unwrap().to_string_lossy();
+    let title = format!("The “{name}” folder isn't a workspace yet");
+    expect(&mut harness, &title);
     assert_no_spanish(&harness);
-    let recent = root.display().to_string();
-    harness.get_by_label(&recent).click_secondary();
-    harness.run_steps(3);
+    click(&mut harness, "More options");
     expect(&mut harness, "Remove from recent");
     assert_no_spanish(&harness);
 
@@ -182,12 +182,25 @@ fn the_github_screens_are_translated_and_fit() {
             if code == "en" {
                 assert_no_spanish(harness);
             }
-            let shown: Vec<_> = buttons(harness, window)
-                .into_iter()
-                .filter(|(text, _)| keys.iter().any(|key| texts[*key] == *text))
-                .collect();
-            assert_eq!(shown.len(), keys.len(), "{code}: {shown:?}");
-            assert_buttons_fit(&code, window, &shown);
+            let find = |harness: &Harness<'_, App>, area| -> Vec<_> {
+                buttons(harness, area)
+                    .into_iter()
+                    .filter(|(text, _)| keys.iter().any(|key| texts[*key] == *text))
+                    .collect()
+            };
+            let all = find(harness, Rect::EVERYTHING);
+            assert_eq!(all.len(), keys.len(), "{code}: {all:?}");
+            assert_buttons_fit(&code, Rect::EVERYTHING, &all);
+            // Lo que no cabe de una vez se alcanza bajando, y entonces se ve entero.
+            for key in keys {
+                harness.get_by_label(&texts[*key]).scroll_to_me();
+                harness.run_steps(4);
+                let shown: Vec<_> = find(harness, window)
+                    .into_iter()
+                    .filter(|(text, _)| *text == texts[*key])
+                    .collect();
+                assert_buttons_fit(&code, window, &shown);
+            }
         };
 
         let mut first = Saved::first_time();

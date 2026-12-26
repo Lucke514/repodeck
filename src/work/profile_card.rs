@@ -3,8 +3,8 @@
 use std::sync::mpsc::Receiver;
 
 use eframe::egui::{
-    self, Context, FontId, Popup, PopupCloseBehavior, RectAlign, Response, RichText, Sense,
-    TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2,
+    self, Align, Context, FontId, Layout, Popup, PopupCloseBehavior, RectAlign, Response, RichText,
+    Sense, TextFormat, TextWrapMode, TextureHandle, Ui, WidgetInfo, accesskit::Role, pos2,
     text::LayoutJob, vec2,
 };
 use rust_i18n::t;
@@ -40,6 +40,8 @@ pub enum Request {
     Close,
     /// Iniciar sesión en GitHub de nuevo.
     Connect,
+    /// Abrir Ajustes.
+    Settings,
 }
 
 /// El botón con la foto y el usuario y, sobre él, la tarjeta si está abierta.
@@ -76,8 +78,8 @@ pub fn show(
             style::apply(ui);
             ui.set_width(284.0);
             ui.spacing_mut().item_spacing.y = 14.0;
-            if content(ui, profile, photo, card.answer.as_ref()) {
-                request = Some(Request::Connect);
+            if let Some(asked) = content(ui, profile, photo, card.answer.as_ref()) {
+                request = Some(asked);
             }
         });
     if !open && request.is_none() {
@@ -125,13 +127,13 @@ fn button(
     response.on_hover_text(t!("profile.see"))
 }
 
-/// Lo guardado y, cuando llega, lo que respondió GitHub. Responde si pidió conectarse.
+/// Lo guardado y, cuando llega, lo que respondió GitHub. Responde lo que pidió la persona.
 fn content(
     ui: &mut Ui,
     profile: &Profile,
     photo: Option<&TextureHandle>,
     answer: Option<&Result<Details, Failure>>,
-) -> bool {
+) -> Option<Request> {
     ui.horizontal(|ui| {
         style::avatar(ui, photo, &profile.name, 56.0);
         ui.add_space(6.0);
@@ -146,7 +148,7 @@ fn content(
             }
         });
     });
-    let mut connect = false;
+    let mut asked = None;
     match answer {
         None => {
             ui.horizontal(|ui| {
@@ -157,16 +159,28 @@ fn content(
         Some(Ok(details)) => facts(ui, details),
         Some(Err(failure)) => {
             ui.label(failure.message());
-            connect = style::primary(ui, true, t!("profile.connect_again")).clicked();
+            if style::primary(ui, true, t!("profile.connect_again")).clicked() {
+                asked = Some(Request::Connect);
+            }
         }
     }
-    if let Some(login) = &profile.login
-        && style::wide(ui, false, None, t!("profile.see_on_github")).clicked()
-    {
-        let url = format!("https://{HOST}/{login}");
-        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-    }
-    connect
+    ui.horizontal(|ui| {
+        ui.spacing_mut().interact_size.y = 34.0;
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if style::secondary(ui, t!("profile.settings")).clicked() {
+                asked = Some(Request::Settings);
+            }
+            if let Some(login) = &profile.login {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if style::wide(ui, false, None, t!("profile.see_on_github")).clicked() {
+                        let url = format!("https://{HOST}/{login}");
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                    }
+                });
+            }
+        });
+    });
+    asked
 }
 
 fn facts(ui: &mut Ui, details: &Details) {

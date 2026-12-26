@@ -16,7 +16,7 @@ pub fn interrupted(desks: &[Desk], target: Closing) -> Vec<&Session> {
         sessions.filter(move |session| match target {
             Closing::Session(id) => session.id == id,
             Closing::Workspace(closed) => closed == index,
-            Closing::App | Closing::Update => true,
+            Closing::App | Closing::Update | Closing::Erase => true,
         })
     });
     let is_cut = |session: &&Session| match target {

@@ -351,7 +351,7 @@ fn a_build_from_source_points_to_git() {
 }
 
 #[test]
-fn home_shows_the_version_and_searches_on_request() {
+fn settings_show_the_version_and_search_on_request() {
     let dir = tempfile::tempdir().unwrap();
     let github = GitHub::start("0.1.0", Trick::None);
     let mut harness = comun::app(&Saved::with_language("es"), None, [760.0, 460.0]);
@@ -360,9 +360,12 @@ fn home_shows_the_version_and_searches_on_request() {
         .state_mut()
         .watch_updates(channel, false, Reopen::default());
     harness.step();
+    comun::click(&mut harness, "Ajustes");
     harness.get_by_label("RepoDeck 0.1.0");
-    harness.get_by_label("Buscar actualizaciones").click();
-    harness.step();
+    harness
+        .get_by_label("Buscar actualizaciones")
+        .scroll_to_me();
+    comun::click(&mut harness, "Buscar actualizaciones");
     assert!(wait(|| {
         harness.step();
         harness.query_by_label("Estás al día").is_some()

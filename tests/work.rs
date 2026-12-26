@@ -227,7 +227,7 @@ fn two_workspaces_keep_working_side_by_side() {
 
     setup.computer.will_pick(&two);
     click(&mut harness, "Abrir otro workspace");
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     expect(&mut harness, "dos");
     assert!(!has(&harness, &row("Moneda", "Trabajando, api")));
     // Pide algo mientras se mira el otro.
@@ -239,7 +239,7 @@ fn two_workspaces_keep_working_side_by_side() {
     // Abrir uno que ya está abierto lleva a su pestaña.
     setup.computer.will_pick(&two);
     click(&mut harness, "Abrir otro workspace");
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     harness.run_steps(3);
     let tabs = harness.get_all_by_role(Role::Tab).count();
     assert_eq!(tabs, 2);
@@ -397,7 +397,7 @@ fn closing_names_who_would_be_interrupted() {
     expect(&mut harness, &row("Moneda", "Trabajando, api"));
     click(&mut harness, "Cerrar ws");
     click(&mut harness, "Detener y cerrar");
-    expect(&mut harness, "Abrir workspace");
+    expect(&mut harness, "Abrir otra carpeta");
 }
 
 #[test]
@@ -436,7 +436,7 @@ fn everything_works_without_a_mouse() {
 
     setup.computer.will_pick(&two);
     click(&mut harness, "Abrir otro workspace");
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     expect(&mut harness, "¿En qué trabajamos?");
     press(&mut harness, Modifiers::CTRL, Key::Tab);
     assert!(shown(&harness).starts_with("Moneda"));
@@ -459,7 +459,7 @@ fn all_the_agents_are_together_and_each_can_be_handled_from_its_row() {
     setup.order("api", "permiso");
     click(&mut harness, "Abrir otro workspace");
     setup.computer.will_pick(&second);
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     start(&mut harness, "Pagos", Some("web"));
     setup.order("web", "trabaja");
 
@@ -491,7 +491,7 @@ fn two_agents_of_different_workspaces_are_seen_at_once() {
     assert!(!has(&harness, "Ver dos a la vez"), "no hay con quién");
     click(&mut harness, "Abrir otro workspace");
     setup.computer.will_pick(&second);
-    click(&mut harness, "Abrir workspace");
+    click(&mut harness, "Abrir otra carpeta");
     start(&mut harness, "Pagos", Some("web"));
 
     let pair = |harness: &mut Harness<'_, App>| {

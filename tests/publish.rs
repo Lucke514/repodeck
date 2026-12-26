@@ -48,7 +48,7 @@ fn folder(computer: &Computer, name: &str) -> PathBuf {
 fn create<'a>(computer: &Computer, root: &Path) -> Harness<'a, App> {
     let mut harness = open(computer, None);
     computer.will_pick(root);
-    click(&mut harness, "Crear workspace");
+    click(&mut harness, "Usar una carpeta");
     expect(&mut harness, "Solo en este computador");
     assert!(wait(|| {
         harness.step();
@@ -380,13 +380,13 @@ fn a_folder_inside_another_repo_is_announced_first() {
     let head = fs::read(outer.join(".git/index")).unwrap();
     let mut harness = open(&computer, None);
     computer.will_pick(&inside);
-    click(&mut harness, "Crear workspace");
+    click(&mut harness, "Usar una carpeta");
     expect(&mut harness, "Esta carpeta está dentro de otro repo");
     click(&mut harness, "Cancelar");
     assert!(contents(&inside).is_empty());
 
     computer.will_pick(&inside);
-    click(&mut harness, "Crear workspace");
+    click(&mut harness, "Usar una carpeta");
     click(&mut harness, "Crear aquí igual");
     expect(&mut harness, "Solo en este computador");
     assert!(inside.join(".git").exists());

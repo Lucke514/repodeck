@@ -11,17 +11,87 @@
     "detail": "New ones are created here. You can pick another one each time.",
     "change": "Change folder",
     "not_absolute": "Type the full path, like ~/workspaces.",
-    "is_a_file": "%{path} is a file, not a folder.",
-    "no_write": "Can't write to %{path}. Pick another folder."
+    "is_a_file": "This is a file. Choose a folder.",
+    "no_write": "RepoDeck can't write to this folder."
   },
   "home": {
-    "tagline": "Claude Code across several repositories at once",
+    "tagline": "Each one brings its repos together so Claude can work on all of them.",
+    "greeting": "Hi, %{name}. Which workspace is next?",
+    "greeting_anonymous": "Which workspace is next?",
     "open": "Open workspace",
-    "create": "Create workspace",
     "create_title": "Folder for the new workspace",
-    "recents": "Recent",
+    "open_other": "Open another folder",
+    "settings": "Settings",
+    "settings_for": "Settings for %{name}",
+    "open_claude": "Open with Claude",
+    "card_open": "Open",
+    "go": "Go",
+    "more": "More options",
     "forget": "Remove from recent",
-    "pick_repos": "Choose GitHub repos"
+    "forget_detail": "The folder isn't touched",
+    "repos": {
+      "one": "%{count} repo",
+      "other": "%{count} repos"
+    },
+    "path_and_repos": "%{path}, %{repos}",
+    "reading": "Reading the repos",
+    "no_changes": "No local changes",
+    "no_repos": "No repos yet",
+    "files_changed": {
+      "one": "%{count} file changed",
+      "other": "%{count} files changed"
+    },
+    "lines_in": {
+      "one": "lines in %{count} file",
+      "other": "lines in %{count} files"
+    },
+    "missing_repos": {
+      "one": "%{count} repo missing",
+      "other": "%{count} repos missing"
+    },
+    "files": {
+      "one": "%{count} file",
+      "other": "%{count} files"
+    },
+    "git_error": "Git error",
+    "silent": "didn't respond",
+    "not_cloned": "not cloned",
+    "clean": "clean",
+    "to_pull": "%{count} to pull",
+    "to_push": "%{count} to push",
+    "create_card": "Create workspace",
+    "create_card_detail": "Pick your GitHub repos and RepoDeck clones them into a folder, or start from one you already have.",
+    "pick_repos": "Choose GitHub repos",
+    "use_folder": "Use a folder",
+    "empty_title": "Hi, %{name}. Let's set up your first workspace",
+    "empty_title_anonymous": "Let's set up your first workspace",
+    "empty_detail": "It's a folder that brings several repos together so Claude can work on all of them at once.",
+    "from_github": "From GitHub",
+    "from_github_detail": "Pick your repos from a list and RepoDeck clones them into the workspace.",
+    "in_folder": "In a folder",
+    "in_folder_detail": "Use a new one or one you already have. Your files stay the same.",
+    "have_one": "I already have a workspace",
+    "have_one_detail": "Open the folder that contains its workspace.repos file.",
+    "open_folder": "Open folder",
+    "no_permission": "RepoDeck can't read this folder",
+    "retry": "Try again",
+    "remove": "Remove",
+    "no_manifest": "It's missing the list of its repos",
+    "convert": "Turn it into a workspace",
+    "broken_line": "has an error on line %{line}",
+    "broken": "has an error",
+    "gone": "We couldn't find this folder",
+    "gone_detail": "You may have moved or renamed it.",
+    "find": "Find it",
+    "find_title": "Where is the workspace now?",
+    "not_workspace_title": "The “%{name}” folder isn't a workspace yet",
+    "not_workspace_before": "It's missing",
+    "not_workspace_after": ", the list of its repos. We can create it right there and your files stay the same.",
+    "choose_other": "Choose another",
+    "or_continue": "Or continue in one of these",
+    "container_title": "Each workspace needs its own folder",
+    "container_name": "Name of the new folder, inside %{path}",
+    "create_folder": "Create folder"
   },
   "sidebar": {
     "repos": "Repos",
@@ -130,7 +200,8 @@
       "body": "You can pick your conversations up again later. If you'd rather wait, RepoDeck updates when you close it.",
       "restart": "Restart and update",
       "stay": "Keep working"
-    }
+    },
+    "found": "A new version is available"
   },
   "skills": {
     "not_a_skill": "That folder isn't a skill: it has no %{file} file",
@@ -238,7 +309,7 @@
   "welcome": {
     "title": "Welcome",
     "hello": "Hi, %{name}",
-    "subtitle": "Set up RepoDeck your way before you start.",
+    "subtitle": "Set up RepoDeck your way before you start. You can change it at any time.",
     "point_repos": "Bring your repos together",
     "point_repos_detail": "A workspace holds the ones you work on together.",
     "point_claude": "Open Claude where you need it",
@@ -259,7 +330,8 @@
     "install_and_check": "Install what's missing, then check again.",
     "connect_to_start": "Connect your GitHub to get started.",
     "privacy": "All of this stays on this computer. RepoDeck doesn't store it on any server.",
-    "start": "Get started"
+    "start": "Get started",
+    "choose_folder": "Choose another folder to start."
   },
   "picker": {
     "title": "Add repos to %{name}",
@@ -842,6 +914,29 @@
       "one": "%{count} follower",
       "other": "%{count} followers"
     },
-    "not_connected": "GitHub not connected"
+    "not_connected": "GitHub not connected",
+    "settings": "Settings"
+  },
+  "settings_screen": {
+    "title": "Settings",
+    "name": "Your name",
+    "expired": "Your GitHub session expired",
+    "save": "Save",
+    "delete": "Delete my data from this computer"
+  },
+  "erase": {
+    "title": "Delete your data from this computer?",
+    "deleted": "Deleted",
+    "deleted_profile": "Your name, language and theme",
+    "deleted_folder": "The folder you chose",
+    "deleted_github": "Your GitHub photo and username",
+    "deleted_lists": "The list of workspaces and conversations",
+    "kept": "Not touched",
+    "kept_workspaces": "Your workspaces and their repos",
+    "kept_conversations": "Your Claude Code conversations",
+    "kept_github": "Your GitHub session",
+    "then": "Then you go back to the welcome screen.",
+    "confirm": "Delete my data",
+    "failed": "Not everything could be deleted. Still saved: %{keys}."
   }
 }

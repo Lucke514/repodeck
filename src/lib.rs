@@ -28,6 +28,7 @@ mod recents;
 pub mod repo_picker;
 pub mod scripts;
 pub mod sdd;
+mod settings;
 mod signin;
 pub mod skills;
 pub mod specs_view;

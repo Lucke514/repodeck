@@ -25,7 +25,7 @@ fn the_name_is_asked_and_kept_only_in_that_workspace() {
     let saved = Saved::with_language("es");
     let mut harness = app_with(&saved, None, [1200.0, 900.0], computer.environment());
     computer.will_pick(&root);
-    click(&mut harness, "Crear workspace");
+    click(&mut harness, "Usar una carpeta");
     expect(&mut harness, "Con qué nombre firmamos el commit");
     // Se puede dejar para después: el workspace queda abierto igual.
     click(&mut harness, "Más tarde");
@@ -54,7 +54,7 @@ fn the_name_is_asked_and_kept_only_in_that_workspace() {
     std::fs::create_dir(&other).unwrap();
     let mut harness = app_with(&saved, None, [1200.0, 900.0], computer.environment());
     computer.will_pick(&other);
-    click(&mut harness, "Crear workspace");
+    click(&mut harness, "Usar una carpeta");
     expect(&mut harness, "Con qué nombre firmamos el commit");
     for (index, text) in ["Beto", "beto@example.com"].into_iter().enumerate() {
         let field = harness.get_all_by_role(Role::TextInput).nth(index).unwrap();
