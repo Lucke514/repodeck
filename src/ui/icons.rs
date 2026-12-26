@@ -28,13 +28,9 @@ pub enum Icon {
     Add,
     Close,
     Expand,
-    #[expect(dead_code, reason = "la usará la vista de un repo")]
     Back,
-    #[expect(dead_code, reason = "la usará la vista de un repo")]
     Up,
-    #[expect(dead_code, reason = "la usará la vista de un repo")]
     Down,
-    #[expect(dead_code, reason = "la usará la vista de un repo")]
     History,
     Branch,
     Document,

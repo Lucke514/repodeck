@@ -12,6 +12,7 @@ use crate::core::workspace::{Repo, Workspace};
 use crate::features::action::{Action, AgentAction};
 use crate::features::panel::Panel;
 use crate::features::publish::state::WorkspaceState;
+use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
 use crate::services::claude::{Options, Place, Start};
 use crate::services::task::Task;
@@ -43,6 +44,10 @@ pub struct Desk {
     /// Lo que se está escribiendo en la pantalla para empezar.
     pub form: Form,
     pub states: HashMap<String, RepoState>,
+    /// La vista de cada repo que se ha abierto. Se conserva para que lo que está en marcha siga.
+    pub repos: HashMap<String, RepoView>,
+    /// El repo de la barra lateral que recibe el teclado la próxima vez que se dibuje.
+    pub focus_repo: Option<String>,
     /// Si el workspace está solo en este computador o publicado.
     pub published: WorkspaceState,
     refreshing: Task<HashMap<String, RepoState>>,
@@ -67,6 +72,8 @@ impl Desk {
             workspace,
             form: Form::default(),
             states: HashMap::new(),
+            repos: HashMap::new(),
+            focus_repo: None,
             published: WorkspaceState::default(),
             refreshing: Task::default(),
             refreshed_at: Instant::now(),
@@ -142,7 +149,11 @@ impl Desk {
         if let Some(states) = self.refreshing.poll() {
             self.states = states;
         }
-        if script_ended {
+        let mut pulled = false;
+        for view in self.repos.values_mut() {
+            pulled |= view.poll();
+        }
+        if script_ended || pulled {
             self.reread(ctx);
         } else if self.refreshed_at.elapsed() >= REFRESH_EVERY {
             self.refresh(ctx);
@@ -180,6 +191,16 @@ impl Desk {
             options: Options::default(),
             start: Start::Draft(prompt),
         })
+    }
+
+    /// Muestra un repo, desde sus cambios.
+    pub fn show_repo(&mut self, name: String) {
+        if let Some(repo) = self.repo(&name) {
+            let path = self.workspace.path_of(repo);
+            let view = self.repos.entry(name.clone());
+            view.or_insert_with(|| RepoView::new(path)).enter();
+            self.view = View::Repo(name);
+        }
     }
 
     pub fn repo(&self, name: &str) -> Option<&Repo> {

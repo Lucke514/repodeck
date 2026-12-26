@@ -52,7 +52,6 @@ fn say(then: &Moment, now: &Moment) -> String {
 }
 
 /// La hora local de `date`.
-#[expect(dead_code, reason = "la usará la conversación en bloques")]
 pub fn hour(date: u64) -> String {
     let time = local(date);
     format!("{:02}:{:02}", time.hour, time.minute)

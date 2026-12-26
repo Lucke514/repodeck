@@ -256,8 +256,7 @@
     "arrived": "What came in",
     "mine_uncommitted": "Yours, uncommitted",
     "action_failed": "Couldn't finish",
-    "terminal": "Terminal",
-    "open_terminal": "Open shell"
+    "terminal": "Terminal"
   },
   "sessions": {},
   "confirm": {

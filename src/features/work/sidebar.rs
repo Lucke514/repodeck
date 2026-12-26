@@ -192,7 +192,7 @@ fn fill(ui: &Ui, rect: egui::Rect, on: bool, response: &Response) {
     style::focus_ring(ui, rect, response);
 }
 
-fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
+fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     section(ui, &t!("sidebar.repos"), |ui| {
         let refresh = style::quiet(ui, t!("sidebar.refresh"));
         if refresh.on_hover_text(t!("sidebar.refresh_hint")).clicked() {
@@ -212,6 +212,10 @@ fn repos(ui: &mut Ui, desk: &Desk, actions: &mut Vec<Action>) {
     for repo in &desk.workspace.repos {
         let on = desk.view.is_repo(&repo.name);
         let response = repo_row(ui, repo, desk.states.get(&repo.name), on);
+        if desk.focus_repo.as_ref() == Some(&repo.name) {
+            response.request_focus();
+            desk.focus_repo = None;
+        }
         if response.clicked() {
             actions.push(Action::View(ViewAction::ShowRepo(repo.name.clone())));
         }

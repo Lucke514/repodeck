@@ -108,7 +108,7 @@ pub fn show(
         }
         View::Repo(name) => {
             let name = name.clone();
-            repo::show(ui, desk, &name, actions);
+            repo::show(ui, desk, &name, &environment.tools, conversations, actions);
         }
         View::Start => {
             let root = desk.workspace.root.clone();

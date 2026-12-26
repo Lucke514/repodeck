@@ -256,8 +256,7 @@
     "arrived": "Lo que llegó",
     "mine_uncommitted": "Lo tuyo, sin commit",
     "action_failed": "No se pudo terminar",
-    "terminal": "Terminal",
-    "open_terminal": "Abrir terminal"
+    "terminal": "Terminal"
   },
   "sessions": {},
   "confirm": {

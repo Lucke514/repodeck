@@ -342,7 +342,7 @@ impl Workbench {
             }
             ViewAction::ShowRepo(name) => {
                 if let Some(desk) = self.desk() {
-                    desk.view = View::Repo(name);
+                    desk.show_repo(name);
                 }
             }
             ViewAction::Refresh => {
