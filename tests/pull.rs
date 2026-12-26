@@ -256,6 +256,11 @@ fn changes_that_conflict_on_the_way_back_are_not_lost() {
     );
     assert_eq!(setup.status(), "M a.txt");
     assert_ne!(setup.remote.git(&["stash", "list"]), "", "la copia queda");
+
+    // Sin nada por resolver, no suelta lo que la persona preparó.
+    setup.remote.git(&["add", "a.txt"]);
+    pull::mark_resolved(&setup.tools, &setup.remote.repo);
+    assert_eq!(setup.status(), "M  a.txt");
 }
 
 #[test]

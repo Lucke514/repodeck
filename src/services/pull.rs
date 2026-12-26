@@ -221,12 +221,15 @@ pub fn mark_resolved(tools: &Tools, repo: &Path) -> Outcome {
         Ok(names) => names,
         Err(err) => return Outcome::Failed(said(err)),
     };
+    // Sin archivos, `reset` soltaría todo lo preparado.
+    if names.is_empty() {
+        return Outcome::Done;
+    }
     let mut args = vec!["--literal-pathspecs", "reset", "--quiet", "--"];
     let names: Vec<_> = names.iter().map(|name| name.to_string_lossy()).collect();
     args.extend(names.iter().map(|name| &**name));
     match git(tools, repo, &args) {
         Ok(_) => Outcome::Done,
-        // Sin archivos, `reset` soltaría todo lo preparado.
         Err(output) => Outcome::Failed(output.message()),
     }
 }
