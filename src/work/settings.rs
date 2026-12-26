@@ -1,0 +1,121 @@
+//! El modelo, el esfuerzo y los permisos: cómo se nombran y cómo se eligen.
+
+use eframe::egui::{Context, RichText, Ui, vec2};
+use rust_i18n::t;
+
+use crate::claude::{Effort, MODELS, Mode, Options, is_model};
+use crate::style;
+
+/// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
+pub fn model(id: &str) -> String {
+    let alias = MODELS.iter().find(|alias| is_model(id, alias));
+    let Some(alias) = alias else {
+        return id.to_owned();
+    };
+    let (first, rest) = alias.split_at(1);
+    first.to_uppercase() + rest
+}
+
+fn about(model: &str) -> String {
+    t!(format!("settings.about.{model}")).into_owned()
+}
+
+pub fn effort(effort: Effort) -> String {
+    t!(format!("settings.effort.{}", effort.code())).into_owned()
+}
+
+fn key(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Ask => "ask",
+        Mode::AcceptEdits => "accept_edits",
+        Mode::Plan => "plan",
+        Mode::Auto => "auto",
+    }
+}
+
+pub fn mode(mode: Mode) -> String {
+    t!(format!("settings.mode.{}", key(mode))).into_owned()
+}
+
+fn about_mode(mode: Mode) -> String {
+    t!(format!("settings.mode_detail.{}", key(mode))).into_owned()
+}
+
+/// Los tres controles, para un agente que ya existe o uno nuevo.
+pub fn choose(ui: &mut Ui, options: &mut Options) {
+    ui.label(style::strong(t!("settings.model")));
+    let width = (ui.available_width() - 6.0) / 2.0;
+    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+    for pair in MODELS.chunks(2) {
+        ui.horizontal(|ui| {
+            for alias in pair {
+                let chosen = options.model.as_deref();
+                let on = chosen.is_some_and(|id| is_model(id, alias));
+                let card = style::choice_card(ui, width, on, &model(alias), &about(alias));
+                if card.clicked() {
+                    options.model = Some((*alias).to_owned());
+                }
+            }
+        });
+    }
+    ui.add_space(8.0);
+    ui.label(style::strong(t!("settings.effort_title")));
+    ui.label(t!("settings.effort_detail"));
+    ui.horizontal_wrapped(|ui| {
+        for option in Effort::ALL {
+            if style::choice(ui, options.effort == Some(option), effort(option)).clicked() {
+                options.effort = Some(option);
+            }
+        }
+    });
+    ui.add_space(8.0);
+    ui.label(style::strong(t!("settings.mode_title")));
+    if let Some(chosen) = options.mode {
+        ui.label(about_mode(chosen));
+    }
+    ui.horizontal_wrapped(|ui| {
+        for option in Mode::ALL {
+            if style::choice(ui, options.mode == Some(option), mode(option)).clicked() {
+                options.mode = Some(option);
+            }
+        }
+    });
+}
+
+pub enum Answer {
+    Cancel,
+    Apply,
+}
+
+/// Los ajustes de un solo agente. `busy` si Claude está trabajando ahora.
+pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer> {
+    let modal = style::modal(ctx, "ajustes", 520.0, |ui| {
+        ui.label(
+            RichText::new(t!("settings.title"))
+                .size(18.0)
+                .color(style::STRONG),
+        );
+        ui.label(t!("settings.detail"));
+        ui.add_space(6.0);
+        choose(ui, options);
+        ui.add_space(4.0);
+        ui.separator();
+        ui.label(if busy {
+            t!("settings.when_done")
+        } else {
+            t!("settings.reopens")
+        });
+        style::trailing(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let apply = style::primary(ui, true, t!("settings.apply")).clicked();
+            let cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
+            match (apply, cancel) {
+                (true, _) => Some(Answer::Apply),
+                (_, true) => Some(Answer::Cancel),
+                _ => None,
+            }
+        })
+    });
+    let closed = modal.should_close().then_some(Answer::Cancel);
+    modal.inner.or(closed)
+}

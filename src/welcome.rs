@@ -65,7 +65,6 @@ impl Welcome {
         photo: Option<&TextureHandle>,
         language: impl FnOnce(&mut Ui),
     ) -> bool {
-        style::apply(ui);
         let name = profile.name.trim().to_owned();
         let mut start = false;
         ScrollArea::vertical()

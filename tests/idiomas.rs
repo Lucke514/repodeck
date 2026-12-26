@@ -18,6 +18,8 @@ use comun::{Saved, app, click, contents, expect, git, has, on_screen, origin};
 const SIZE: [f32; 2] = [1200.0, 760.0];
 const MIN_SIZE: [f32; 2] = [760.0, 460.0];
 const MIN_SIDEBAR: f32 = 220.0;
+/// La franja de los workspaces, que va sobre la barra lateral.
+const TABS: f32 = 44.0;
 
 /// El idioma es uno solo para todo el proceso: estas pruebas corren de a una.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -47,7 +49,14 @@ fn workspace(dir: &Path) -> PathBuf {
 }
 
 fn picker<'a>(harness: &'a Harness<'_, App>) -> Node<'a> {
-    harness.get_by_role(Role::ComboBox)
+    // En un workspace hay otras listas: esta es la que muestra un idioma.
+    let names: Vec<_> = textos::all()
+        .values()
+        .map(|texts| texts["language.name"].clone())
+        .collect();
+    let is_language = |node: &Node<'_>| node.value().is_some_and(|value| names.contains(&value));
+    let mut lists = harness.get_all_by_role(Role::ComboBox);
+    lists.find(is_language).unwrap()
 }
 
 fn pick(harness: &mut Harness<'_, App>, language: &str) {
@@ -108,14 +117,14 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
     // Barra lateral, con un repo en cada estado.
     let mut harness = app(&saved, Some(root), SIZE);
     for label in [
-        "Clone missing repos (1)",
-        "clean",
-        "1 change",
-        "3 changes",
-        "detached HEAD",
-        "not cloned",
-        "git error",
-        "Open Claude or a terminal from the sidebar.",
+        "Clone the missing one",
+        "alfa. main, clean",
+        "beta. main, 1 change",
+        "gama. main, 3 changes",
+        "delta. detached HEAD, clean",
+        "epsilon. not cloned",
+        "zeta. git error",
+        "What are we working on?",
     ] {
         expect(&mut harness, label);
     }
@@ -130,7 +139,7 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
 
     // Textos al pasar el mouse.
     for (label, hint) in [
-        ("Switch", "Close this workspace"),
+        ("Close ws", "Close ws"),
         ("Pull", "Brings in each repo's changes, fast-forward only"),
         ("Refresh", "Reread the local state"),
     ] {
@@ -139,15 +148,15 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
         assert_no_spanish(&harness);
     }
 
-    // Pestañas y el aviso al cerrar.
+    // Un agente nuevo, uno que corre y el aviso al cerrar.
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    assert_no_spanish(&harness);
+    click(&mut harness, "Cancel");
     click(&mut harness, "Pull");
-    expect(&mut harness, "repos · pull");
-    click(&mut harness, "×");
-    expect(&mut harness, "Work in progress");
-    expect(
-        &mut harness,
-        "This session is still running and will be interrupted.",
-    );
+    expect(&mut harness, "repos.sh pull. Working, the whole workspace");
+    click(&mut harness, "Close ws");
+    expect(&mut harness, "1 agent isn't done in ws");
     assert_no_spanish(&harness);
 }
 
@@ -156,36 +165,34 @@ fn quantities_have_singular_and_plural() {
     let _lock = one_at_a_time();
     let dir = tempfile::tempdir().unwrap();
     let root = workspace(dir.path());
-    for (code, changes, switch, running) in [
+    for (code, changes, running) in [
         (
             "es",
-            ["1 cambio", "3 cambios"],
-            "Cambiar",
+            ["beta. main, 1 cambio", "gama. main, 3 cambios"],
             [
-                "Hay 1 sesión corriendo y se va a interrumpir.",
-                "Hay 2 sesiones corriendo y se van a interrumpir.",
+                "Hay 1 agente sin terminar en ws",
+                "Hay 2 agentes sin terminar en ws",
             ],
         ),
         (
             "en",
-            ["1 change", "3 changes"],
-            "Switch",
-            [
-                "1 session is running and will be interrupted.",
-                "2 sessions are running and will be interrupted.",
-            ],
+            ["beta. main, 1 change", "gama. main, 3 changes"],
+            ["1 agent isn't done in ws", "2 agents aren't done in ws"],
         ),
     ] {
-        let cancel = if code == "es" { "Cancelar" } else { "Cancel" };
+        let (close, keep) = match code {
+            "es" => ("Cerrar ws", "Seguir trabajando"),
+            _ => ("Close ws", "Keep working"),
+        };
         let mut harness = app(&Saved::with_language(code), Some(root.clone()), SIZE);
         for label in changes {
             expect(&mut harness, label);
         }
         for label in running {
             click(&mut harness, "Pull");
-            click(&mut harness, switch);
+            click(&mut harness, close);
             expect(&mut harness, label);
-            click(&mut harness, cancel);
+            click(&mut harness, keep);
         }
     }
 }
@@ -213,8 +220,8 @@ fn switching_keeps_the_session_and_the_form() {
 
     pick(&mut harness, "English");
     expect(&mut harness, "Add repo");
-    // La sesión sigue: una terminada llevaría su resultado en la pestaña.
-    expect(&mut harness, "repos · pull");
+    // La sesión sigue.
+    expect(&mut harness, "repos.sh pull. Working, the whole workspace");
     click(&mut harness, "Add repo");
     click(&mut harness, "By URL");
     let written: Vec<_> = harness
@@ -274,7 +281,10 @@ fn the_choice_is_remembered_and_stays_out_of_the_workspace() {
     eframe::App::save(harness.state_mut(), &mut saved);
     assert_eq!(eframe::get_value::<String>(&saved, "language"), None);
 
-    for (language, code, label) in [("English", "en", "Switch"), ("Español", "es", "Cambiar")] {
+    for (language, code, label) in [
+        ("English", "en", "New agent"),
+        ("Español", "es", "Nuevo agente"),
+    ] {
         let mut harness = app(&saved, Some(root.clone()), SIZE);
         harness.run_steps(3);
         pick(&mut harness, language);
@@ -339,7 +349,7 @@ fn assert_buttons_fit(code: &str, area: Rect, buttons: &[(String, Rect)]) {
 
 /// Arrastra el borde de la barra lateral hasta que no se achica más.
 fn shrink_sidebar(harness: &mut Harness<'_, App>) {
-    let (from, to) = (pos2(277.0, 230.0), pos2(100.0, 230.0));
+    let (from, to) = (pos2(272.0, 230.0), pos2(100.0, 230.0));
     harness.hover_at(from);
     harness.run_steps(2);
     harness.drag_at(from);
@@ -365,28 +375,23 @@ fn buttons_fit_at_the_minimum_size() {
         assert_buttons_fit(&code, window, &buttons(&harness, window));
 
         let mut harness = app(&saved, Some(root.clone()), MIN_SIZE);
-        expect(
-            &mut harness,
-            &texts["sidebar.clone_missing"].replace("%{count}", "1"),
-        );
+        expect(&mut harness, &texts["sidebar.clone_missing.one"]);
         shrink_sidebar(&mut harness);
-        // Los repos van en una lista que se desplaza por detrás del pie: se miran aparte.
-        let list = harness.get_by_label("alfa").rect().top();
-        let of_a_repo = |text: &str| text == "Claude" || *text == texts["sidebar.terminal"];
-        let fixed = |harness: &Harness<'_, App>| {
-            buttons(harness, window)
-                .into_iter()
-                .filter(|(text, rect)| rect.bottom() < list || !of_a_repo(text))
-                .collect::<Vec<_>>()
-        };
-        assert_buttons_fit(&code, sidebar, &fixed(&harness));
-        let rows: Vec<_> = buttons(&harness, window)
+        // Los agentes y los repos van en una lista que se desplaza por detrás del pie: se mira lo
+        // que está entero a la vista.
+        let foot = picker(&harness).rect().top() - 12.0;
+        let seen: Vec<_> = buttons(&harness, sidebar)
             .into_iter()
-            .filter(|(_, rect)| (rect.center().y - list).abs() < 20.0)
+            .filter(|(text, rect)| rect.bottom() < foot || *text == texts["language.label"])
+            .filter(|(_, rect)| rect.top() > TABS)
             .collect();
-        assert_eq!(rows.len(), 2, "{code}: Claude y Terminal del primer repo");
-        assert_buttons_fit(&code, sidebar, &rows);
+        assert!(seen.len() > 5, "{code}: {seen:?}");
+        assert_buttons_fit(&code, sidebar, &seen);
 
+        harness
+            .get_by_label(&texts["add_repo.title"])
+            .scroll_to_me();
+        harness.run_steps(3);
         click(&mut harness, &texts["add_repo.title"]);
         expect(&mut harness, &texts["picker.signed_out"]);
         let own = |harness: &Harness<'_, App>, keys: &[&str]| {
@@ -411,14 +416,22 @@ fn buttons_fit_at_the_minimum_size() {
         assert_buttons_fit(&code, window, &own(&harness, &keys[4..]));
         click(&mut harness, &texts["confirm.cancel"]);
 
+        harness.get_by_label(&texts["sidebar.pull"]).scroll_to_me();
+        harness.run_steps(3);
         click(&mut harness, &texts["sidebar.pull"]);
-        click(&mut harness, "×");
-        expect(&mut harness, &texts["confirm.title"]);
-        let dialog: Vec<_> = buttons(&harness, window)
-            .into_iter()
-            .filter(|(text, _)| *text == texts["confirm.cancel"] || *text == texts["confirm.close"])
-            .collect();
-        assert_eq!(dialog.len(), 2);
+        click(&mut harness, &texts["tabs.close"].replace("%{name}", "ws"));
+        expect(&mut harness, &texts["closing.detail"]);
+        let dialog = own(&harness, &["closing.close", "closing.keep"]);
         assert_buttons_fit(&code, window, &dialog);
+
+        // La ventana más alta: la de un agente nuevo.
+        click(&mut harness, &texts["closing.keep"]);
+        click(&mut harness, &texts["work.new_agent"]);
+        expect(&mut harness, &texts["new_agent.where"]);
+        assert_buttons_fit(
+            &code,
+            window,
+            &own(&harness, &["confirm.cancel", "new_agent.start"]),
+        );
     }
 }

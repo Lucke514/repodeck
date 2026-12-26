@@ -13,17 +13,15 @@
     "pick_repos": "Elegir repos de GitHub"
   },
   "sidebar": {
-    "switch": "Cambiar",
-    "switch_hint": "Cerrar este workspace",
-    "claude_hint": "Claude Code en la raíz del workspace",
-    "terminal": "Terminal",
-    "terminal_hint": "Shell en la raíz del workspace",
     "repos": "Repos",
     "refresh": "Refrescar",
     "refresh_hint": "Releer el estado local",
     "pull": "Pull",
     "pull_hint": "Trae los cambios de cada repo, solo en fast-forward",
-    "clone_missing": "Clonar los que faltan (%{count})",
+    "clone_missing": {
+      "one": "Clonar el que falta",
+      "other": "Clonar los %{count} que faltan"
+    },
     "no_repos": "Todavía no hay repos. Agrega el primero abajo."
   },
   "add_repo": {
@@ -41,26 +39,18 @@
       "one": "%{count} cambio",
       "other": "%{count} cambios"
     },
-    "ahead_hint": "Commits sin subir",
-    "behind_hint": "Commits por traer"
-  },
-  "sessions": {
-    "done": "%{name} (listo)",
-    "failed": "%{name} (error %{code})",
-    "interrupted": "%{name} (interrumpida)",
-    "close": "Cerrar",
-    "none": "Abre Claude o una terminal desde la barra lateral."
+    "ahead": {
+      "one": "%{count} commit por subir",
+      "other": "%{count} commits por subir"
+    },
+    "behind": {
+      "one": "%{count} commit por traer",
+      "other": "%{count} commits por traer"
+    },
+    "open_terminal": "Abrir terminal"
   },
   "confirm": {
-    "title": "Hay trabajo en curso",
-    "this_session": "Esta sesión sigue corriendo y se va a interrumpir.",
-    "running": {
-      "one": "Hay %{count} sesión corriendo y se va a interrumpir.",
-      "other": "Hay %{count} sesiones corriendo y se van a interrumpir."
-    },
-    "resume": "Una conversación de Claude se puede retomar con «claude --resume».",
-    "cancel": "Cancelar",
-    "close": "Cerrar igual"
+    "cancel": "Cancelar"
   },
   "skills": {
     "not_a_skill": "Esa carpeta no es una skill: le falta el archivo %{file}",
@@ -203,5 +193,156 @@
     "url_credentials": "La url trae credenciales y el manifiesto se versiona: quítalas",
     "run_git": "no se pudo ejecutar git: %{err}",
     "remove": "No se pudo quitar %{path}: %{err}"
+  },
+  "tabs": {
+    "home": "Inicio",
+    "open_other": "Abrir otro workspace",
+    "close": "Cerrar %{name}",
+    "waiting": {
+      "one": "%{count} agente te espera",
+      "other": "%{count} agentes te esperan"
+    }
+  },
+  "work": {
+    "new_agent": "Nuevo agente",
+    "agents": "Agentes",
+    "no_agents": "Ninguno abierto.",
+    "open_terminal": "Abrir una terminal en el workspace",
+    "terminal": "Terminal",
+    "untitled": "Claude",
+    "whole": "todo el workspace",
+    "close": "Cerrar",
+    "gone": "La carpeta de este workspace ya no está",
+    "gone_detail": "Estaba en %{path}. Si la moviste, ábrela desde su lugar nuevo.",
+    "state": {
+      "open": "Abierto",
+      "idle": "Sin actividad",
+      "working": "Trabajando",
+      "permission": "Pide permiso",
+      "question": "Te hizo una pregunta",
+      "sign_in": "Pide que inicies sesión",
+      "other": "Te espera",
+      "done": "Terminó",
+      "cut": "Se cortó",
+      "closed": "Se cerró",
+      "reopening": "Volviendo a abrir"
+    }
+  },
+  "agent": {
+    "place": "%{place}, rama %{branch}",
+    "stop": "Detener",
+    "restart": "Reiniciar",
+    "context": "Contexto",
+    "context_hint": "Contexto usado de la conversación",
+    "pending": "El cambio se aplica cuando Claude termine.",
+    "cancel_change": "Cancelar el cambio",
+    "unmet": "Claude Code no aceptó todo lo que elegiste. Rige lo que ves aquí.",
+    "was_cut": "Esta sesión se cortó",
+    "was_closed": "Esta sesión se cerró",
+    "is_saved": "La conversación está guardada.",
+    "forgotten": "Claude Code ya no tiene esta conversación.",
+    "forget": "Quitar de la lista",
+    "resume": "Retomar",
+    "start_over": "Empezar de cero"
+  },
+  "settings": {
+    "title": "Solo para este agente",
+    "detail": "Los demás agentes y el workspace siguen con los suyos.",
+    "model": "Modelo",
+    "effort_title": "Esfuerzo",
+    "effort_detail": "Cuánto piensa antes de responder. Más esfuerzo tarda más y gasta más.",
+    "mode_title": "Permisos",
+    "unknown": "de siempre",
+    "about": {
+      "opus": "Para la mayoría del trabajo de código",
+      "sonnet": "Tareas más livianas y acotadas",
+      "haiku": "Tareas simples, rápido",
+      "fable": "Lo más largo y difícil"
+    },
+    "effort": {
+      "low": "Bajo",
+      "medium": "Medio",
+      "high": "Alto",
+      "xhigh": "Muy alto",
+      "max": "Máximo"
+    },
+    "mode": {
+      "ask": "Pregunta antes",
+      "accept_edits": "Acepta ediciones",
+      "plan": "Planifica",
+      "auto": "Automático"
+    },
+    "mode_detail": {
+      "ask": "Te pide permiso antes de editar o correr comandos.",
+      "accept_edits": "Edita sin preguntar. Los comandos te los pregunta.",
+      "plan": "Solo lee y te propone un plan antes de cambiar algo.",
+      "auto": "Trabaja solo, y otro modelo revisa cada acción antes de correrla."
+    },
+    "when_done": "Se aplica cuando Claude termine lo que está haciendo. La sesión se cierra y se vuelve a abrir con la misma conversación, y los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens": "La sesión se cierra y se vuelve a abrir con la misma conversación. Los permisos que diste para esta sesión se piden de nuevo.",
+    "apply": "Aplicar"
+  },
+  "restart": {
+    "title": "Reiniciar «%{name}»",
+    "same": "Seguir la misma conversación",
+    "same_detail": "Con el mismo modelo y los mismos permisos.",
+    "new": "Empezar de cero",
+    "new_detail": "Abre una conversación nueva. La anterior la puedes retomar.",
+    "same_keeps": "Se conserva: lo conversado y los archivos que ya cambió.",
+    "same_cuts": "Se corta: lo que esté haciendo ahora y los permisos que diste para esta sesión.",
+    "new_keeps": "Se conserva: los archivos que ya cambió, y la conversación anterior queda guardada.",
+    "new_cuts": "Se corta: lo que esté haciendo ahora. Claude parte sin saber lo conversado."
+  },
+  "closing": {
+    "title": {
+      "one": "Hay %{count} agente sin terminar",
+      "other": "Hay %{count} agentes sin terminar"
+    },
+    "title_in": "%{title} en %{name}",
+    "detail": "Si cierras, se detienen. Sus conversaciones quedan guardadas y las puedes retomar.",
+    "close": "Detener y cerrar",
+    "keep": "Seguir trabajando"
+  },
+  "new_agent": {
+    "title": "¿En qué trabajamos?",
+    "none_open": "No hay agentes abiertos en este workspace.",
+    "what": "¿Qué quieres que haga?",
+    "hint": "Cuéntale a Claude qué necesitas, o déjalo vacío y le escribes después",
+    "where": "Dónde trabaja",
+    "whole": "Todo el workspace",
+    "from_workspace": "%{name}, el del workspace",
+    "usual": "El de siempre",
+    "start": "Empezar",
+    "resume": "O retoma una conversación",
+    "usual_mode": "Los de siempre",
+    "from_workspace_mode": "%{name}, los del workspace"
+  },
+  "dates": {
+    "today": "hoy",
+    "yesterday": "ayer",
+    "now": "recién",
+    "minutes": "hace %{count} min",
+    "hours": "hace %{count} h",
+    "day": "%{day} %{month}",
+    "with_year": "%{day} %{month} %{year}",
+    "weekday_0": "domingo",
+    "weekday_1": "lunes",
+    "weekday_2": "martes",
+    "weekday_3": "miércoles",
+    "weekday_4": "jueves",
+    "weekday_5": "viernes",
+    "weekday_6": "sábado",
+    "month_1": "ene",
+    "month_2": "feb",
+    "month_3": "mar",
+    "month_4": "abr",
+    "month_5": "may",
+    "month_6": "jun",
+    "month_7": "jul",
+    "month_8": "ago",
+    "month_9": "sep",
+    "month_10": "oct",
+    "month_11": "nov",
+    "month_12": "dic"
   }
 }

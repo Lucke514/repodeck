@@ -1,81 +1,51 @@
-//! Ventana principal: repos del workspace a la izquierda y sesiones en pestañas a la derecha.
+//! La ventana: qué hay abierto, qué se ve y qué se hace con lo que pide cada pantalla.
 
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, channel};
-use std::time::{Duration, Instant};
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Button, Color32, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
+    self, Align, Button, Context, Key, KeyboardShortcut, Layout, Modifiers, RichText,
     TextureHandle, Ui,
 };
 use rust_i18n::t;
 
-use crate::git::{self, RepoState};
+use crate::claude::{self, Options, Place, Start};
+use crate::conversations::{Conversation, Conversations, now};
 use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
-use crate::launch;
 use crate::profile::{self, Profile};
 use crate::repo_picker::{Picker, Request, UrlForm};
-use crate::terminal::{Command, Status, Terminal};
+use crate::style::{self, ERROR};
+use crate::terminal::{Command, Terminal};
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
-use crate::workspace::{NewRepo, Repo, Workspace, check_folders};
+use crate::work::closing::{self, Restart};
+use crate::work::new_agent::{self, Form};
+use crate::work::{
+    Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, repo, settings, sidebar, tabs,
+};
+use crate::workspace::{NewRepo, Workspace, check_folders};
 
-const REFRESH_EVERY: Duration = Duration::from_secs(15);
 const MAX_RECENTS: usize = 8;
 const RECENTS_KEY: &str = "recents";
 const LANGUAGE_KEY: &str = "language";
+/// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
+const LOOK_EVERY: Duration = Duration::from_secs(1);
 
-const ACCENT: Color32 = Color32::from_rgb(0xe0, 0x8a, 0x5f);
-const OK: Color32 = Color32::from_rgb(0x98, 0xc3, 0x79);
-const WARN: Color32 = Color32::from_rgb(0xe5, 0xc0, 0x7b);
-const ERROR: Color32 = Color32::from_rgb(0xe0, 0x6c, 0x75);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
-    Claude,
-    Shell,
-    /// Un comando del script del workspace; al terminar cambia el estado de los repos.
-    Script,
-}
-
-struct Session {
-    id: u64,
-    kind: Kind,
-    label: String,
-    terminal: Terminal,
-}
-
-impl Session {
-    /// Cerrarla ahora interrumpe trabajo. Un shell abierto no cuenta: casi siempre está ocioso.
-    fn is_busy(&self) -> bool {
-        self.terminal.is_running() && self.kind != Kind::Shell
-    }
-}
-
-/// Cierres que interrumpen sesiones y esperan confirmación.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Closing {
-    Session(u64),
-    Workspace,
-    App,
-}
-
-/// Lo que pide la interfaz; se aplica después de dibujar.
-enum Action {
-    PickWorkspace { create: bool },
+/// Lo que se pide desde el inicio.
+enum HomeAction {
+    Pick { create: bool },
     Open(PathBuf),
     Forget(PathBuf),
-    Start(Kind, String, PathBuf),
-    Script(&'static str),
-    PickRepos,
-    AddUrl,
-    AddRepos { repos: Vec<NewRepo>, clone: bool },
-    SetLanguage(String),
-    Refresh,
-    Select(usize),
-    Close(Closing),
+}
+
+/// Una ventana encima de la pantalla.
+enum Dialog {
+    New(Form),
+    Settings { id: u64, options: Options },
+    Restart { id: u64, over: bool },
+    Closing(Closing),
 }
 
 /// Lo que la app toma del computador. Las pruebas ponen lo suyo.
@@ -111,15 +81,16 @@ pub struct App {
     checking_tools: Option<Receiver<Result<Vec<Tool>, Failure>>>,
     picker: Option<Picker>,
     url_form: UrlForm,
-    workspace: Option<Workspace>,
-    states: HashMap<String, RepoState>,
-    refreshing: Option<Receiver<HashMap<String, RepoState>>>,
-    refreshed_at: Instant,
-    sessions: Vec<Session>,
-    active: usize,
+    desks: Vec<Desk>,
+    /// El workspace a la vista. Ninguno, en el inicio.
+    front: Option<usize>,
+    /// Lo que se está escribiendo en la pantalla para empezar, por workspace.
+    forms: Vec<Form>,
+    conversations: Conversations,
+    dialog: Option<Dialog>,
     next_id: u64,
+    /// En el inicio. Los de un workspace van en el suyo.
     error: Option<String>,
-    confirm: Option<Closing>,
     quitting: bool,
     recents: Vec<PathBuf>,
     /// El que eligió la persona. Sin elección, la app sigue al sistema.
@@ -141,7 +112,7 @@ impl App {
         initial: Option<PathBuf>,
         environment: Environment,
     ) -> Self {
-        ctx.set_theme(egui::Theme::Dark);
+        style::install(ctx);
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
             .unwrap_or_default();
@@ -161,15 +132,13 @@ impl App {
             checking_tools: None,
             picker: None,
             url_form: UrlForm::default(),
-            workspace: None,
-            states: HashMap::new(),
-            refreshing: None,
-            refreshed_at: Instant::now(),
-            sessions: Vec::new(),
-            active: 0,
+            desks: Vec::new(),
+            front: None,
+            forms: Vec::new(),
+            conversations: Conversations::load(storage),
+            dialog: None,
             next_id: 0,
             error: None,
-            confirm: None,
             quitting: false,
             recents,
             language,
@@ -180,169 +149,261 @@ impl App {
         app
     }
 
+    /// Abre un workspace en su pestaña, o va a la que ya tiene.
     fn open(&mut self, ctx: &Context, result: Result<Workspace, String>) {
-        match result {
-            Ok(workspace) => {
-                self.recents.retain(|path| *path != workspace.root);
-                self.recents.insert(0, workspace.root.clone());
-                self.recents.truncate(MAX_RECENTS);
-                self.error.clone_from(&workspace.warning);
-                self.workspace = Some(workspace);
-                self.states.clear();
-                self.refreshing = None;
-                self.refresh(ctx);
+        let workspace = match result {
+            Ok(workspace) => workspace,
+            Err(err) => {
+                self.error = Some(err);
+                return;
             }
-            Err(err) => self.error = Some(err),
-        }
-    }
-
-    /// Lee en otro hilo el estado de cada repo. También relee el manifiesto, que se puede
-    /// editar a mano o desde una sesión de Claude.
-    fn refresh(&mut self, ctx: &Context) {
-        if self.refreshing.is_some() {
-            return;
-        }
-        let Some(workspace) = &mut self.workspace else {
-            return;
         };
-        match Workspace::open(&workspace.root) {
-            Ok(fresh) => *workspace = fresh,
-            Err(err) => self.error = Some(err),
+        self.error = None;
+        self.recents.retain(|path| *path != workspace.root);
+        self.recents.insert(0, workspace.root.clone());
+        self.recents.truncate(MAX_RECENTS);
+        let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
+        if let Some(index) = self.desks.iter().position(is_open) {
+            self.front = Some(index);
+            return;
         }
-        let repos: Vec<_> = workspace
-            .repos
-            .iter()
-            .map(|repo| (repo.name.clone(), workspace.path_of(repo)))
-            .collect();
-        let (sender, receiver) = channel();
-        let ctx = ctx.clone();
-        std::thread::spawn(move || {
-            let states = repos
-                .into_iter()
-                .map(|(name, path)| (name, git::read(&path)))
-                .collect();
-            let _ = sender.send(states);
-            ctx.request_repaint();
-        });
-        self.refreshing = Some(receiver);
-        self.refreshed_at = Instant::now();
+        let desk = Desk::new(ctx, workspace);
+        self.forms.push(Form::new(&desk, None));
+        self.desks.push(desk);
+        self.front = Some(self.desks.len() - 1);
     }
 
-    fn start(&mut self, ctx: &Context, kind: Kind, label: String, command: Command, cwd: &Path) {
-        match Terminal::spawn(ctx, command, cwd) {
+    fn desk(&mut self) -> Option<&mut Desk> {
+        self.desks.get_mut(self.front?)
+    }
+
+    fn session(&mut self, id: u64) -> Option<&mut Session> {
+        self.desks.iter_mut().find_map(|desk| desk.session_mut(id))
+    }
+
+    fn claude(&mut self, id: u64) -> Option<&mut claude::Session> {
+        self.session(id)?.claude_mut()
+    }
+
+    /// Suma una sesión al workspace a la vista, y la muestra.
+    fn add(&mut self, work: Work, repo: Option<String>) {
+        let id = self.next_id;
+        let Some(desk) = self.desk() else { return };
+        desk.sessions.push(Session::new(id, work, repo));
+        desk.view = View::Session(id);
+        desk.error = None;
+        self.next_id += 1;
+    }
+
+    /// Un error donde la persona está mirando.
+    fn say(&mut self, error: String) {
+        match self.desk() {
+            Some(desk) => desk.error = Some(error),
+            None => self.error = Some(error),
+        }
+    }
+
+    fn start_claude(&mut self, ctx: &Context, place: Place, options: Options, start: Start) {
+        // Una conversación abierta dos veces se pisaría a sí misma.
+        if let Start::Resume { id, .. } = &start
+            && let Some(open) = self.open_conversation(id)
+        {
+            self.select(open);
+            return;
+        }
+        let repo = self.desk().and_then(|desk| desk.repo_at(&place.cwd));
+        let tools = &self.environment.tools;
+        match claude::Session::open(ctx, tools, place, options, start) {
+            Ok(session) => self.add(Work::Claude(Box::new(session)), repo),
+            Err(err) => self.say(err),
+        }
+    }
+
+    fn open_conversation(&self, id: &str) -> Option<u64> {
+        let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
+        let open = |session: &&Session| {
+            let claude = session.claude();
+            claude.is_some_and(|claude| claude.id() == id && claude.terminal.is_running())
+        };
+        sessions.find(open).map(|session| session.id)
+    }
+
+    /// Un programa en la terminal, que no es Claude.
+    fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, script: Option<&'static str>) {
+        match Terminal::spawn(ctx, command, &cwd) {
             Ok(terminal) => {
-                self.sessions.push(Session {
-                    id: self.next_id,
-                    kind,
-                    label,
-                    terminal,
-                });
-                self.next_id += 1;
-                self.active = self.sessions.len() - 1;
+                let repo = self.desk().and_then(|desk| desk.repo_at(&cwd));
+                let work = match script {
+                    Some(name) => Work::Script(name, terminal),
+                    None => Work::Shell(terminal),
+                };
+                self.add(work, repo);
             }
-            Err(err) => self.error = Some(t!("error.terminal", err = err).into_owned()),
+            Err(err) => self.say(t!("error.terminal", err = err).into_owned()),
         }
     }
 
-    /// Claude Code en `cwd`, con lo que recibe del workspace.
-    fn claude(&mut self, cwd: &Path) -> Command {
-        let launch = self
-            .workspace
-            .as_ref()
-            .map(|workspace| launch::claude(&workspace.root, cwd))
-            .unwrap_or_default();
-        if launch.warning.is_some() {
-            self.error.clone_from(&launch.warning);
+    fn select(&mut self, id: u64) {
+        let found = self
+            .desks
+            .iter()
+            .position(|desk| desk.session(id).is_some());
+        if let Some(index) = found {
+            self.front = Some(index);
+            self.desks[index].view = View::Session(id);
         }
-        let arguments = launch.arguments();
-        let mut argv = vec!["claude"];
-        argv.extend(arguments.iter().map(String::as_str));
-        self.environment.tools.command(&argv)
+    }
+
+    fn pick_folder(&mut self, ctx: &Context, create: bool) {
+        let title = if create {
+            t!("home.create_title")
+        } else {
+            t!("home.open")
+        };
+        let picked = (self.environment.pick_folder)(&title, create);
+        if let Some(path) = picked {
+            let result = if create {
+                Workspace::create(&path)
+            } else {
+                Workspace::open(&path)
+            };
+            self.open(ctx, result);
+        }
     }
 
     fn apply(&mut self, ctx: &Context, action: Action) {
         match action {
-            Action::PickWorkspace { create } => {
-                let title = if create {
-                    t!("home.create_title")
+            Action::Home => self.front = None,
+            Action::Show(index) if index < self.desks.len() => self.front = Some(index),
+            Action::Show(_) => {}
+            Action::Close(target) => {
+                if closing::interrupted(&self.desks, target).is_empty() {
+                    self.close(ctx, target);
                 } else {
-                    t!("home.open")
-                };
-                let picked = (self.environment.pick_folder)(&title, create);
-                if let Some(path) = picked {
-                    let result = if create {
-                        Workspace::create(&path)
-                    } else {
-                        Workspace::open(&path)
-                    };
-                    self.open(ctx, result);
+                    self.dialog = Some(Dialog::Closing(target));
                 }
             }
-            Action::Open(path) => self.open(ctx, Workspace::open(&path)),
-            Action::Forget(path) => self.recents.retain(|recent| *recent != path),
-            Action::Start(kind, place, cwd) => {
-                let (name, command) = match kind {
-                    Kind::Claude => ("claude", self.claude(&cwd)),
-                    _ => ("terminal", Command::shell()),
-                };
-                self.start(ctx, kind, format!("{name} · {place}"), command, &cwd);
+            Action::Select(id) => self.select(id),
+            Action::AskNew(repo) => {
+                if let Some(desk) = self.desk() {
+                    self.dialog = Some(Dialog::New(Form::new(desk, repo)));
+                }
             }
-            Action::Script(name) => {
-                let Some(workspace) = &self.workspace else {
-                    return;
-                };
-                let root = workspace.root.clone();
-                let Some(script) = workspace.script() else {
-                    self.error = Some(t!("error.no_script").into_owned());
-                    return;
-                };
-                let command =
-                    self.environment
-                        .tools
-                        .command(&["/bin/sh", &script.to_string_lossy(), name]);
-                self.start(ctx, Kind::Script, format!("repos · {name}"), command, &root);
+            Action::StartClaude {
+                place,
+                options,
+                start,
+            } => self.start_claude(ctx, place, options, start),
+            Action::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
+            Action::Script(name) => self.run_script(ctx, name),
+            Action::ShowRepo(name) => {
+                if let Some(desk) = self.desk() {
+                    desk.view = View::Repo(name);
+                }
             }
+            Action::AskSettings(id) => {
+                if let Some(claude) = self.claude(id) {
+                    let options = claude.pending().cloned().unwrap_or(claude.current());
+                    self.dialog = Some(Dialog::Settings { id, options });
+                }
+            }
+            Action::Change(id, options) => {
+                if let Some(claude) = self.claude(id)
+                    && claude.current() != options
+                {
+                    claude.change(options);
+                }
+            }
+            Action::CancelChange(id) => {
+                self.claude(id).map(claude::Session::cancel_change);
+            }
+            Action::AskRestart(id) => self.dialog = Some(Dialog::Restart { id, over: false }),
+            Action::Resume(id) => {
+                self.claude(id).map(claude::Session::resume);
+            }
+            Action::StartOver(id) => {
+                self.claude(id).map(claude::Session::start_over);
+            }
+            Action::Stop(id) => {
+                self.claude(id).map(claude::Session::stop);
+            }
+            Action::ForgetConversation(id) => self.conversations.forget(&id),
             Action::PickRepos => {
-                let root = self.workspace.as_ref().map(|w| w.root.clone());
+                let root = self.desk().map(|desk| desk.workspace.root.clone());
                 if self.connection.account().is_none() {
                     self.connection.check(ctx, &self.environment.tools);
                 }
                 self.picker = Some(Picker::open(ctx, &self.environment.tools, root));
             }
-            Action::AddUrl => {
-                let (Some(workspace), Some(picker)) = (&mut self.workspace, &mut self.picker)
-                else {
-                    return;
-                };
-                match workspace.add_repo(&self.url_form.url, &self.url_form.folder) {
-                    Ok(()) => {
-                        self.url_form = UrlForm::default();
-                        self.picker = None;
-                        self.error = None;
-                        self.reread(ctx);
-                    }
-                    Err(err) => picker.error = Some(err),
+            Action::Refresh => {
+                if let Some(desk) = self.desk() {
+                    desk.error = None;
+                    desk.reread(ctx);
                 }
             }
-            Action::AddRepos { repos, clone } => self.add_repos(ctx, &repos, clone),
             Action::SetLanguage(code) => {
                 i18n::set(&code);
                 self.language = Some(code);
             }
-            Action::Refresh => self.refresh(ctx),
-            Action::Select(index) if index < self.sessions.len() => self.active = index,
-            Action::Select(_) => {}
-            Action::Close(target) => {
-                let busy = match target {
-                    Closing::Session(id) => self.sessions.iter().any(|s| s.id == id && s.is_busy()),
-                    Closing::Workspace | Closing::App => self.sessions.iter().any(Session::is_busy),
-                };
-                if busy {
-                    self.confirm = Some(target);
-                } else {
-                    self.close(ctx, target);
+        }
+    }
+
+    fn run_script(&mut self, ctx: &Context, name: &'static str) {
+        let Some(desk) = self.desk() else { return };
+        let root = desk.workspace.root.clone();
+        let Some(script) = desk.workspace.script() else {
+            self.say(t!("error.no_script").into_owned());
+            return;
+        };
+        let argv = ["/bin/sh", &script.to_string_lossy(), name];
+        let command = self.environment.tools.command(&argv);
+        self.run(ctx, command, root, Some(name));
+    }
+
+    fn close(&mut self, ctx: &Context, target: Closing) {
+        match target {
+            Closing::Session(id) => {
+                for desk in &mut self.desks {
+                    desk.close(id);
                 }
             }
+            Closing::Workspace(index) if index < self.desks.len() => {
+                self.desks.remove(index);
+                self.forms.remove(index);
+                self.picker = None;
+                self.front = match self.front {
+                    Some(front) if front > index => Some(front - 1),
+                    // Queda a la vista la que ocupó su lugar o, si era la última, la anterior.
+                    Some(front) if front == index => {
+                        self.desks.len().checked_sub(1).map(|last| last.min(index))
+                    }
+                    front => front,
+                };
+            }
+            Closing::Workspace(_) => {}
+            Closing::App => {
+                self.quitting = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        }
+    }
+
+    fn add_url(&mut self, ctx: &Context) {
+        let (Some(index), Some(picker)) = (self.front, &mut self.picker) else {
+            return;
+        };
+        let desk = &mut self.desks[index];
+        match desk
+            .workspace
+            .add_repo(&self.url_form.url, &self.url_form.folder)
+        {
+            Ok(()) => {
+                self.url_form = UrlForm::default();
+                self.picker = None;
+                desk.error = None;
+                desk.reread(ctx);
+            }
+            Err(err) => picker.error = Some(err),
         }
     }
 
@@ -353,10 +414,11 @@ impl App {
         };
         // Pase lo que pase, si la ventana sigue abierta es para corregir algo.
         picker.back_to_choosing();
-        let mut target = match &picker.workspace {
-            Some(_) => self.workspace.clone(),
-            None => None,
+        let mut target = match (&picker.workspace, self.front) {
+            (Some(_), Some(index)) => Some(self.desks[index].workspace.clone()),
+            _ => None,
         };
+        let created = target.is_none();
         if target.is_none() {
             if picker.place.is_none() {
                 picker.place = (self.environment.pick_folder)(&t!("home.create_title"), true);
@@ -388,7 +450,6 @@ impl App {
         }
         let Some(mut workspace) = target else { return };
         let result = workspace.add_repos(repos);
-        let created = self.workspace.is_none();
         if let Err(unfinished) = result {
             let left = unfinished.left.join(", ");
             picker.error =
@@ -408,17 +469,11 @@ impl App {
     fn show_added(&mut self, ctx: &Context, workspace: Workspace, created: bool) {
         if created {
             self.open(ctx, Ok(workspace));
-        } else {
-            self.workspace = Some(workspace);
-            self.error = None;
-            self.reread(ctx);
+        } else if let Some(desk) = self.desk() {
+            desk.workspace = workspace;
+            desk.error = None;
+            desk.reread(ctx);
         }
-    }
-
-    /// Relee los repos ahora, aunque haya una lectura en curso que empezó antes de un cambio.
-    fn reread(&mut self, ctx: &Context) {
-        self.refreshing = None;
-        self.refresh(ctx);
     }
 
     /// Lo que llegó de GitHub y de las revisiones que corren en otros hilos.
@@ -450,33 +505,42 @@ impl App {
                     error.push(' ');
                     error.push_str(&t!("tools.how_to", url = tool.install_url()));
                 }
-                self.error = Some(error);
+                self.say(error);
             }
         }
     }
 
-    fn close(&mut self, ctx: &Context, target: Closing) {
-        match target {
-            Closing::Session(id) => {
-                let Some(index) = self.sessions.iter().position(|s| s.id == id) else {
-                    return;
+    /// Recuerda las conversaciones que ya tienen algo, para poder retomarlas.
+    fn note_conversations(&mut self) {
+        for desk in &mut self.desks {
+            let (root, states) = (&desk.workspace.root, &desk.states);
+            for session in &mut desk.sessions {
+                let Some(claude) = session.claude() else {
+                    continue;
                 };
-                self.sessions.remove(index);
-                if self.active > index || self.active == self.sessions.len() {
-                    self.active = self.active.saturating_sub(1);
+                let seen = (claude.id().to_owned(), claude.title().to_owned());
+                if !claude.has_talked()
+                    || seen.1.is_empty()
+                    || session.noted.as_ref() == Some(&seen)
+                {
+                    continue;
                 }
-            }
-            Closing::Workspace => {
-                self.sessions.clear();
-                self.active = 0;
-                self.workspace = None;
-                self.refreshing = None;
-                self.error = None;
-                self.picker = None;
-            }
-            Closing::App => {
-                self.quitting = true;
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                let branch = session
+                    .repo
+                    .as_ref()
+                    .and_then(|repo| match states.get(repo) {
+                        Some(crate::git::RepoState::Ready(status)) => status.branch.clone(),
+                        _ => None,
+                    });
+                self.conversations.note(Conversation {
+                    id: seen.0.clone(),
+                    title: seen.1.clone(),
+                    workspace: root.clone(),
+                    folder: claude.place().cwd.clone(),
+                    branch,
+                    date: now(),
+                });
+                session.noted = Some(seen);
             }
         }
     }
@@ -489,17 +553,29 @@ impl App {
             Modifiers::CTRL | Modifiers::SHIFT
         };
         let pressed =
-            |key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
+            |mods, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
 
-        if let Some(workspace) = &self.workspace {
-            if pressed(Key::T) {
-                actions.push(start_claude(workspace, None));
+        // El siguiente workspace o el anterior. Con mayúsculas primero, porque es más específico.
+        let count = self.desks.len();
+        if count > 0 {
+            let front = self.front;
+            if pressed(Modifiers::CTRL | Modifiers::SHIFT, Key::Tab) {
+                let before = front.map_or(count - 1, |front| (front + count - 1) % count);
+                actions.push(Action::Show(before));
+            } else if pressed(Modifiers::CTRL, Key::Tab) {
+                actions.push(Action::Show(front.map_or(0, |front| (front + 1) % count)));
             }
-            if let Some(session) = self.sessions.get(self.active)
-                && pressed(Key::W)
-            {
-                actions.push(Action::Close(Closing::Session(session.id)));
-            }
+        }
+        let Some(desk) = self.front.and_then(|front| self.desks.get(front)) else {
+            return;
+        };
+        if pressed(mods, Key::T) {
+            actions.push(Action::AskNew(None));
+        }
+        if let Some(session) = desk.shown()
+            && pressed(mods, Key::W)
+        {
+            actions.push(Action::Close(Closing::Session(session.id)));
         }
         let digits = [
             Key::Num1,
@@ -512,14 +588,26 @@ impl App {
             Key::Num8,
             Key::Num9,
         ];
-        for (index, key) in digits.into_iter().enumerate() {
-            if pressed(key) {
-                actions.push(Action::Select(index));
+        for (session, key) in desk.sessions.iter().zip(digits) {
+            if pressed(mods, key) {
+                actions.push(Action::Select(session.id));
             }
         }
     }
 
-    fn home(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
+    fn show_home(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let mut asked = None;
+        egui::CentralPanel::default().show(ui, |ui| self.home(ui, actions, &mut asked));
+        let ctx = ui.ctx().clone();
+        match asked {
+            Some(HomeAction::Pick { create }) => self.pick_folder(&ctx, create),
+            Some(HomeAction::Open(path)) => self.open(&ctx, Workspace::open(&path)),
+            Some(HomeAction::Forget(path)) => self.recents.retain(|recent| *recent != path),
+            None => {}
+        }
+    }
+
+    fn home(&self, ui: &mut Ui, actions: &mut Vec<Action>, asked: &mut Option<HomeAction>) {
         let top = ui.available_height() * 0.2;
         let bar = ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -528,20 +616,20 @@ impl App {
         });
         ui.add_space(top - bar.response.rect.height());
         ui.vertical_centered(|ui| {
-            ui.heading(RichText::new("RepoDeck").size(28.0).color(ACCENT));
+            ui.heading(RichText::new("RepoDeck").size(28.0).color(style::BRAND));
             ui.label(t!("home.tagline"));
             ui.add_space(20.0);
             if ui
                 .add_sized([240.0, 32.0], Button::new(t!("home.open")))
                 .clicked()
             {
-                actions.push(Action::PickWorkspace { create: false });
+                *asked = Some(HomeAction::Pick { create: false });
             }
             if ui
                 .add_sized([240.0, 32.0], Button::new(t!("home.create")))
                 .clicked()
             {
-                actions.push(Action::PickWorkspace { create: true });
+                *asked = Some(HomeAction::Pick { create: true });
             }
             if ui
                 .add_sized([240.0, 32.0], Button::new(t!("home.pick_repos")))
@@ -559,11 +647,11 @@ impl App {
                 for path in &self.recents {
                     let link = ui.link(path.display().to_string());
                     if link.clicked() {
-                        actions.push(Action::Open(path.clone()));
+                        *asked = Some(HomeAction::Open(path.clone()));
                     }
                     link.context_menu(|ui| {
                         if ui.button(t!("home.forget")).clicked() {
-                            actions.push(Action::Forget(path.clone()));
+                            *asked = Some(HomeAction::Forget(path.clone()));
                             ui.close();
                         }
                     });
@@ -572,172 +660,143 @@ impl App {
         });
     }
 
-    fn sidebar(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
-        let Some(workspace) = &self.workspace else {
+    /// La pantalla de un workspace: su barra lateral y lo que se eligió ver.
+    fn show_desk(
+        &mut self,
+        ui: &mut Ui,
+        index: usize,
+        interactive: bool,
+        actions: &mut Vec<Action>,
+    ) {
+        let desk = &mut self.desks[index];
+        egui::Panel::left("repos")
+            .default_size(272.0)
+            .min_size(220.0)
+            .show(ui, |ui| {
+                let mut footer = |ui: &mut Ui, actions: &mut Vec<Action>| {
+                    style::trailing(ui, |ui| language_picker(ui, actions));
+                };
+                sidebar::show(ui, desk, &mut footer, actions);
+            });
+        let frame = egui::Frame::new().fill(style::PANEL);
+        let content = egui::CentralPanel::default().frame(frame);
+        content.show(ui, |ui| match desk.view.clone() {
+            _ if desk.is_gone => agent::gone(ui, desk),
+            View::Session(id) => agent::show(ui, desk, id, interactive, actions),
+            View::Repo(name) => repo::show(ui, desk, &name, actions),
+            View::Start => {
+                let form = &mut self.forms[index];
+                let last = self.conversations.of_workspace(&desk.workspace.root);
+                new_agent::start_view(ui, form, desk, last, actions);
+            }
+        });
+    }
+
+    fn show_dialog(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
-            ui.heading(workspace.name())
-                .on_hover_text(workspace.root.display().to_string());
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .small_button(t!("sidebar.switch"))
-                    .on_hover_text(t!("sidebar.switch_hint"))
-                    .clicked()
-                {
-                    actions.push(Action::Close(Closing::Workspace));
-                }
-            });
-        });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let claude = Button::new(RichText::new("Claude").color(Color32::BLACK)).fill(ACCENT);
-            if ui
-                .add(claude)
-                .on_hover_text(t!("sidebar.claude_hint"))
-                .clicked()
-            {
-                actions.push(start_claude(workspace, None));
+        let keep = match &mut dialog {
+            Dialog::New(form) => {
+                let desk = self.front.and_then(|front| self.desks.get(front));
+                desk.is_some_and(|desk| !new_agent::dialog(ctx, form, desk, actions))
             }
-            if ui
-                .button(t!("sidebar.terminal"))
-                .on_hover_text(t!("sidebar.terminal_hint"))
-                .clicked()
-            {
-                actions.push(start_shell(workspace, None));
-            }
-        });
-        ui.separator();
-
-        ui.horizontal(|ui| {
-            ui.strong(t!("sidebar.repos"));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui
-                    .small_button(t!("sidebar.refresh"))
-                    .on_hover_text(t!("sidebar.refresh_hint"))
-                    .clicked()
-                {
-                    actions.push(Action::Refresh);
+            Dialog::Settings { id, options } => {
+                let id = *id;
+                let Some(session) = self.session(id) else {
+                    return;
+                };
+                match settings::dialog(ctx, options, session.is_busy()) {
+                    Some(settings::Answer::Apply) => {
+                        actions.push(Action::Change(id, options.clone()));
+                        false
+                    }
+                    Some(settings::Answer::Cancel) => false,
+                    None => true,
                 }
-                let pull = ui
-                    .small_button(t!("sidebar.pull"))
-                    .on_hover_text(t!("sidebar.pull_hint"));
-                if pull.clicked() {
-                    actions.push(Action::Script("pull"));
-                }
-            });
-        });
-        let missing = self
-            .states
-            .values()
-            .filter(|state| matches!(state, RepoState::Missing))
-            .count();
-        if missing > 0 {
-            let text = t!("sidebar.clone_missing", count = missing);
-            if ui
-                .add_sized([ui.available_width(), 26.0], Button::new(text))
-                .clicked()
-            {
-                actions.push(Action::Script("clone"));
             }
+            Dialog::Restart { id, over } => {
+                let id = *id;
+                let Some(session) = self.session(id) else {
+                    return;
+                };
+                match closing::restart(ctx, session, over) {
+                    Some(Restart::Resume) => actions.push(Action::Resume(id)),
+                    Some(Restart::StartOver) => actions.push(Action::StartOver(id)),
+                    Some(Restart::Cancel) => {}
+                    None => {
+                        self.dialog = Some(dialog);
+                        return;
+                    }
+                }
+                false
+            }
+            Dialog::Closing(target) => {
+                let target = *target;
+                let busy = closing::interrupted(&self.desks, target);
+                let name = match target {
+                    Closing::Workspace(index) => {
+                        self.desks.get(index).map(|desk| desk.workspace.name())
+                    }
+                    _ => None,
+                };
+                // Si mientras tanto terminaron, ya no hay nada que preguntar.
+                let answer = if busy.is_empty() {
+                    Some(closing::Answer::Close)
+                } else {
+                    closing::dialog(ctx, &busy, name.as_deref())
+                };
+                if answer == Some(closing::Answer::Close) {
+                    self.close(ctx, target);
+                }
+                answer.is_none()
+            }
+        };
+        if keep {
+            self.dialog = Some(dialog);
         }
-        if let Some(error) = &self.error {
-            ui.colored_label(ERROR, error);
-        }
-        ui.add_space(4.0);
-
-        egui::Panel::bottom("agregar")
-            .show_separator_line(false)
-            .show(ui, |ui| {
-                let add = Button::new(t!("add_repo.title"));
-                if ui.add_sized([ui.available_width(), 26.0], add).clicked() {
-                    actions.push(Action::PickRepos);
-                }
-                ui.separator();
-                language_picker(ui, actions);
-                ui.add_space(6.0);
-            });
-
-        egui::ScrollArea::vertical()
-            .auto_shrink([false, false])
-            .show(ui, |ui| {
-                if workspace.repos.is_empty() {
-                    ui.weak(t!("sidebar.no_repos"));
-                }
-                for repo in &workspace.repos {
-                    repo_row(ui, workspace, repo, self.states.get(&repo.name), actions);
-                }
-            });
     }
 
-    fn tabs(&self, ui: &mut Ui, actions: &mut Vec<Action>) {
-        egui::ScrollArea::horizontal().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                for (index, session) in self.sessions.iter().enumerate() {
-                    let text = match session.terminal.status() {
-                        Status::Running => RichText::new(&session.label),
-                        Status::Exited(Some(0)) => {
-                            RichText::new(t!("sessions.done", name = session.label)).weak()
-                        }
-                        Status::Exited(Some(code)) => {
-                            RichText::new(t!("sessions.failed", name = session.label, code = code))
-                                .color(ERROR)
-                        }
-                        Status::Exited(None) => {
-                            RichText::new(t!("sessions.interrupted", name = session.label))
-                                .color(ERROR)
-                        }
-                    };
-                    let mut tab = ui.selectable_label(index == self.active, text);
-                    if let Some(title) = session.terminal.title() {
-                        tab = tab.on_hover_text(title);
-                    }
-                    if tab.clicked() {
-                        actions.push(Action::Select(index));
-                    }
-                    let close = ui.add(Button::new("×").small().frame(false));
-                    if close.on_hover_text(t!("sessions.close")).clicked() || tab.middle_clicked() {
-                        actions.push(Action::Close(Closing::Session(session.id)));
-                    }
-                    ui.add_space(6.0);
-                }
-            });
-        });
+    fn show_picker(&mut self, ctx: &Context) {
+        let Some(picker) = &mut self.picker else {
+            return;
+        };
+        let desk = self.front.and_then(|front| self.desks.get(front));
+        let name = desk.map(|desk| desk.workspace.name());
+        let repos = desk.map(|desk| &desk.workspace.repos[..]);
+        let request = picker.show(
+            ctx,
+            &self.environment.tools,
+            &mut self.connection,
+            &mut self.url_form,
+            name.as_deref().zip(repos),
+        );
+        match request {
+            Some(Request::Close) => self.picker = None,
+            Some(Request::AddUrl) => self.add_url(ctx),
+            Some(Request::Add { repos, clone }) => self.add_repos(ctx, &repos, clone),
+            None => {}
+        }
     }
 
-    fn confirm_dialog(&mut self, ctx: &Context) {
-        let Some(target) = self.confirm else { return };
-        let busy = self
-            .sessions
-            .iter()
-            .filter(|session| session.is_busy())
-            .count();
-        let modal = egui::Modal::new(egui::Id::unique("confirmar")).show(ctx, |ui| {
-            ui.set_width(340.0);
-            ui.heading(t!("confirm.title"));
-            ui.add_space(6.0);
-            ui.label(match target {
-                Closing::Session(_) => t!("confirm.this_session").into_owned(),
-                Closing::Workspace | Closing::App => i18n::count("confirm.running", busy),
-            });
-            ui.weak(t!("confirm.resume"));
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                let cancel = ui.button(t!("confirm.cancel")).clicked();
-                let close = ui
-                    .button(RichText::new(t!("confirm.close")).color(ERROR))
-                    .clicked();
-                (cancel, close)
+    fn show_welcome(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
+        let Some(welcome) = &mut self.welcome else {
+            return;
+        };
+        let start = egui::CentralPanel::default()
+            .show(ui, |ui| {
+                welcome.show(
+                    ui,
+                    &self.environment.tools,
+                    &mut self.connection,
+                    &mut self.profile,
+                    self.photo.as_ref(),
+                    |ui| language_picker(ui, actions),
+                )
             })
-            .inner
-        });
-        let (cancel, close) = modal.inner;
-        if close {
-            self.confirm = None;
-            self.close(ctx, target);
-        } else if cancel || modal.should_close() {
-            self.confirm = None;
+            .inner;
+        if start {
+            self.welcome = None;
         }
     }
 }
@@ -745,124 +804,58 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
         self.receive(ctx);
-        let mut script_finished = false;
+        let front = self.front;
         let mut tool_failed = false;
-        for session in &mut self.sessions {
-            let was_running = session.terminal.is_running();
-            session.terminal.poll();
-            if !was_running || session.terminal.is_running() {
-                continue;
-            }
-            script_finished |= session.kind == Kind::Script;
-            tool_failed |= match session.terminal.status() {
-                Status::Exited(Some(127)) => true,
-                Status::Exited(code) => session.kind == Kind::Script && code != Some(0),
-                Status::Running => false,
-            };
+        for (index, desk) in self.desks.iter_mut().enumerate() {
+            let shown = desk.shown().map(|session| session.id);
+            let visible: Vec<_> = shown.filter(|_| front == Some(index)).into_iter().collect();
+            tool_failed |= desk.poll(ctx, &visible);
         }
         if tool_failed {
             // Quizás desapareció un programa: si es eso, se dice cuál.
             let tools = &self.environment.tools;
             self.checking_tools = Some(welcome::check_tools(ctx, tools));
         }
-
-        if let Some(states) = self
-            .refreshing
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.states = states;
-            self.refreshing = None;
-        }
-        if script_finished {
-            // Una lectura en curso pudo empezar antes de que terminara el script.
-            self.refreshing = None;
-        }
-        if script_finished || self.refreshed_at.elapsed() >= REFRESH_EVERY {
-            self.refresh(ctx);
+        self.note_conversations();
+        let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
+        if sessions.any(|session| session.claude().is_some()) {
+            ctx.request_repaint_after(LOOK_EVERY);
+        } else if !self.desks.is_empty() {
+            ctx.request_repaint_after(REFRESH_EVERY);
         }
 
         if ctx.input(|i| i.viewport().close_requested())
             && !self.quitting
-            && self.sessions.iter().any(Session::is_busy)
+            && !closing::interrupted(&self.desks, Closing::App).is_empty()
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.confirm = Some(Closing::App);
+            self.dialog = Some(Dialog::Closing(Closing::App));
         }
     }
 
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
-        if let Some(welcome) = &mut self.welcome {
-            let start = egui::CentralPanel::default()
-                .show(ui, |ui| {
-                    welcome.show(
-                        ui,
-                        &self.environment.tools,
-                        &mut self.connection,
-                        &mut self.profile,
-                        self.photo.as_ref(),
-                        |ui| language_picker(ui, &mut actions),
-                    )
-                })
-                .inner;
-            if start {
-                self.welcome = None;
-            }
-            for action in actions {
-                self.apply(&ctx, action);
-                ctx.request_repaint();
-            }
-            return;
-        }
-        let interactive = self.confirm.is_none() && self.picker.is_none();
-        if interactive {
-            self.shortcuts(&ctx, &mut actions);
-        }
-
-        if self.workspace.is_none() {
-            egui::CentralPanel::default().show(ui, |ui| self.home(ui, &mut actions));
+        if self.welcome.is_some() {
+            self.show_welcome(ui, &mut actions);
         } else {
-            ctx.request_repaint_after(REFRESH_EVERY);
-            egui::Panel::left("repos")
-                .default_size(280.0)
-                .min_size(220.0)
-                .show(ui, |ui| self.sidebar(ui, &mut actions));
-            if !self.sessions.is_empty() {
-                egui::Panel::top("sesiones").show(ui, |ui| self.tabs(ui, &mut actions));
+            let interactive = self.dialog.is_none() && self.picker.is_none();
+            if interactive {
+                self.shortcuts(&ctx, &mut actions);
             }
-            egui::CentralPanel::no_frame().show(ui, |ui| {
-                if let Some(session) = self.sessions.get_mut(self.active) {
-                    let id = egui::Id::unique(("terminal", session.id));
-                    session.terminal.show(ui, id, interactive);
-                } else {
-                    ui.centered_and_justified(|ui| {
-                        ui.weak(t!("sessions.none"));
-                    });
-                }
-            });
-        }
-
-        if let Some(picker) = &mut self.picker {
-            let workspace = self.workspace.as_ref().map(|w| (w.name(), &w.repos[..]));
-            let request = picker.show(
-                &ctx,
-                &self.environment.tools,
-                &mut self.connection,
-                &mut self.url_form,
-                workspace.as_ref().map(|(name, repos)| (&name[..], *repos)),
-            );
-            match request {
-                Some(Request::Close) => self.picker = None,
-                Some(Request::AddUrl) => actions.push(Action::AddUrl),
-                Some(Request::Add { repos, clone }) => {
-                    actions.push(Action::AddRepos { repos, clone });
-                }
-                None => {}
+            if !self.desks.is_empty() {
+                let frame = egui::Frame::new().fill(style::PANEL);
+                egui::Panel::top("workspaces").frame(frame).show(ui, |ui| {
+                    tabs::show(ui, &self.desks, self.front, &mut actions);
+                });
             }
+            match self.front {
+                Some(index) => self.show_desk(ui, index, interactive, &mut actions),
+                None => self.show_home(ui, &mut actions),
+            }
+            self.show_picker(&ctx);
+            self.show_dialog(&ctx, &mut actions);
         }
-        self.confirm_dialog(&ctx);
         for action in actions {
             self.apply(&ctx, action);
             ctx.request_repaint();
@@ -875,6 +868,7 @@ impl eframe::App for App {
             eframe::set_value(storage, LANGUAGE_KEY, language);
         }
         self.profile.save(storage);
+        self.conversations.save(storage);
         profile::save_welcomed(storage, self.welcome.is_none());
     }
 }
@@ -910,78 +904,4 @@ fn language_picker(ui: &mut Ui, actions: &mut Vec<Action>) {
         // La opción desaparece con la lista; sin esto, el foco se iría a la terminal.
         picker.request_focus();
     }
-}
-
-fn start_claude(workspace: &Workspace, repo: Option<&Repo>) -> Action {
-    start(Kind::Claude, workspace, repo)
-}
-
-fn start_shell(workspace: &Workspace, repo: Option<&Repo>) -> Action {
-    start(Kind::Shell, workspace, repo)
-}
-
-fn start(kind: Kind, workspace: &Workspace, repo: Option<&Repo>) -> Action {
-    match repo {
-        Some(repo) => Action::Start(kind, repo.name.clone(), workspace.path_of(repo)),
-        None => Action::Start(kind, workspace.name(), workspace.root.clone()),
-    }
-}
-
-fn repo_row(
-    ui: &mut Ui,
-    workspace: &Workspace,
-    repo: &Repo,
-    state: Option<&RepoState>,
-    actions: &mut Vec<Action>,
-) {
-    ui.push_id(&repo.name, |ui| {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&repo.name).strong())
-                .on_hover_text(&repo.url);
-            if matches!(state, Some(RepoState::Ready(_) | RepoState::Error(_))) {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button(t!("sidebar.terminal")).clicked() {
-                        actions.push(start_shell(workspace, Some(repo)));
-                    }
-                    if ui.small_button("Claude").clicked() {
-                        actions.push(start_claude(workspace, Some(repo)));
-                    }
-                });
-            }
-        });
-        match state {
-            None => {
-                ui.weak(t!("repo.reading"));
-            }
-            Some(RepoState::Missing) => {
-                ui.weak(t!("repo.missing"));
-            }
-            Some(RepoState::Error(err)) => {
-                ui.colored_label(ERROR, t!("repo.error")).on_hover_text(err);
-            }
-            Some(RepoState::Ready(status)) => {
-                ui.horizontal(|ui| {
-                    let detached = t!("repo.detached");
-                    let branch = status.branch.as_deref().unwrap_or(&detached);
-                    ui.add(egui::Label::new(RichText::new(branch).weak()).truncate());
-                });
-                ui.horizontal(|ui| {
-                    if status.changes == 0 {
-                        ui.colored_label(OK, t!("repo.clean"));
-                    } else {
-                        ui.colored_label(WARN, i18n::count("repo.changes", status.changes));
-                    }
-                    if status.ahead > 0 {
-                        ui.label(format!("↑{}", status.ahead))
-                            .on_hover_text(t!("repo.ahead_hint"));
-                    }
-                    if status.behind > 0 {
-                        ui.label(format!("↓{}", status.behind))
-                            .on_hover_text(t!("repo.behind_hint"));
-                    }
-                });
-            }
-        }
-        ui.add_space(8.0);
-    });
 }

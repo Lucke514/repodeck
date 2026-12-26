@@ -14,7 +14,7 @@ use repodeck::github;
 use repodeck::workspace::Workspace;
 
 use comun::github::{Computer, TOKEN};
-use comun::{Saved, app_with, click, contents, expect, git, has, on_screen, wait};
+use comun::{Saved, app_with, click, contents, expect, has, on_screen, start_agent, wait};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 
@@ -108,7 +108,7 @@ fn nothing_starts_until_everything_is_ready() {
         );
         harness.get_by_label("Empezar").click();
         harness.run_steps(5);
-        assert!(!has(&harness, "Cambiar") && !has(&harness, "×"));
+        assert!(!has(&harness, "Nuevo agente"));
 
         computer.install(program, true);
         click(&mut harness, "Volver a revisar");
@@ -228,7 +228,7 @@ fn a_new_workspace_starts_with_the_marked_repos_cloned() {
     computer.will_pick(&root);
     expect_enabled(&mut harness, "Elegir carpeta y crear");
     click(&mut harness, "Elegir carpeta y crear");
-    expect(&mut harness, "repos · clone (listo)");
+    expect(&mut harness, "repos.sh clone. Terminó, todo el workspace");
     let url = |name: &str| format!("https://github.com/{name}.git");
     assert_eq!(
         manifest(&root),
@@ -248,12 +248,8 @@ fn a_new_workspace_starts_with_the_marked_repos_cloned() {
     assert!(root.join("CLAUDE.md").exists() && root.join("specs/backlog").exists());
 
     // Claude trabaja en la carpeta local.
-    assert!(wait(|| {
-        harness.step();
-        harness.query_all_by_label("Claude").count() == 4
-    }));
-    harness.get_all_by_label("Claude").nth(1).unwrap().click();
-    harness.run_steps(3);
+    expect(&mut harness, "api. main, limpio");
+    start_agent(&mut harness, "", Some("api"));
     let inside = format!("claude {}/api", root.canonicalize().unwrap().display());
     assert!(wait(|| {
         harness.step();
@@ -292,7 +288,7 @@ fn a_folder_that_already_is_a_workspace_keeps_its_files() {
     expect(&mut harness, "Ya hay un repo en la carpeta «api»");
     assert_eq!(manifest(&root).len(), 1);
     click(&mut harness, "Agregar 1 repo");
-    expect(&mut harness, "repos · clone (error 1)");
+    expect(&mut harness, "repos.sh clone. Se cortó, todo el workspace");
     assert_eq!(manifest(&root)[1].0, "api-ana");
     assert!(root.join("api-ana/README.md").exists());
     assert_eq!(fs::read_to_string(root.join("CLAUDE.md")).unwrap(), "mío");
@@ -321,7 +317,7 @@ fn repos_that_need_another_folder_ask_for_it_first() {
         .collect();
     assert_eq!(suggested, ["github-orga", "specs-orga", "api-orgb"]);
     click(&mut harness, "Agregar 4 repos");
-    expect(&mut harness, "repos · clone (listo)");
+    expect(&mut harness, "repos.sh clone. Terminó, todo el workspace");
     let folders: Vec<_> = manifest(&root).into_iter().map(|(name, _)| name).collect();
     assert_eq!(folders, ["api", "api-orgb", "github-orga", "specs-orga"]);
 }
@@ -345,12 +341,12 @@ fn git_uses_the_session_of_gh_only_if_the_person_says_so() {
         assert!(manifest(&root).is_empty());
         if accept {
             click(&mut harness, "Sí, usarla");
-            expect(&mut harness, "repos · clone (listo)");
+            expect(&mut harness, "repos.sh clone. Terminó, todo el workspace");
         } else {
             click(&mut harness, "Ahora no");
-            expect(&mut harness, "sin clonar");
-            expect(&mut harness, "Clonar los que faltan (1)");
-            assert!(!has(&harness, "×"));
+            expect(&mut harness, "api. sin clonar");
+            expect(&mut harness, "Clonar el que falta");
+            expect(&mut harness, "Ninguno abierto.");
         }
         assert_eq!(manifest(&root).len(), 1);
         assert_eq!(computer.calls().contains("setup-git"), accept);
@@ -468,9 +464,8 @@ fn an_expired_session_only_blocks_what_needs_github() {
     let root = workspace(&computer);
     let mut harness = open(&computer, &spanish(), Some(root));
     // La app abre directo en el workspace, y Claude y las terminales siguen ahí.
-    click(&mut harness, "Claude");
-    expect(&mut harness, "×");
-    click(&mut harness, "×");
+    start_agent(&mut harness, "", None);
+    expect(&mut harness, "Esta sesión se cerró");
     click(&mut harness, "Agregar repo");
     expect(&mut harness, "Conecta tu GitHub para ver tus repos");
     click(&mut harness, "Conectar con GitHub");
@@ -492,7 +487,7 @@ fn an_answer_for_a_closed_workspace_is_dropped() {
     click(&mut harness, "Agregar repo");
     expect(&mut harness, "Trayendo tus repos…");
     click(&mut harness, "Cancelar");
-    click(&mut harness, "Cambiar");
+    click(&mut harness, "Cerrar ws");
     computer.will_pick(&second);
     click(&mut harness, "Abrir workspace");
     expect(&mut harness, "otro");
@@ -511,7 +506,7 @@ fn a_repo_by_url_works_as_before() {
     click(&mut harness, "Por url");
     type_in(&mut harness, 0, "https://gitlab.com/org/app.git");
     click(&mut harness, "Agregar");
-    expect(&mut harness, "sin clonar");
+    expect(&mut harness, "app. sin clonar");
     let url = "https://gitlab.com/org/app.git".to_owned();
     assert_eq!(manifest(&root), [("app".to_owned(), url)]);
 }
@@ -524,8 +519,8 @@ fn the_panel_works_with_the_keyboard_alone() {
     let root = workspace(&computer);
     let mut harness = open(&computer, &spanish(), Some(root.clone()));
     // Una sesión abierta, que también quiere el teclado.
-    click(&mut harness, "Terminal");
-    expect(&mut harness, "×");
+    click(&mut harness, "Abrir una terminal en el workspace");
+    expect(&mut harness, "Terminal. todo el workspace");
     harness.get_by_label("Agregar repo").focus();
     harness.run_steps(2);
     harness.key_press(Key::Enter);
@@ -567,12 +562,12 @@ fn the_panel_works_with_the_keyboard_alone() {
     harness.run_steps(2);
     tab_to(&mut harness, "Agregar 1 repo");
     harness.key_press(Key::Enter);
-    expect(&mut harness, "repos · clone (listo)");
+    expect(&mut harness, "repos.sh clone. Terminó, todo el workspace");
     assert_eq!(manifest(&root)[0].0, "web");
     assert!(!has(&harness, "¿Falta un repo?"));
 
     // Escape lo cierra, y el teclado vuelve a la sesión que estaba a la vista.
-    click(&mut harness, "terminal · ws");
+    click(&mut harness, "Terminal. todo el workspace");
     click(&mut harness, "Agregar repo");
     expect(&mut harness, "¿Falta un repo?");
     harness.key_press(Key::Escape);
@@ -592,7 +587,7 @@ fn a_tool_that_disappears_is_named_when_it_is_used() {
     let root = workspace(&computer);
     let mut harness = open(&computer, &spanish(), Some(root));
     computer.install("claude", false);
-    click(&mut harness, "Claude");
+    start_agent(&mut harness, "", None);
     expect(
         &mut harness,
         "Falta Claude Code. Se instala desde https://code.claude.com/docs/en/setup",

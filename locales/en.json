@@ -13,17 +13,15 @@
     "pick_repos": "Choose GitHub repos"
   },
   "sidebar": {
-    "switch": "Switch",
-    "switch_hint": "Close this workspace",
-    "claude_hint": "Claude Code at the workspace root",
-    "terminal": "Terminal",
-    "terminal_hint": "Shell at the workspace root",
     "repos": "Repos",
     "refresh": "Refresh",
     "refresh_hint": "Reread the local state",
     "pull": "Pull",
     "pull_hint": "Brings in each repo's changes, fast-forward only",
-    "clone_missing": "Clone missing repos (%{count})",
+    "clone_missing": {
+      "one": "Clone the missing one",
+      "other": "Clone the %{count} missing"
+    },
     "no_repos": "No repos yet. Add the first one below."
   },
   "add_repo": {
@@ -41,26 +39,18 @@
       "one": "%{count} change",
       "other": "%{count} changes"
     },
-    "ahead_hint": "Commits to push",
-    "behind_hint": "Commits to pull"
-  },
-  "sessions": {
-    "done": "%{name} (done)",
-    "failed": "%{name} (error %{code})",
-    "interrupted": "%{name} (interrupted)",
-    "close": "Close",
-    "none": "Open Claude or a terminal from the sidebar."
+    "ahead": {
+      "one": "%{count} commit to push",
+      "other": "%{count} commits to push"
+    },
+    "behind": {
+      "one": "%{count} commit to pull",
+      "other": "%{count} commits to pull"
+    },
+    "open_terminal": "Open shell"
   },
   "confirm": {
-    "title": "Work in progress",
-    "this_session": "This session is still running and will be interrupted.",
-    "running": {
-      "one": "%{count} session is running and will be interrupted.",
-      "other": "%{count} sessions are running and will be interrupted."
-    },
-    "resume": "You can resume a Claude conversation with “claude --resume”.",
-    "cancel": "Cancel",
-    "close": "Close anyway"
+    "cancel": "Cancel"
   },
   "skills": {
     "not_a_skill": "That folder isn't a skill: it has no %{file} file",
@@ -203,5 +193,156 @@
     "url_credentials": "The URL contains credentials and the manifest is versioned: remove them",
     "run_git": "couldn't run git: %{err}",
     "remove": "Couldn't remove %{path}: %{err}"
+  },
+  "tabs": {
+    "home": "Home",
+    "open_other": "Open another workspace",
+    "close": "Close %{name}",
+    "waiting": {
+      "one": "%{count} agent is waiting for you",
+      "other": "%{count} agents are waiting for you"
+    }
+  },
+  "work": {
+    "new_agent": "New agent",
+    "agents": "Agents",
+    "no_agents": "None open.",
+    "open_terminal": "Open a shell in the workspace",
+    "terminal": "Shell",
+    "untitled": "Claude",
+    "whole": "the whole workspace",
+    "close": "Close",
+    "gone": "This workspace's folder is gone",
+    "gone_detail": "It was at %{path}. If you moved it, open it from its new place.",
+    "state": {
+      "open": "Open",
+      "idle": "Idle",
+      "working": "Working",
+      "permission": "Needs permission",
+      "question": "Asked you a question",
+      "sign_in": "Needs you to sign in",
+      "other": "Waiting for you",
+      "done": "Finished",
+      "cut": "Stopped with an error",
+      "closed": "Closed",
+      "reopening": "Reopening"
+    }
+  },
+  "agent": {
+    "place": "%{place}, branch %{branch}",
+    "stop": "Stop",
+    "restart": "Restart",
+    "context": "Context",
+    "context_hint": "How much of the conversation's context is used",
+    "pending": "The change applies when Claude finishes.",
+    "cancel_change": "Cancel the change",
+    "unmet": "Claude Code didn't accept everything you chose. What you see here is in effect.",
+    "was_cut": "This session stopped",
+    "was_closed": "This session is closed",
+    "is_saved": "The conversation is saved.",
+    "forgotten": "Claude Code no longer has this conversation.",
+    "forget": "Remove from the list",
+    "resume": "Resume",
+    "start_over": "Start over"
+  },
+  "settings": {
+    "title": "Only for this agent",
+    "detail": "The other agents and the workspace keep their own.",
+    "model": "Model",
+    "effort_title": "Effort",
+    "effort_detail": "How much it thinks before answering. More effort takes longer and costs more.",
+    "mode_title": "Permissions",
+    "unknown": "default",
+    "about": {
+      "opus": "For most coding work",
+      "sonnet": "Lighter, well-defined tasks",
+      "haiku": "Simple tasks, fast",
+      "fable": "The longest and hardest work"
+    },
+    "effort": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Very high",
+      "max": "Maximum"
+    },
+    "mode": {
+      "ask": "Asks first",
+      "accept_edits": "Accepts edits",
+      "plan": "Plans",
+      "auto": "Automatic"
+    },
+    "mode_detail": {
+      "ask": "Asks for permission before editing or running commands.",
+      "accept_edits": "Edits without asking. It still asks about commands.",
+      "plan": "Only reads, and proposes a plan before changing anything.",
+      "auto": "Works on its own, and another model reviews each action before it runs."
+    },
+    "when_done": "Applies when Claude finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
+    "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",
+    "apply": "Apply"
+  },
+  "restart": {
+    "title": "Restart “%{name}”",
+    "same": "Keep the same conversation",
+    "same_detail": "With the same model and permissions.",
+    "new": "Start over",
+    "new_detail": "Opens a new conversation. You can resume the previous one.",
+    "same_keeps": "Kept: the conversation and the files it already changed.",
+    "same_cuts": "Lost: whatever it's doing now and the permissions you gave for this session.",
+    "new_keeps": "Kept: the files it already changed, and the previous conversation stays saved.",
+    "new_cuts": "Lost: whatever it's doing now. Claude starts without knowing what you discussed."
+  },
+  "closing": {
+    "title": {
+      "one": "%{count} agent isn't done",
+      "other": "%{count} agents aren't done"
+    },
+    "title_in": "%{title} in %{name}",
+    "detail": "If you close, they stop. Their conversations stay saved and you can resume them.",
+    "close": "Stop and close",
+    "keep": "Keep working"
+  },
+  "new_agent": {
+    "title": "What are we working on?",
+    "none_open": "There are no open agents in this workspace.",
+    "what": "What do you want it to do?",
+    "hint": "Tell Claude what you need, or leave it empty and write later",
+    "where": "Where it works",
+    "whole": "The whole workspace",
+    "from_workspace": "%{name}, from the workspace",
+    "usual": "Your default",
+    "start": "Start",
+    "resume": "Or resume a conversation",
+    "usual_mode": "Your default",
+    "from_workspace_mode": "%{name}, from the workspace"
+  },
+  "dates": {
+    "today": "today",
+    "yesterday": "yesterday",
+    "now": "just now",
+    "minutes": "%{count} min ago",
+    "hours": "%{count} h ago",
+    "day": "%{month} %{day}",
+    "with_year": "%{month} %{day}, %{year}",
+    "weekday_0": "Sunday",
+    "weekday_1": "Monday",
+    "weekday_2": "Tuesday",
+    "weekday_3": "Wednesday",
+    "weekday_4": "Thursday",
+    "weekday_5": "Friday",
+    "weekday_6": "Saturday",
+    "month_1": "Jan",
+    "month_2": "Feb",
+    "month_3": "Mar",
+    "month_4": "Apr",
+    "month_5": "May",
+    "month_6": "Jun",
+    "month_7": "Jul",
+    "month_8": "Aug",
+    "month_9": "Sep",
+    "month_10": "Oct",
+    "month_11": "Nov",
+    "month_12": "Dec"
   }
 }
