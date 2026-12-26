@@ -1,50 +1,133 @@
 //! Botones.
 
 use eframe::egui::{
-    Align, Button, Color32, Layout, Rect, Response, RichText, Sense, Stroke, StrokeKind, Ui, Vec2,
-    WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Button, Color32, Key, Layout, Popup, Rect, Response, RichText, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{ICON, RADIUS, focus_ring, font_of, line, strong};
 use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
+/// Alto de un botón, y de uno compacto.
+const HEIGHT: f32 = 34.0;
+const COMPACT: f32 = 26.0;
+/// Lo que «…» suma al ancho de una fila de botones, con su espacio.
+pub const MORE: f32 = HEIGHT + 8.0;
+
+/// Dibuja un botón que solo muestra borde con el puntero encima o con el foco, y de qué color.
+fn borderless(ui: &mut Ui, enabled: bool, line: Color32, button: Button<'_>) -> Response {
+    let before = ui.visuals().widgets.clone();
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke = Stroke::NONE;
+    for state in [&mut widgets.hovered, &mut widgets.active] {
+        state.bg_stroke = Stroke::new(1.5, line);
+    }
+    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, HEIGHT));
+    let response = ui.add_enabled(enabled, button);
+    ui.visuals_mut().widgets = before;
+    response
+}
+
 /// La acción principal de una pantalla. Hay una sola.
 pub fn primary(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> Response {
-    let (fill, color, line) = if enabled {
-        (colors().accent, colors().on_accent, Stroke::NONE)
-    } else {
-        (
-            Color32::TRANSPARENT,
-            colors().text,
-            Stroke::new(1.0, colors().control_line),
-        )
-    };
+    if enabled {
+        let text = RichText::new(text).color(colors().on_accent);
+        let button = Button::new(text).fill(colors().accent);
+        return borderless(ui, true, colors().strong, button);
+    }
     ui.add_enabled(
-        enabled,
-        Button::new(RichText::new(text).color(color))
-            .fill(fill)
-            .stroke(line)
-            .corner_radius(RADIUS),
+        false,
+        Button::new(RichText::new(text).color(colors().text))
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::new(1.0, colors().control_line))
+            .corner_radius(RADIUS)
+            .min_size(vec2(0.0, HEIGHT)),
     )
 }
 
 pub fn secondary(ui: &mut Ui, text: impl Into<String>) -> Response {
-    ui.add(
-        Button::new(strong(text))
-            .fill(colors().button)
-            .corner_radius(RADIUS),
-    )
+    let button = Button::new(strong(text)).fill(colors().button);
+    borderless(ui, true, colors().accent, button)
 }
 
 /// Una acción que descarta o corta algo.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
     let text = RichText::new(text).color(colors().error);
-    ui.add(
-        Button::new(text)
-            .fill(colors().button)
-            .corner_radius(RADIUS),
-    )
+    let button = Button::new(text).fill(colors().button);
+    borderless(ui, true, colors().accent, button)
+}
+
+/// Un botón chico con borde y sin fondo, para algo al lado de un texto.
+pub fn compact(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let padding = ui.spacing().button_padding;
+    ui.spacing_mut().button_padding = vec2(9.0, 0.0);
+    let response = ui.add(
+        Button::new(strong(text))
+            .fill(Color32::TRANSPARENT)
+            .corner_radius(RADIUS)
+            .min_size(vec2(0.0, COMPACT)),
+    );
+    ui.spacing_mut().button_padding = padding;
+    response
+}
+
+/// Una acción al final de una línea de texto, sin borde ni fondo.
+pub fn small(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let text = RichText::new(text).size(12.0).color(colors().text);
+    let padding = ui.spacing().button_padding;
+    ui.spacing_mut().button_padding = vec2(8.0, 0.0);
+    let button = Button::new(text).fill(Color32::TRANSPARENT);
+    let button = button.stroke(Stroke::NONE).corner_radius(4);
+    let response = ui.add(button.min_size(vec2(0.0, 18.0)));
+    ui.spacing_mut().button_padding = padding;
+    focus_ring(ui, response.rect, &response);
+    response
+}
+
+/// Una pestaña de una pantalla.
+pub fn tab(ui: &mut Ui, on: bool, text: impl Into<String>) -> Response {
+    let color = if on { colors().strong } else { colors().text };
+    let button = Button::selectable(on, RichText::new(text).color(color));
+    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, 32.0));
+    ui.add(button)
+}
+
+/// Lo que ocupan de ancho estos botones, uno al lado del otro.
+pub fn width_of(ui: &Ui, texts: &[&str]) -> f32 {
+    let spacing = ui.spacing();
+    let (padding, gap) = (spacing.button_padding.x * 2.0, spacing.item_spacing.x);
+    let widths = texts.iter().map(|text| {
+        let text = line(ui, text, font_of(ui), colors().strong, f32::INFINITY);
+        text.size().x.ceil() + padding + gap
+    });
+    (widths.sum::<f32>() - gap).max(0.0)
+}
+
+/// El botón «…» con un menú de acciones. Devuelve cuál se eligió. `label` dice de qué son.
+pub fn more(ui: &mut Ui, label: &str, options: &[&str]) -> Option<usize> {
+    let button = Icon::More.button(ui, label);
+    let was_open = button.id.with("abierto");
+    let before = ui.data(|data| data.get_temp::<bool>(was_open).unwrap_or(false));
+    let mut chosen = None;
+    let menu = Popup::menu(&button).show(|ui| {
+        for (index, text) in options.iter().enumerate() {
+            let option = ui.button(strong(*text));
+            // Al abrirlo, el teclado queda en la primera.
+            if !before && index == 0 {
+                option.request_focus();
+            }
+            if option.clicked() {
+                chosen = Some(index);
+                ui.close();
+            }
+        }
+    });
+    ui.data_mut(|data| data.insert_temp(was_open, menu.is_some()));
+    if menu.is_some() && ui.input(|input| input.key_pressed(Key::Escape)) || chosen.is_some() {
+        button.request_focus();
+    }
+    chosen
 }
 
 /// Un botón chico con un signo. `label` dice qué hace.
@@ -59,6 +142,17 @@ pub fn icon_button(ui: &mut Ui, sign: &str, label: &str) -> Response {
     response
 }
 
+/// Cómo se ve un botón de todo el ancho.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Primary,
+    Secondary,
+    /// Con borde de acento y sin fondo, para lo que pasa por GitHub.
+    Outlined,
+    /// Con borde y el texto a la izquierda: una manera entre varias de hacer algo.
+    Way,
+}
+
 /// Un botón de todo el ancho. El principal lleva el color de acento.
 pub fn wide(
     ui: &mut Ui,
@@ -66,31 +160,60 @@ pub fn wide(
     icon: Option<Icon>,
     text: impl Into<String>,
 ) -> Response {
-    let (background, color) = if is_primary {
-        (colors().accent, colors().on_accent)
+    let look = if is_primary {
+        Look::Primary
     } else {
-        (colors().button, colors().strong)
+        Look::Secondary
     };
-    let text = text.into();
-    let size = vec2(ui.available_width(), 36.0);
+    full(ui, look, 36.0, icon, text.into())
+}
+
+/// Un botón de todo el ancho para conectar con GitHub o elegir repos de ahí.
+pub fn github(ui: &mut Ui, text: impl Into<String>) -> Response {
+    full(ui, Look::Outlined, 40.0, Some(Icon::Branch), text.into())
+}
+
+/// Una manera, entre varias, de agregar algo.
+pub fn way(ui: &mut Ui, text: impl Into<String>) -> Response {
+    full(ui, Look::Way, 40.0, None, text.into())
+}
+
+fn full(ui: &mut Ui, look: Look, height: f32, icon: Option<Icon>, text: String) -> Response {
+    let (background, border, color) = match look {
+        Look::Primary => (colors().accent, None, colors().on_accent),
+        Look::Secondary => (colors().button, None, colors().strong),
+        Look::Outlined => (Color32::TRANSPARENT, Some(colors().accent), colors().strong),
+        Look::Way => (
+            Color32::TRANSPARENT,
+            Some(colors().control_line),
+            colors().strong,
+        ),
+    };
+    let size = vec2(ui.available_width(), height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text.clone()));
+    let enabled = ui.is_enabled();
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, enabled, text.clone()));
     let painter = ui.painter();
     painter.rect_filled(rect, RADIUS, background);
-    if response.hovered() || response.has_focus() {
-        let line = Stroke::new(
-            1.5,
-            if is_primary {
-                colors().strong
-            } else {
-                colors().accent
-            },
-        );
+    let line_of = if response.hovered() || response.has_focus() {
+        let lit = match look {
+            Look::Primary | Look::Outlined => colors().strong,
+            Look::Secondary | Look::Way => colors().accent,
+        };
+        Some(Stroke::new(1.5, lit))
+    } else {
+        border.map(|color| Stroke::new(1.0, color))
+    };
+    if let Some(line) = line_of {
         painter.rect_stroke(rect, RADIUS, line, StrokeKind::Inside);
     }
     let text = line(ui, &text, font_of(ui), color, rect.width() - 40.0);
     let mark = if icon.is_some() { ICON + 8.0 } else { 0.0 };
-    let left = rect.center().x - (text.size().x + mark) / 2.0;
+    let left = if look == Look::Way {
+        rect.left() + 13.0
+    } else {
+        rect.center().x - (text.size().x + mark) / 2.0
+    };
     let middle = rect.center().y;
     if let Some(icon) = icon {
         let at = pos2(left + ICON / 2.0, middle);
@@ -158,6 +281,6 @@ pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
 
 /// El pie de una ventana: los botones, desde la derecha.
 pub fn buttons(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
-    let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+    let size = vec2(ui.available_width(), HEIGHT);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), content);
 }

@@ -12,11 +12,19 @@ use eframe::egui::{self, Context, CornerRadius, FontId, Ui, vec2};
 
 use crate::ui::theme::{self, Theme};
 
-pub use buttons::{buttons, danger, icon_button, primary, quiet, secondary, selector, wide};
-pub use containers::{Row, card, modal, notice, trailing};
+pub use buttons::{
+    MORE, buttons, compact, danger, github, icon_button, more, primary, quiet, secondary, selector,
+    small, tab, way, wide, width_of,
+};
+pub use containers::{Row, beside, blank, card, entry, modal, notice, rule, rule_across, trailing};
 pub use files::{code_block, diff_view, file_view, markdown, marked_file};
-pub use inputs::{choice_card, choices, field, labeled_field, option, select, switch};
-pub use marks::{avatar, check, check_icon, counter, error_icon, focus_ring, name, warning_icon};
+pub use inputs::{
+    Closed, choice_card, choices, field, labeled_field, list, option, segmented, select,
+    small_choices, switch,
+};
+pub use marks::{
+    avatar, check, check_icon, counter, dot, error_icon, focus_ring, name, warning_icon,
+};
 pub use text::{brief, code, heading, line, message, strong, title};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
@@ -35,7 +43,7 @@ pub fn apply(ui: &mut Ui) {
 
 fn measure(spacing: &mut Spacing) {
     spacing.item_spacing = vec2(8.0, 8.0);
-    spacing.button_padding = vec2(12.0, 6.0);
+    spacing.button_padding = vec2(14.0, 6.0);
     spacing.interact_size.y = 30.0;
 }
 
