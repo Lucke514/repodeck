@@ -6,6 +6,7 @@ pub mod bridge;
 pub mod claude_settings;
 pub mod config_file;
 pub mod diff;
+pub mod draft;
 pub mod frontmatter;
 pub mod git;
 pub mod github;

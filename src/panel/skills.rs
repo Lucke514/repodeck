@@ -8,8 +8,10 @@ use rust_i18n::t;
 
 use super::review::{self, Scratch};
 use super::{Cx, Note, Request, files};
+use crate::draft::Goal;
 use crate::github::in_background;
 use crate::skills::{self, File, Power, Review, Skill};
+use crate::theme::colors;
 use crate::workspace::validate_url;
 use crate::{claude_settings, sdd, style};
 
@@ -178,6 +180,9 @@ impl Skills {
             ui.add_space(4.0);
         }
         ui.horizontal_wrapped(|ui| {
+            if style::primary(ui, true, t!("studio.create")).clicked() {
+                cx.talk(Goal::Skill, None);
+            }
             if style::secondary(ui, t!("panel.from_folder")).clicked() {
                 *cx.request = Some(Request::PickFolder(t!("panel.pick_skill").into_owned()));
             }
@@ -218,14 +223,14 @@ impl Skills {
         match skill.power {
             Power::On => {}
             Power::OffForMe => {
-                ui.colored_label(style::WARN, t!("panel.off_for_me"));
+                ui.colored_label(colors().warn, t!("panel.off_for_me"));
             }
             Power::OffForAll => {
-                ui.colored_label(style::WARN, t!("panel.off_for_all"));
+                ui.colored_label(colors().warn, t!("panel.off_for_all"));
             }
         }
         if skill.shadowed && skill.power == Power::On {
-            ui.colored_label(style::WARN, t!("panel.personal_wins"));
+            ui.colored_label(colors().warn, t!("panel.personal_wins"));
         }
         ui.horizontal_wrapped(|ui| {
             if style::secondary(ui, t!("panel.view")).clicked() {
@@ -238,6 +243,9 @@ impl Skills {
                     }
                     Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
                 }
+            }
+            if style::secondary(ui, t!("studio.change_with_claude")).clicked() {
+                cx.talk(Goal::Skill, Some(&skill.name));
             }
             let is_off = skill.power == Power::OffForMe;
             if skill.power != Power::OffForAll {
@@ -305,7 +313,7 @@ impl Skills {
             }
             if let Some(error) = &error {
                 let title = t!("panel.download_failed");
-                style::notice(ui, style::ERROR, title, error.clone(), &[]);
+                style::notice(ui, colors().error, title, error.clone(), &[]);
             }
             let enter = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
             ui.horizontal(|ui| {
@@ -355,10 +363,10 @@ impl Skills {
                 let names: Vec<_> = load.review.skipped.iter().map(|p| p.display()).collect();
                 let names: Vec<_> = names.iter().map(ToString::to_string).collect();
                 let text = t!("panel.skipped_links");
-                review::mark(ui, style::WARN, text, &names.join(", "));
+                review::mark(ui, colors().warn, text, &names.join(", "));
             }
             if let Some(warning) = &load.review.warning {
-                style::notice(ui, style::WARN, warning.clone(), "", &[]);
+                style::notice(ui, colors().warn, warning.clone(), "", &[]);
             }
             if skills::check_name(&load.review.name).is_err() || load.name != load.review.name {
                 let label = t!("panel.name");
@@ -368,13 +376,13 @@ impl Skills {
                     load.compare(cx.root);
                 }
                 if let Err(err) = skills::check_name(&load.name) {
-                    ui.colored_label(style::ERROR, err);
+                    ui.colored_label(colors().error, err);
                 }
             }
             if load.replaces {
                 let title = t!("panel.skill_exists", name = load.name);
                 let detail = changes(&load.changes);
-                style::notice(ui, style::WARN, title, detail, &[]);
+                style::notice(ui, colors().warn, title, detail, &[]);
             }
             review::files(ui, &load.review.files, &mut load.selected, height);
             if load.replaces {
@@ -382,7 +390,7 @@ impl Skills {
             }
             if let Some(error) = &load.error {
                 let title = t!("panel.not_saved");
-                style::notice(ui, style::ERROR, title, error.clone(), &[]);
+                style::notice(ui, colors().error, title, error.clone(), &[]);
             }
             ui.horizontal(|ui| {
                 if style::secondary(ui, t!("confirm.cancel")).clicked() {

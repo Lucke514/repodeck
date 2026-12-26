@@ -533,6 +533,11 @@ impl App {
                     Some(panel::Request::PickFile(title, kinds)) => {
                         panel.picked((self.environment.pick_file)(&title, kinds));
                     }
+                    Some(panel::Request::Claude(prompt)) => {
+                        // La conversación termina aquí: sigue en la sesión nueva.
+                        self.view = None;
+                        actions.push(Action::AskClaude(prompt));
+                    }
                     Some(panel::Request::Run { label, argv }) => {
                         let Some(root) = self.workspace.as_ref().map(|w| w.root.clone()) else {
                             return;
@@ -675,6 +680,13 @@ impl App {
     }
 
     fn change_workspace(&mut self, ctx: &Context, request: StateRequest) {
+        // Se publica lo guardado: antes hay que decidir qué pasa con lo que quedó a medias.
+        if matches!(request, StateRequest::Publish) {
+            if !self.leave_view(None) {
+                return;
+            }
+            self.view = None;
+        }
         let Some(workspace) = &self.workspace else {
             return;
         };

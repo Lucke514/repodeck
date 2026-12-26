@@ -12,6 +12,8 @@ mod review;
 mod scripts;
 mod sdd;
 mod skills;
+mod studio;
+mod suggestions;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -23,6 +25,7 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use crate::claude_settings::EditError;
+use crate::draft::Goal;
 use crate::scripts::{Reviewed, mark_reviewed};
 use crate::style;
 use crate::theme::colors;
@@ -35,6 +38,8 @@ use permissions::Permissions;
 use scripts::Scripts;
 use sdd::SddSection;
 use skills::Skills;
+use studio::{Outcome, Studio};
+use suggestions::Suggestions;
 
 pub use sdd::state_name;
 
@@ -51,10 +56,11 @@ pub enum Section {
     Agents,
     Scripts,
     Sdd,
+    Suggestions,
 }
 
 impl Section {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Attribution,
         Self::Permissions,
         Self::Instructions,
@@ -62,6 +68,7 @@ impl Section {
         Self::Agents,
         Self::Scripts,
         Self::Sdd,
+        Self::Suggestions,
     ];
 
     /// Se edita y después se guarda. Las demás aplican cada acción al momento.
@@ -81,6 +88,7 @@ impl Section {
             Self::Agents => t!("panel.agents"),
             Self::Scripts => t!("panel.scripts"),
             Self::Sdd => t!("panel.sdd"),
+            Self::Suggestions => t!("panel.suggestions"),
         }
         .into_owned()
     }
@@ -99,6 +107,8 @@ pub enum Request {
         label: String,
         argv: Vec<String>,
     },
+    /// Una sesión de Claude en la raíz, con este pedido escrito y sin enviar.
+    Claude(String),
 }
 
 /// Lo que el panel toma de la app.
@@ -119,9 +129,17 @@ struct Cx<'a> {
     request: &'a mut Option<Request>,
     note: &'a mut Option<Note>,
     go_to: &'a mut Option<Section>,
+    /// Definir algo conversando con Claude.
+    studio: &'a mut Option<Studio>,
 }
 
 impl Cx<'_> {
+    /// Abre la conversación para crear algo, o para cambiar algo que ya existe.
+    fn talk(&mut self, goal: Goal, existing: Option<&str>) {
+        *self.note = None;
+        *self.studio = Some(Studio::open(goal, existing.map(str::to_owned)));
+    }
+
     /// Cuenta cómo terminó algo que se guardó al momento.
     fn saved(&mut self, result: Result<Option<String>, String>) {
         *self.note = Some(match result {
@@ -155,14 +173,14 @@ impl Note {
 
     fn warning(title: impl Into<String>, detail: impl Into<String>) -> Self {
         Self {
-            color: style::WARN,
+            color: colors().warn,
             ..Self::error(title, detail)
         }
     }
 
     fn saved(detail: impl Into<String>) -> Self {
         Self {
-            color: style::OK,
+            color: colors().ok,
             ..Self::error(t!("panel.saved"), detail)
         }
     }
@@ -181,6 +199,8 @@ pub struct Panel {
     agents: Agents,
     scripts: Scripts,
     sdd: SddSection,
+    suggestions: Suggestions,
+    studio: Option<Studio>,
     note: Option<Note>,
     /// Lo que un ajuste tiene ahora en disco, cuando cambió lo mismo que se editó.
     conflict: Option<Option<Value>>,
@@ -212,6 +232,8 @@ impl Panel {
             agents: Agents::default(),
             scripts: Scripts::default(),
             sdd: SddSection::default(),
+            suggestions: Suggestions::default(),
+            studio: None,
             note: None,
             conflict: None,
             leaving: false,
@@ -280,7 +302,7 @@ impl Panel {
             Section::Instructions => self.instructions.is_dirty(),
             Section::Agents => self.agents.is_editing(),
             Section::Scripts => self.scripts.is_editing(),
-            Section::Skills | Section::Sdd => false,
+            Section::Skills | Section::Sdd | Section::Suggestions => false,
         }
     }
 
@@ -294,8 +316,13 @@ impl Panel {
 
     /// Pregunta antes de cerrar si hay cambios. Devuelve si ya se puede.
     pub fn ask_to_close(&mut self) -> bool {
-        self.leaving = !self.unsaved().is_empty();
+        self.leaving = self.has_draft() || !self.unsaved().is_empty();
         !self.leaving
+    }
+
+    /// Hay un borrador que se perdería al cerrar.
+    fn has_draft(&self) -> bool {
+        self.studio.as_ref().is_some_and(Studio::is_dirty)
     }
 
     /// Está preguntando qué hacer con los cambios sin guardar.
@@ -369,6 +396,10 @@ impl Panel {
             .show(ui, |ui| {
                 style::apply(ui);
                 ui.set_min_size(ui.available_size());
+                if self.studio.is_some() {
+                    self.studio(ui, host, &mut request);
+                    return;
+                }
                 if self.header(ui) && self.ask_to_close() {
                     request = Some(Request::Close);
                 }
@@ -381,6 +412,34 @@ impl Panel {
         }
         self.keep_focus(ui.ctx());
         request
+    }
+
+    /// La conversación ocupa el lugar de las secciones hasta que se guarda o se cancela.
+    fn studio(&mut self, ui: &mut Ui, host: &mut Host<'_>, request: &mut Option<Request>) {
+        let Some(mut studio) = self.studio.take() else {
+            return;
+        };
+        let mut cx = Cx {
+            root: &self.root,
+            tools: host.tools,
+            repos: host.repos,
+            reviewed: host.reviewed,
+            request,
+            note: &mut self.note,
+            go_to: &mut None,
+            studio: &mut None,
+        };
+        match studio.show(ui, &mut cx) {
+            Outcome::Open => self.studio = Some(studio),
+            Outcome::Closed => {
+                self.note = None;
+                self.focus = true;
+            }
+            Outcome::Saved => {
+                self.focus = true;
+                self.refresh();
+            }
+        }
     }
 
     /// Al cerrar una ventana, el foco vuelve adonde estaba al abrirla.
@@ -465,6 +524,7 @@ impl Panel {
             Section::Permissions => scroll(ui, |ui| self.permissions.show(ui)),
             section => {
                 let mut go_to = None;
+                let mut studio = None;
                 let mut cx = Cx {
                     root: &self.root,
                     tools: host.tools,
@@ -473,6 +533,7 @@ impl Panel {
                     request,
                     note: &mut self.note,
                     go_to: &mut go_to,
+                    studio: &mut studio,
                 };
                 let ctx = ui.ctx().clone();
                 scroll(ui, |ui| {
@@ -481,6 +542,7 @@ impl Panel {
                         Section::Skills => self.skills.show(ui, &mut cx),
                         Section::Agents => self.agents.show(ui, &mut cx),
                         Section::Scripts => self.scripts.show(ui, &mut cx),
+                        Section::Suggestions => self.suggestions.show(ui, &mut cx),
                         _ => self.sdd.show(ui, &mut cx),
                     }
                 });
@@ -488,10 +550,14 @@ impl Panel {
                     Section::Skills => self.skills.dialogs(&ctx, &mut cx),
                     Section::Agents => self.agents.dialogs(&ctx, &mut cx),
                     Section::Scripts => self.scripts.dialogs(&ctx, &mut cx),
+                    Section::Suggestions => {}
                     _ => self.sdd.dialogs(&ctx, &mut cx),
                 }
                 if let Some(section) = go_to {
                     self.section = section;
+                }
+                if studio.is_some() {
+                    self.studio = studio;
                 }
             }
         }
@@ -573,6 +639,15 @@ impl Panel {
     fn leaving_dialog(&mut self, ctx: &Context) -> bool {
         if !self.leaving {
             return false;
+        }
+        if self.has_draft() {
+            match studio::confirm_leaving(ctx) {
+                Some(true) => self.studio = None,
+                Some(false) => self.leaving = false,
+                None => {}
+            }
+            // Puede quedar algo más sin guardar en otra sección.
+            return self.studio.is_none() && self.unsaved().is_empty();
         }
         let unsaved = self.unsaved();
         let names: Vec<_> = unsaved.iter().map(|section| section.name()).collect();

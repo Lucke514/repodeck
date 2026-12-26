@@ -1,6 +1,8 @@
 //! Controles de las pantallas, según «Base visual» del diseño.
 
-use eframe::egui::text::LayoutJob;
+use std::collections::BTreeSet;
+
+use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Modal,
     ModalResponse, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
@@ -216,9 +218,9 @@ pub fn switch(ui: &mut Ui, on: &mut bool, label: &str) -> Response {
     }
     response.widget_info(|| WidgetInfo::selected(Role::Switch, true, *on, label));
     let (fill, line, dot) = if *on {
-        (ACCENT, ACCENT, Color32::BLACK)
+        (colors().accent, colors().accent, colors().on_accent)
     } else {
-        (Color32::TRANSPARENT, CONTROL_LINE, TEXT)
+        (Color32::TRANSPARENT, colors().control_line, colors().text)
     };
     let radius = rect.height() / 2.0;
     let stroke = Stroke::new(1.0, line);
@@ -272,7 +274,7 @@ pub fn select(
 /// Un texto largo en un máximo de líneas. Completo al pasar el puntero.
 pub fn brief(ui: &mut Ui, text: &str, rows: usize) {
     let font = font_of(ui);
-    let mut job = LayoutJob::simple(text.to_owned(), font, TEXT, ui.available_width());
+    let mut job = LayoutJob::simple(text.to_owned(), font, colors().text, ui.available_width());
     job.wrap.max_rows = rows;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let is_cut = galley.elided;
@@ -299,14 +301,27 @@ pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
 
 /// Un archivo completo, con un alto máximo.
 pub fn file_view(ui: &mut Ui, id: &str, text: &str, height: f32) {
+    marked_file(ui, id, text, &BTreeSet::new(), height);
+}
+
+/// Un archivo con algunas líneas marcadas, contadas desde 1.
+pub fn marked_file(ui: &mut Ui, id: &str, text: &str, marked: &BTreeSet<usize>, height: f32) {
     code_block(ui, |ui| {
         egui::ScrollArea::both()
             .id_salt(id)
             .max_height(height)
             .auto_shrink([false, true])
             .show(ui, |ui| {
-                let text = RichText::new(text).monospace().size(13.0);
-                ui.add(egui::Label::new(text).extend().selectable(true));
+                let mut job = LayoutJob::default();
+                for (index, line) in text.split_inclusive('\n').enumerate() {
+                    let mut format = TextFormat::simple(FontId::monospace(13.0), colors().text);
+                    if marked.contains(&(index + 1)) {
+                        format.background = colors().ok.gamma_multiply(0.22);
+                        format.color = colors().strong;
+                    }
+                    job.append(line, 0.0, format);
+                }
+                ui.add(egui::Label::new(job).extend().selectable(true));
             });
     });
 }
@@ -582,12 +597,12 @@ pub fn error_icon(ui: &mut Ui) {
 pub fn warning_icon(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
     let at = |x: f32, y: f32| rect.center() + vec2(x, y);
-    let stroke = Stroke::new(1.5, WARN);
+    let stroke = Stroke::new(1.5, colors().warn);
     let triangle = vec![at(0.0, -5.5), at(6.0, 5.0), at(-6.0, 5.0)];
     ui.painter().add(egui::Shape::closed_line(triangle, stroke));
     ui.painter()
         .line_segment([at(0.0, -1.5), at(0.0, 1.0)], stroke);
-    ui.painter().circle_filled(at(0.0, 3.0), 0.9, WARN);
+    ui.painter().circle_filled(at(0.0, 3.0), 0.9, colors().warn);
 }
 
 /// La foto de la persona o, si no hay, sus iniciales.

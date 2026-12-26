@@ -458,3 +458,19 @@ fn publishing_works_with_the_keyboard_alone() {
         root.join("llegó").exists()
     }));
 }
+
+#[test]
+fn unsaved_changes_are_decided_before_publishing() {
+    let computer = Computer::signed_in();
+    let root = folder(&computer, "ws");
+    let mut harness = create(&computer, &root);
+    click(&mut harness, "Configurar");
+    click(&mut harness, "No incluir");
+    click(&mut harness, "Publicar");
+    click(&mut harness, "Guardar y cerrar");
+    let settings = fs::read_to_string(root.join(".claude/settings.json")).unwrap();
+    assert!(settings.contains("\"sessionUrl\": false"));
+    assert!(!has(&harness, "Publicar ws en GitHub"));
+    click(&mut harness, "Publicar");
+    expect(&mut harness, "Publicar ws en GitHub");
+}
