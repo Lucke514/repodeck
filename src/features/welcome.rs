@@ -19,6 +19,8 @@ use crate::ui::theme::colors;
 
 /// Ancho de los nombres de los programas, para que su estado quede alineado.
 const TOOL: f32 = 98.0;
+/// Lo que mide, más o menos, el recuadro para conectar con GitHub.
+const SIGN_IN: f32 = 440.0;
 
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
 const TWO_COLUMNS: f32 = 860.0;
@@ -116,6 +118,11 @@ impl Welcome {
                             ui.vertical(|ui| {
                                 ui.set_width(right);
                                 ui.spacing_mut().item_spacing.x = 8.0;
+                                // Lo de conectar es más bajo que la ventana, y va centrado.
+                                if self.signin.is_some() {
+                                    let room = ui.ctx().content_rect().height() - SIGN_IN;
+                                    ui.add_space((room / 2.0 - 24.0).max(0.0));
+                                }
                                 request = self.form(ui, tools, &mut fields);
                             });
                         });

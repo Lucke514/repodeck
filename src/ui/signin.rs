@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use eframe::egui::{self, Align2, Context, FontId, Id, RichText, Sense, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{Align2, Context, FontId, Id, RichText, Sense, Stroke, Ui, Vec2, vec2};
 use rust_i18n::t;
 
 use crate::services::github::LOGIN;
@@ -63,6 +63,7 @@ impl SignIn {
             .into_iter()
             .enumerate()
             {
+                ui.spacing_mut().interact_size.y = 22.0;
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 10.0;
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
@@ -77,6 +78,7 @@ impl SignIn {
                 });
             }
         }
+        ui.add_space(4.0);
         match &mut self.terminal {
             Ok(terminal) => {
                 let size = vec2(ui.available_width(), TERMINAL_HEIGHT);
@@ -88,10 +90,13 @@ impl SignIn {
                 ui.label(RichText::new(err.as_str()).color(colors().error));
             }
         }
-        if !failed {
-            ui.label(t!("signin.privacy"));
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+        ui.label(if failed {
+            t!("signin.kept")
+        } else {
+            t!("signin.privacy")
+        });
+        ui.add_space(4.0);
+        style::buttons(ui, |ui| {
             if failed {
                 if style::primary(ui, true, t!("github.retry")).clicked() {
                     *self = Self::start(ui.ctx(), tools);
