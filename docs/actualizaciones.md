@@ -14,7 +14,14 @@ El botón aparece arriba en el inicio, al pie de la barra lateral y en Ajustes, 
 
 1. En tu PR, cambia `version` en `Cargo.toml` y corre `cargo check` para que `Cargo.lock` quede igual.
 2. La revisión del PR dice qué va a pasar: «RepoDeck 0.2.0: se publica al fusionar».
-3. Al fusionar en `main`, el workflow **Publicar** corre las pruebas, arma los paquetes, los firma y publica.
+3. Espera a que la revisión termine bien y fusiona en `main`. El workflow **Publicar** arma los paquetes, los firma y
+   publica.
+
+Las pruebas no se repiten si `main` quedó idéntico a lo que ya probó el PR. Si fusionas antes de que terminen, si `main`
+avanzó o si subes directo a `main`, se corren al publicar y piden otra máquina macOS.
+
+Cuando a GitHub le faltan máquinas macOS, abandona el trabajo a los 15 minutos y lo marca como cancelado, con el aviso
+«The job was not acquired by Runner». Usa **Re-run failed jobs**: repite solo lo que faltó.
 
 Si la versión ya existe, fusionar no publica nada. Si algo falla, no queda nada a la vista: corrige y repite el
 workflow. Para probar los paquetes en tu computador, sin publicar:

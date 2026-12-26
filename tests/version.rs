@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -88,4 +89,46 @@ fn the_repo_is_ready_to_publish_its_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
     assert!(lock.contains(&format!("name = \"repodeck\"\nversion = \"{VERSION}\"")));
+}
+
+const FAKE_GH: &str = r#"#!/bin/sh
+case "$2" in
+*/pulls) echo "$HEAD" ;;
+*/git/commits/principal) echo archivos ;;
+*/git/commits/*) echo "$FILES" ;;
+*/actions/runs*) [ "$RUNS" != error ] && echo "$RUNS" ;;
+esac
+"#;
+
+/// Lo que dice `scripts/tested.sh` de un commit de main, con un GitHub de mentira.
+fn is_tested(head: &str, files: &str, runs: &str) -> bool {
+    let dir = tempfile::tempdir().unwrap();
+    let gh = dir.path().join("gh");
+    fs::write(&gh, FAKE_GH).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let output = Command::new("sh")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/tested.sh"))
+        .arg("principal")
+        .env("PATH", format!("{}:{path}", dir.path().display()))
+        .env("GITHUB_REPOSITORY", "acme/repodeck")
+        .envs([("HEAD", head), ("FILES", files), ("RUNS", runs)])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    match &output.stdout[..] {
+        b"tested=true\n" => true,
+        b"tested=false\n" => false,
+        other => panic!("{}", String::from_utf8_lossy(other)),
+    }
+}
+
+#[test]
+fn only_what_the_pull_request_tested_skips_the_tests() {
+    assert!(is_tested("rama", "archivos", "1"));
+    // Subido directo, main avanzó, la revisión no pasó y GitHub no respondió.
+    assert!(!is_tested("", "archivos", "1"));
+    assert!(!is_tested("rama", "otros", "1"));
+    assert!(!is_tested("rama", "archivos", "0"));
+    assert!(!is_tested("rama", "archivos", "error"));
 }
