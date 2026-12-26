@@ -7,37 +7,37 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Context, Key, KeyboardShortcut, Modifiers, TextureHandle, Ui};
 use rust_i18n::t;
 
-use crate::claude::{self, Options, Place, Start};
-use crate::conversations::{Conversation, Conversations, now};
-use crate::github::{self, Connection, Failure, in_background};
-use crate::home::{self, Banner, Home};
-use crate::panel::{self, Panel};
-use crate::place;
-use crate::preferences::Preferences;
-use crate::profile::{self, Profile};
-use crate::publish::{self, Identity, Trouble};
-use crate::publish_dialog::{self, Publish, StateRequest};
-use crate::recents::Recents;
-use crate::repo_picker::{Picker, Request, UrlForm};
-use crate::scripts::Reviewed;
-use crate::settings::{self as preferences_screen, Settings};
-use crate::signin::{Outcome, SignIn};
-use crate::specs_view::{self, SpecsView};
-use crate::style;
-use crate::terminal::{Command, Terminal};
-use crate::theme::{self, colors};
-use crate::tools::{Tool, Tools};
-use crate::update::{Channel, Reopen, Updater};
-use crate::update_view::{self, Press};
-use crate::welcome::{self, Welcome};
-use crate::work::closing::{self, Restart};
-use crate::work::new_agent::{self, Form};
-use crate::work::profile_card::{self, Card};
-use crate::work::{
+use crate::core::conversations::{Conversation, Conversations, now};
+use crate::core::place;
+use crate::core::preferences::Preferences;
+use crate::core::profile::{self, Profile};
+use crate::core::recents::Recents;
+use crate::core::scripts::Reviewed;
+use crate::core::workspace::{self, NewRepo, Problem, Workspace, check_folders};
+use crate::features::home::{self, Banner, Home};
+use crate::features::panel::{self, Panel};
+use crate::features::publish::dialog::{self as publish_dialog, Publish, StateRequest};
+use crate::features::repo::picker::{Picker, Request, UrlForm};
+use crate::features::settings::{self as preferences_screen, Settings};
+use crate::features::specs::{self as specs_view, SpecsView};
+use crate::features::welcome::{self, Welcome};
+use crate::features::work::closing::{self, Restart};
+use crate::features::work::new_agent::{self, Form};
+use crate::features::work::profile_card::{self, Card};
+use crate::features::work::{
     Action, Closing, Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings,
     sidebar, tabs,
 };
-use crate::workspace::{self, NewRepo, Problem, Workspace, check_folders};
+use crate::services::claude::{self, Options, Place, Start};
+use crate::services::github::{self, Connection, Failure, in_background};
+use crate::services::publish::{self, Identity, Trouble};
+use crate::services::terminal::{Command, Terminal};
+use crate::services::tools::{Tool, Tools};
+use crate::services::update::{Channel, Reopen, Updater};
+use crate::ui::signin::{Outcome, SignIn};
+use crate::ui::style;
+use crate::ui::theme::{self, colors};
+use crate::ui::update_view::{self, Press};
 
 const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
@@ -1044,7 +1044,7 @@ impl App {
                     .repo
                     .as_ref()
                     .and_then(|repo| match states.get(repo) {
-                        Some(crate::git::RepoState::Ready(status)) => status.branch.clone(),
+                        Some(crate::core::git::RepoState::Ready(status)) => status.branch.clone(),
                         _ => None,
                     });
                 self.conversations.note(Conversation {
@@ -1785,11 +1785,11 @@ fn keys_left(file: &Path) -> Vec<&'static str> {
         return Vec::new();
     };
     let others = [REVIEWED_KEY];
-    crate::recents::KEYS
+    crate::core::recents::KEYS
         .into_iter()
-        .chain(crate::preferences::KEYS)
-        .chain(crate::profile::KEYS)
-        .chain([crate::conversations::KEY])
+        .chain(crate::core::preferences::KEYS)
+        .chain(crate::core::profile::KEYS)
+        .chain([crate::core::conversations::KEY])
         .chain(others)
         .filter(|key| text.contains(&format!("\"{key}\":")))
         .collect()

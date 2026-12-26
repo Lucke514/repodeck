@@ -7,8 +7,8 @@ use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
 use super::files::{self, Files, Scope};
-use crate::claude_settings::{Edit, EditError};
-use crate::style;
+use crate::core::claude_settings::{Edit, EditError};
+use crate::ui::style;
 
 type Object = Map<String, Value>;
 
@@ -233,7 +233,7 @@ mod tests {
     fn saved(text: &str, change: impl FnOnce(&mut [Part; 3])) -> String {
         let dir = tempfile::tempdir().unwrap();
         let path = files::path(dir.path(), Scope::Shared);
-        crate::config_file::write(&path, text).unwrap();
+        crate::core::config_file::write(&path, text).unwrap();
         let mut attribution = Attribution::default();
         attribution.load(&Files::read(dir.path()));
         assert!(!attribution.is_dirty());
@@ -272,7 +272,8 @@ mod tests {
     fn the_personal_one_is_removed_only_when_asked() {
         let dir = tempfile::tempdir().unwrap();
         let path = files::path(dir.path(), Scope::Mine);
-        crate::config_file::write(&path, r#"{"attribution": {"pr": ""}, "model": "x"}"#).unwrap();
+        crate::core::config_file::write(&path, r#"{"attribution": {"pr": ""}, "model": "x"}"#)
+            .unwrap();
         assert!(is_overridden(&Files::read(dir.path())));
         remove_mine(dir.path()).unwrap();
         let files = Files::read(dir.path());

@@ -9,10 +9,10 @@ use std::time::SystemTime;
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::claude_settings::{self, Edit, EditError};
-use crate::config_file;
-use crate::skills::{self, File, Power};
-use crate::workspace::{SPEC_STATES, SPECS};
+use crate::core::claude_settings::{self, Edit, EditError};
+use crate::core::config_file;
+use crate::core::skills::{self, File, Power};
+use crate::core::workspace::{SPEC_STATES, SPECS};
 
 /// La skill que trae RepoDeck.
 pub const DEFAULT: &str = "spec-driven";

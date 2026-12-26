@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn says_the_day_as_people_do() {
-        let _language = crate::i18n::testing("es");
+        let _language = crate::core::i18n::testing("es");
         // Sábado 26 de diciembre de 2026, 12:00 en Greenwich: el mismo día en casi todo el mundo.
         let now = 1_798_286_400;
         let ago = |count: u64| day(now - count * 86_400, now);
@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn what_was_opened_today_also_says_the_time() {
-        let _language = crate::i18n::testing("es");
+        let _language = crate::core::i18n::testing("es");
         let now = 1_798_286_400;
         let time = local(now);
         let today = format!("hoy, {:02}:{:02}", time.hour, time.minute);
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn says_how_long_ago() {
-        let _language = crate::i18n::testing("es");
+        let _language = crate::core::i18n::testing("es");
         assert_eq!(elapsed(59), "recién");
         assert_eq!(elapsed(125), "hace 2 min");
         assert_eq!(elapsed(7300), "hace 2 h");

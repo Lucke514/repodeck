@@ -8,8 +8,8 @@ use std::time::Duration;
 use eframe::egui::Context;
 
 use super::pool::Pool;
-use crate::git::{self, Changes, Failure, Status};
-use crate::workspace::{Problem, Workspace};
+use crate::core::git::{self, Changes, Failure, Status};
+use crate::core::workspace::{Problem, Workspace};
 
 /// Repos que se leen a la vez.
 const AT_ONCE: usize = 4;

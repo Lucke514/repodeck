@@ -3,7 +3,7 @@
 use eframe::Storage;
 use serde::{Deserialize, Serialize};
 
-use crate::github::Account;
+use crate::services::github::Account;
 
 const PROFILE_KEY: &str = "profile";
 const WELCOMED_KEY: &str = "welcomed";

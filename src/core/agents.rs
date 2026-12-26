@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
-use crate::config_file::{self, ConfigFile, SaveError};
-use crate::frontmatter;
-use crate::git;
-use crate::skills::words;
+use crate::core::config_file::{self, ConfigFile, SaveError};
+use crate::core::frontmatter;
+use crate::core::git;
+use crate::core::skills::words;
 
 pub const FOLDER: &str = ".claude/agents";
 

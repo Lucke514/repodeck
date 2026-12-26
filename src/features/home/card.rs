@@ -12,13 +12,14 @@ use rust_i18n::t;
 
 use super::Request;
 use super::reader::{Read, State};
-use crate::git::{Changes, Failure, Status};
-use crate::i18n;
-use crate::icons::Icon;
-use crate::style;
-use crate::theme::colors;
-use crate::workspace::Problem;
-use crate::{place, workspace};
+use crate::core::git::{Changes, Failure, Status};
+use crate::core::i18n;
+use crate::core::place;
+use crate::core::workspace;
+use crate::core::workspace::Problem;
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 pub const HEIGHT: f32 = 234.0;
 const PADDING: f32 = 16.0;

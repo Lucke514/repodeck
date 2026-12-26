@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::agents;
-use crate::skills::{self, Power};
+use crate::core::agents;
+use crate::core::skills::{self, Power};
 
 /// Lo que hay que agregar a `claude` para una sesión en un repo.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -124,7 +124,7 @@ mod tests {
     use super::*;
 
     fn write(path: &Path, text: &str) {
-        crate::config_file::write(path, text).unwrap();
+        crate::core::config_file::write(path, text).unwrap();
     }
 
     fn names(folder: &Path) -> Vec<String> {

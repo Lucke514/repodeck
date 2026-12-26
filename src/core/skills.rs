@@ -10,9 +10,9 @@ use std::process::{Command, Stdio};
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
-use crate::claude_settings::{self, Edit};
-use crate::frontmatter;
-use crate::git;
+use crate::core::claude_settings::{self, Edit};
+use crate::core::frontmatter;
+use crate::core::git;
 
 pub const FOLDER: &str = ".claude/skills";
 const MANIFEST: &str = "SKILL.md";

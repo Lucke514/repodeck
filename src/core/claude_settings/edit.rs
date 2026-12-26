@@ -9,7 +9,7 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use super::parse_object;
-use crate::config_file;
+use crate::core::config_file;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {

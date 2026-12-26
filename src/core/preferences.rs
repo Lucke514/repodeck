@@ -6,8 +6,10 @@ use eframe::Storage;
 use eframe::egui::{self, Align, Context, Layout, Ui};
 use rust_i18n::t;
 
-use crate::theme::{self, Theme};
-use crate::{i18n, place, style};
+use crate::core::i18n;
+use crate::core::place;
+use crate::ui::style;
+use crate::ui::theme::{self, Theme};
 
 const LANGUAGE_KEY: &str = "language";
 const THEME_KEY: &str = "theme";

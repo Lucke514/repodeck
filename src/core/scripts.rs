@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 
-use crate::config_file;
-use crate::git;
+use crate::core::config_file;
+use crate::core::git;
 
 pub const FOLDER: &str = ".claude/scripts";
 

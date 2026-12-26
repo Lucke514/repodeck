@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::config_file;
+use crate::core::config_file;
 
 pub use edit::{Edit, EditError, apply};
 

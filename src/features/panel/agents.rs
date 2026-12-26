@@ -8,10 +8,11 @@ use rust_i18n::t;
 use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
-use crate::agents::{self, Agent, Card};
-use crate::draft::Goal;
-use crate::theme::colors;
-use crate::{claude_settings, style};
+use crate::core::agents::{self, Agent, Card};
+use crate::core::claude_settings;
+use crate::services::draft::Goal;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Los juegos de herramientas que se ofrecen. Lo demás se escribe.
 const READ: [&str; 3] = ["Read", "Grep", "Glob"];
@@ -103,7 +104,7 @@ impl Agents {
     }
 
     pub fn picked(&mut self, path: &Path) -> Result<(), String> {
-        let text = crate::config_file::read(path)?.unwrap_or_default();
+        let text = crate::core::config_file::read(path)?.unwrap_or_default();
         let file = path.file_name().map(PathBuf::from).unwrap_or_default();
         self.dialog = Some(Dialog::Load {
             agent: agents::parse(file, &text),
@@ -419,7 +420,7 @@ impl Form {
         if (by_hand || current == Preset::Chosen)
             && style::field(ui, "herramientas", &mut self.tools, "Read, Edit").changed()
         {
-            agent.tools = Some(crate::skills::words(Some(&self.tools.clone().into())));
+            agent.tools = Some(crate::core::skills::words(Some(&self.tools.clone().into())));
         }
         let label = t!("agents.instructions");
         ui.label(style::strong(label.clone()));

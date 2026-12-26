@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde_json::{Map, Value};
 
-use crate::claude_settings::{self, Edit, EditError};
-use crate::config_file;
-use crate::git;
+use crate::core::claude_settings::{self, Edit, EditError};
+use crate::core::config_file;
+use crate::core::git;
 
 type Object = Map<String, Value>;
 

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use eframe::Storage;
 
-use crate::dates;
+use crate::core::dates;
 
 /// Las rutas, en el orden del inicio. El formato no cambia: también lo leen versiones anteriores.
 const PATHS_KEY: &str = "recents";

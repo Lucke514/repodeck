@@ -14,10 +14,12 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use self::card::{Card, muted, revealed};
-use crate::icons::Icon;
-use crate::recents::Recents;
-use crate::theme::colors;
-use crate::{dates, place, style};
+use crate::core::dates;
+use crate::core::place;
+use crate::core::recents::Recents;
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const MAX_WIDTH: f32 = 1160.0;
 const MARGIN: f32 = 24.0;
@@ -397,7 +399,7 @@ fn not_workspace(ui: &mut Ui, path: &Path, request: &mut Option<Request>) {
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             ui.label(format!("{} ", t!("home.not_workspace_before")));
-            ui.label(style::code(crate::workspace::MANIFEST));
+            ui.label(style::code(crate::core::workspace::MANIFEST));
             ui.label(t!("home.not_workspace_after"));
         });
         ui.add_space(6.0);
