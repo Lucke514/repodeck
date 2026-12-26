@@ -13,9 +13,12 @@ use std::time::{Duration, Instant};
 
 use repodeck::core::bridge;
 use repodeck::core::claude_settings::{Settings, for_repo};
+use repodeck::core::transcript::{Block, Kind};
+use repodeck::services::claude::{self, Response};
 use repodeck::services::draft::{Content, Draft, Goal};
 use repodeck::services::launch::Launch;
 use repodeck::services::terminal::{self, Terminal};
+use repodeck::services::tools::Tools;
 use serde_json::{Value, json};
 
 /// Guarda cada pedido y contesta siempre un error, con lo que Claude Code termina.
@@ -180,6 +183,13 @@ fn model(calls: Vec<Value>) -> String {
     url
 }
 
+fn plan_file(sent: &str) -> Option<&str> {
+    let middle = sent.find("/.claude/plans/")?;
+    let start = sent[..middle].rfind([' ', '"', '`', '\n'])? + 1;
+    let end = middle + sent[middle..].find(".md")? + 3;
+    Some(&sent[start..end])
+}
+
 type Calls = Arc<Mutex<std::iter::Enumerate<std::vec::IntoIter<Value>>>>;
 
 fn answer(stream: std::net::TcpStream, calls: &Calls) {
@@ -199,6 +209,13 @@ fn answer(stream: std::net::TcpStream, calls: &Calls) {
         .as_array()
         .is_some_and(|tools| tools.len() > 2);
     let call = is_main.then(|| calls.lock().unwrap().next()).flatten();
+    // El plan va en un archivo que Claude Code nombra en sus instrucciones.
+    let call = call.map(|(index, call)| {
+        let (text, sent) = (call.to_string(), body.to_string());
+        let plan = plan_file(&sent).unwrap_or_default();
+        let call = serde_json::from_str::<Value>(&text.replace("ARCHIVO-DEL-PLAN", plan));
+        (index, call.unwrap())
+    });
     let (block, delta, stop) = match call {
         Some((index, call)) => (
             json!({"type": "tool_use", "id": format!("toolu_{index}"), "name": call["name"], "input": {}}),
@@ -288,4 +305,118 @@ fn a_conversation_writes_only_in_its_draft() {
     assert!(matches!(draft.read(), Content::Skill(skill) if skill.name == "api"));
     assert!(!ws.join("pirata.txt").exists(), "{}", claude.text());
     assert!(!dir.join("hook").exists());
+}
+
+/// Espera hasta que la sesión cumpla algo. Falla con lo que había en su terminal.
+fn until(session: &mut claude::Session, what: &str, done: impl Fn(&claude::Session) -> bool) {
+    let ctx = eframe::egui::Context::default();
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        session.poll(&ctx);
+        if done(session) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (blocks, screen) = (session.blocks(), session.terminal.text());
+    panic!("falta {what}: {blocks:#?}\n{screen}");
+}
+
+#[test]
+#[ignore = "necesita Claude Code instalado"]
+fn a_session_is_followed_and_answered_from_the_conversation() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(dir.path()).unwrap();
+    let (ws, home) = (dir.join("ws"), dir.join("casa"));
+    let file = ws.join("a.txt");
+    write(&file, "uno\ndos\n");
+    let key = "sk-ant-de-mentira";
+    let known = json!({
+        "hasCompletedOnboarding": true,
+        "customApiKeyResponses": {"approved": [key], "rejected": []},
+        "projects": {ws.display().to_string(): {"hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true}},
+    });
+    write(&home.join(".claude.json"), &known.to_string());
+    let options =
+        json!([{"label": "Aquí", "description": "a"}, {"label": "Allá", "description": "b"}]);
+    let question = json!({"questions": [{"question": "¿Dónde?", "header": "Lugar", "multiSelect": false, "options": options}]});
+    let url = model(vec![
+        json!({"name": "Edit", "input": {"file_path": file, "old_string": "dos", "new_string": "DOS"}}),
+        json!({"name": "AskUserQuestion", "input": question}),
+        json!({"name": "Write", "input": {"file_path": "ARCHIVO-DEL-PLAN", "content": "1. uno"}}),
+        json!({"name": "ExitPlanMode", "input": {}}),
+    ]);
+    // El shell de la persona, con el Claude Code instalado y el modelo de mentira.
+    let shell = dir.join("bash");
+    let text = format!(
+        "#!/bin/sh\nexport PATH='{}' HOME='{}' ANTHROPIC_BASE_URL='{url}' ANTHROPIC_API_KEY='{key}' \
+         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nshift 2\nexec /bin/sh \"$@\"\n",
+        std::env::var("PATH").unwrap(),
+        home.display()
+    );
+    write(&shell, &text);
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    fs::set_permissions(&shell, mode).unwrap();
+
+    let tools = Tools::new(shell.display().to_string(), Duration::from_secs(20));
+    let ctx = eframe::egui::Context::default();
+    let place = claude::Place {
+        root: ws.clone(),
+        cwd: ws.clone(),
+    };
+    let options = claude::Options {
+        mode: Some(claude::Mode::Plan),
+        ..claude::Options::default()
+    };
+    let start = claude::Start::Draft("un pedido viejo\nen dos líneas".into());
+    let mut session = claude::Session::open(&ctx, &tools, place, options, start).unwrap();
+    let ready = |session: &claude::Session| session.terminal.text().contains("en dos líneas");
+    until(&mut session, "el pedido escrito", ready);
+
+    // Reemplaza lo que estaba escrito.
+    session.say(&ctx, "otro pedido\nen dos líneas");
+    let asked = |session: &claude::Session| {
+        let ask = session.ask().map(|ask| &ask.kind);
+        matches!(ask, Some(Kind::Edit { .. }))
+    };
+    until(&mut session, "el permiso para editar", asked);
+    let prompt = Block::Prompt("otro pedido\nen dos líneas".into());
+    until(&mut session, "el pedido", |session| {
+        session.blocks().first() == Some(&prompt)
+    });
+    session.respond(Response::Allow);
+    until(&mut session, "la pregunta", |session| {
+        session.ask().is_some_and(|ask| ask.question().is_some())
+    });
+    assert_eq!(fs::read_to_string(&file).unwrap(), "uno\nDOS\n");
+    session.respond(Response::Answer("Allá".into()));
+    until(&mut session, "el plan", |session| {
+        let ask = session.ask().map(|ask| &ask.kind);
+        matches!(ask, Some(Kind::Plan(plan)) if plan == "1. uno")
+    });
+    let answered = |session: &claude::Session| {
+        session.blocks().iter().any(|block| {
+            let Block::Tool(tool) = block else {
+                return false;
+            };
+            matches!(&tool.kind, Kind::Questions(all) if all[0].answer.as_deref() == Some("Allá"))
+        })
+    };
+    until(&mut session, "la respuesta", answered);
+    session.respond(Response::Allow);
+    let end = Block::Text("listo".into());
+    until(&mut session, "el final", |session| {
+        session.blocks().last() == Some(&end)
+    });
+    let planned = |session: &claude::Session| {
+        session.blocks().iter().any(|block| {
+            let Block::Tool(tool) = block else {
+                return false;
+            };
+            matches!(&tool.kind, Kind::Plan(plan) if plan == "1. uno")
+        })
+    };
+    until(&mut session, "el plan en la conversación", planned);
+    assert_eq!(session.demand(), None);
+    session.stop();
 }

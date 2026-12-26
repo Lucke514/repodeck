@@ -175,7 +175,7 @@ fn the_panel_and_the_specs_open_from_the_sidebar() {
     )
     .unwrap();
     let mut harness = open(root.clone());
-    comun::click(&mut harness, "Specs");
+    comun::click(&mut harness, "Specs. 1 en proceso");
     comun::click(&mut harness, "Pagos en cuotas");
     comun::expect(&mut harness, "approved");
     comun::click(&mut harness, "Volver a Specs");
