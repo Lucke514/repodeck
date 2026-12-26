@@ -17,4 +17,5 @@ pub(crate) mod recents;
 pub mod scripts;
 pub mod sdd;
 pub mod skills;
+pub mod theme;
 pub mod workspace;

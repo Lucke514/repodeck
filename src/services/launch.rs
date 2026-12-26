@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::core::bridge;
 use crate::core::claude_settings::{self, Settings};
-use crate::ui::theme;
+use crate::core::theme;
 
 /// Lo que una sesión recibe de RepoDeck y del workspace. En la raíz solo el tema: Claude Code lee
 /// ahí los archivos por su cuenta.

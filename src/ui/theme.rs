@@ -1,9 +1,10 @@
 //! Los colores de toda la app. Ninguna pantalla escribe un color propio: los pide aquí con
 //! `theme::colors()` cada vez que dibuja.
 
-use std::sync::atomic::{AtomicU8, Ordering};
-
 use eframe::egui::{self, Color32, Context, CornerRadius, Stroke, Visuals};
+
+use crate::core::theme::set_current;
+pub use crate::core::theme::{Theme, current};
 
 mod palettes;
 pub mod picker;
@@ -53,45 +54,7 @@ pub struct Terminal {
     pub ansi: [Color32; 16],
 }
 
-/// Los temas que trae la app, en el orden en que se ofrecen.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-pub enum Theme {
-    #[default]
-    Darcula,
-    Dracula,
-    Nord,
-    CatppuccinMocha,
-    TokyoNight,
-    CatppuccinLatte,
-}
-
 impl Theme {
-    pub const ALL: [Self; 6] = [
-        Self::Darcula,
-        Self::Dracula,
-        Self::Nord,
-        Self::CatppuccinMocha,
-        Self::TokyoNight,
-        Self::CatppuccinLatte,
-    ];
-
-    /// Su nombre, igual en todos los idiomas. También es como queda guardado.
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Darcula => "Darcula",
-            Self::Dracula => "Dracula",
-            Self::Nord => "Nord",
-            Self::CatppuccinMocha => "Catppuccin Mocha",
-            Self::TokyoNight => "Tokyo Night",
-            Self::CatppuccinLatte => "Catppuccin Latte",
-        }
-    }
-
-    pub fn named(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|theme| theme.name() == name)
-    }
-
     pub fn colors(self) -> &'static Colors {
         match self {
             Self::Darcula => &palettes::DARCULA,
@@ -102,27 +65,6 @@ impl Theme {
             Self::CatppuccinLatte => &palettes::CATPPUCCIN_LATTE,
         }
     }
-
-    pub fn is_light(self) -> bool {
-        self == Self::CatppuccinLatte
-    }
-
-    /// El tema de Claude Code que escribe con los 16 colores de la terminal.
-    pub fn for_claude(self) -> &'static str {
-        if self.is_light() {
-            "light-ansi"
-        } else {
-            "dark-ansi"
-        }
-    }
-}
-
-/// El tema en uso. Es de todo el proceso, como el idioma: la terminal responde sus colores desde
-/// otro hilo.
-static CURRENT: AtomicU8 = AtomicU8::new(0);
-
-pub fn current() -> Theme {
-    Theme::ALL[usize::from(CURRENT.load(Ordering::Relaxed))]
 }
 
 /// Los colores del tema en uso.
@@ -132,7 +74,7 @@ pub fn colors() -> &'static Colors {
 
 /// Cambia el tema y pinta con él todo lo que egui dibuja por su cuenta, hasta la barra de título.
 pub fn select(ctx: &Context, theme: Theme) {
-    CURRENT.store(theme as u8, Ordering::Relaxed);
+    set_current(theme);
     let (base, system, visuals) = if theme.is_light() {
         (
             egui::Theme::Light,

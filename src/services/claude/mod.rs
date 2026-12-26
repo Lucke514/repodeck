@@ -15,10 +15,10 @@ use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::claude_settings;
+use crate::core::theme;
 use crate::services::launch;
 use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
-use crate::ui::theme;
 
 use hooks::{Event, Hooks};
 use status_line::StatusLine;

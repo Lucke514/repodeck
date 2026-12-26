@@ -25,7 +25,7 @@ use signals::{Signal, Watched};
 
 pub use signals::{Need, Report, State};
 
-use crate::ui::theme::Theme;
+use crate::core::theme::Theme;
 
 const INITIAL_SIZE: WindowSize = WindowSize {
     num_lines: 24,
