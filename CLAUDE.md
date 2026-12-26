@@ -15,7 +15,8 @@ El diseño de la interfaz está en Claude Design: <https://claude.ai/artifact/WW
 Un cambio visual o de UX parte ahí y después pasa al código:
 
 1. Cambia el diseño y muéstralo para que lo aprueben.
-2. Con el diseño aprobado, lleva el cambio a `src/app.rs` o `src/terminal/view.rs`.
+2. Con el diseño aprobado, lleva el cambio a `src/features/`, `src/ui/` o
+   `src/ui/terminal/view.rs`, según `docs/arquitectura.md`.
 3. Si el código termina distinto, deja «App hoy» igual a lo que quedó en la app.
 
 Si no puedes abrir el diseño, dilo antes de tocar la interfaz.
