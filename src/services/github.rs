@@ -8,6 +8,7 @@ use eframe::egui::Context;
 use rust_i18n::t;
 use serde::Deserialize;
 
+pub use crate::core::account::Account;
 use crate::services::tools::{self, Output, Tools};
 
 pub const HOST: &str = "github.com";
@@ -27,27 +28,6 @@ pub const LOGIN: [&str; 8] = [
 /// Una foto más pesada que esto se descarta.
 const MAX_PHOTO: &str = "1000000";
 const PHOTO_SIDE: u32 = 96;
-
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-pub struct Account {
-    pub login: String,
-    pub id: u64,
-    pub name: Option<String>,
-    pub avatar_url: Option<String>,
-}
-
-impl Account {
-    /// El nombre público o, si no tiene, el usuario.
-    pub fn display_name(&self) -> &str {
-        let name = self.name.as_deref().unwrap_or_default().trim();
-        if name.is_empty() { &self.login } else { name }
-    }
-
-    /// El correo que GitHub da para firmar commits sin mostrar el personal.
-    pub fn private_email(&self) -> String {
-        format!("{}+{}@users.noreply.github.com", self.id, self.login)
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct Listed {

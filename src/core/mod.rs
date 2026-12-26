@@ -1,5 +1,6 @@
 //! La lógica: sin egui ni pantallas.
 
+pub mod account;
 pub mod agents;
 pub mod bridge;
 pub mod claude_settings;

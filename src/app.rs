@@ -10,7 +10,7 @@ use rust_i18n::t;
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::place;
 use crate::core::preferences::Preferences;
-use crate::core::profile::{self, Profile};
+use crate::core::profile::Profile;
 use crate::core::recents::Recents;
 use crate::core::scripts::Reviewed;
 use crate::core::workspace::{self, NewRepo, Problem, Workspace, check_folders};
@@ -210,8 +210,8 @@ impl App {
         let preferences = Preferences::load(storage);
         preferences.apply(ctx);
         let profile = Profile::load(storage);
-        let welcome =
-            (!profile::welcomed(storage)).then(|| Welcome::start(ctx, &environment.tools));
+        let welcome = (!crate::services::storage::profile::welcomed(storage))
+            .then(|| Welcome::start(ctx, &environment.tools));
         let mut app = Self {
             environment,
             connection: Connection::default(),
@@ -1774,7 +1774,7 @@ impl eframe::App for App {
         } else {
             eframe::set_value(storage, REVIEWED_KEY, &self.reviewed);
         }
-        profile::save_welcomed(storage, self.welcome.is_none());
+        crate::services::storage::profile::save_welcomed(storage, self.welcome.is_none());
     }
 }
 
@@ -1785,11 +1785,11 @@ fn keys_left(file: &Path) -> Vec<&'static str> {
         return Vec::new();
     };
     let others = [REVIEWED_KEY];
-    crate::core::recents::KEYS
+    crate::services::storage::recents::KEYS
         .into_iter()
-        .chain(crate::core::preferences::KEYS)
-        .chain(crate::core::profile::KEYS)
-        .chain([crate::core::conversations::KEY])
+        .chain(crate::services::storage::preferences::KEYS)
+        .chain(crate::services::storage::profile::KEYS)
+        .chain([crate::services::storage::conversations::KEY])
         .chain(others)
         .filter(|key| text.contains(&format!("\"{key}\":")))
         .collect()

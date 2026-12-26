@@ -4,10 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use eframe::Storage;
 use serde::{Deserialize, Serialize};
 
-pub const KEY: &str = "conversations";
 /// Claude Code borra las suyas a los 30 días; con esto alcanza de sobra.
 const MAX: usize = 500;
 
@@ -24,25 +22,9 @@ pub struct Conversation {
 
 /// De la más reciente a la más antigua.
 #[derive(Debug, Default)]
-pub struct Conversations(Vec<Conversation>);
+pub struct Conversations(pub(crate) Vec<Conversation>);
 
 impl Conversations {
-    pub fn load(storage: Option<&dyn Storage>) -> Self {
-        Self(
-            storage
-                .and_then(|storage| eframe::get_value(storage, KEY))
-                .unwrap_or_default(),
-        )
-    }
-
-    pub fn save(&self, storage: &mut dyn Storage) {
-        if self.0.is_empty() {
-            storage.remove_string(KEY);
-        } else {
-            eframe::set_value(storage, KEY, &self.0);
-        }
-    }
-
     /// Suma una conversación, o pone al día la que ya estaba.
     pub fn note(&mut self, conversation: Conversation) {
         self.0.retain(|known| known.id != conversation.id);

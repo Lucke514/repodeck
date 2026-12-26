@@ -2,6 +2,7 @@
 
 pub(crate) mod icons;
 pub(crate) mod markdown;
+mod preferences;
 pub(crate) mod signin;
 pub(crate) mod style;
 pub(crate) mod theme;
