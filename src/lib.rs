@@ -10,6 +10,7 @@ pub mod repo_picker;
 mod signin;
 mod style;
 pub mod terminal;
+mod theme;
 pub mod tools;
 mod welcome;
 pub mod workspace;
