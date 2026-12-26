@@ -2,8 +2,6 @@
 //! quien lo usa lo hace.
 
 mod card;
-mod pool;
-mod reader;
 
 use std::path::{Path, PathBuf};
 
@@ -17,6 +15,7 @@ use self::card::{Card, muted, revealed};
 use crate::core::dates;
 use crate::core::place;
 use crate::core::recents::Recents;
+use crate::services::workspace_reader as reader;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;

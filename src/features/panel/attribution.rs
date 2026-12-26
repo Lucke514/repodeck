@@ -6,8 +6,8 @@ use eframe::egui::Ui;
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use super::files::{self, Files, Scope};
 use crate::core::claude_settings::{Edit, EditError};
+use crate::core::settings_files::{self as files, Files, Scope};
 use crate::ui::style;
 
 type Object = Map<String, Value>;

@@ -17,6 +17,7 @@ pub mod profile;
 pub(crate) mod recents;
 pub mod scripts;
 pub mod sdd;
+pub(crate) mod settings_files;
 pub mod skills;
 pub mod theme;
 pub mod workspace;

@@ -6,9 +6,9 @@ use std::sync::Arc;
 use eframe::egui::{self, Margin, TextBuffer, TextEdit, Ui};
 use rust_i18n::t;
 
-use super::files;
 use crate::core::config_file::{ConfigFile, SaveError};
 use crate::core::diff::{self, Piece};
+use crate::core::settings_files as files;
 use crate::ui::style;
 use crate::ui::theme::colors;
 

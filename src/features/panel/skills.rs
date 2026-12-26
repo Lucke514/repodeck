@@ -6,9 +6,10 @@ use eframe::egui::{self, Context, Key, Ui};
 use rust_i18n::t;
 
 use super::review::{self, Scratch};
-use super::{Cx, Note, Request, files};
+use super::{Cx, Note, Request};
 use crate::core::claude_settings;
 use crate::core::sdd;
+use crate::core::settings_files as files;
 use crate::core::skills::{self, File, Power, Review, Skill};
 use crate::core::workspace::validate_url;
 use crate::services::draft::Goal;

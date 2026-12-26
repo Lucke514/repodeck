@@ -5,7 +5,6 @@
 
 mod agents;
 mod attribution;
-mod files;
 mod instructions;
 mod permissions;
 mod review;
@@ -26,13 +25,13 @@ use serde_json::Value;
 
 use crate::core::claude_settings::EditError;
 use crate::core::scripts::{Reviewed, mark_reviewed};
+use crate::core::settings_files::Files;
 use crate::services::draft::Goal;
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
 use agents::Agents;
 use attribution::Attribution;
-use files::Files;
 use instructions::Instructions;
 use permissions::Permissions;
 use scripts::Scripts;

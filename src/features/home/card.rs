@@ -11,12 +11,12 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::Request;
-use super::reader::{Read, State};
 use crate::core::git::{Changes, Failure, Status};
 use crate::core::i18n;
 use crate::core::place;
 use crate::core::workspace;
 use crate::core::workspace::Problem;
+use crate::services::workspace_reader::{Read, State};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
