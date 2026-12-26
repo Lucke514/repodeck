@@ -24,7 +24,7 @@ use crate::signin::{Outcome, SignIn};
 use crate::specs_view::{self, SpecsView};
 use crate::style;
 use crate::terminal::{Command, Terminal};
-use crate::theme::colors;
+use crate::theme::{self, colors};
 use crate::tools::{Tool, Tools};
 use crate::update::{Channel, Reopen, Updater};
 use crate::update_view::{self, Press};
@@ -190,7 +190,7 @@ impl App {
         initial: Option<PathBuf>,
         environment: Environment,
     ) -> Self {
-        style::install(ctx);
+        style::install(ctx, theme::Theme::default());
         let recents = storage
             .and_then(|storage| eframe::get_value(storage, RECENTS_KEY))
             .unwrap_or_default();

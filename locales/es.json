@@ -3,6 +3,17 @@
     "name": "Español",
     "label": "Idioma"
   },
+  "theme": {
+    "label": "Tema"
+  },
+  "folder": {
+    "label": "Carpeta para tus workspaces",
+    "detail": "Los nuevos se crean aquí. Puedes elegir otra cada vez.",
+    "change": "Cambiar carpeta",
+    "not_absolute": "Escribe la ruta completa, como ~/workspaces.",
+    "is_a_file": "%{path} es un archivo, no una carpeta.",
+    "no_write": "No se puede escribir en %{path}. Elige otra carpeta."
+  },
   "home": {
     "tagline": "Claude Code sobre varios repositorios a la vez",
     "open": "Abrir workspace",
@@ -778,6 +789,7 @@
   },
   "dates": {
     "today": "hoy",
+    "today_at": "hoy, %{time}",
     "yesterday": "ayer",
     "now": "recién",
     "minutes": "hace %{count} min",

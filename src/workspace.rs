@@ -73,7 +73,35 @@ pub struct Workspace {
     pub warning: Option<String>,
 }
 
+/// Por qué una carpeta no se puede leer como workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    /// La carpeta no existe, o está en un disco que no está conectado.
+    Gone,
+    NoPermission,
+    /// Existe, pero no tiene el manifiesto.
+    NotAWorkspace,
+    /// El manifiesto tiene un error, o no se pudo leer.
+    Broken(String),
+}
+
 impl Workspace {
+    /// Los repos de `root`, o por qué no se sabe.
+    pub fn probe(root: &Path) -> Result<Vec<Repo>, Problem> {
+        let from = |err: &io::Error, missing| match err.kind() {
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => missing,
+            io::ErrorKind::PermissionDenied => Problem::NoPermission,
+            _ => Problem::Broken(err.to_string()),
+        };
+        let folder = fs::metadata(root).map_err(|err| from(&err, Problem::Gone))?;
+        if !folder.is_dir() {
+            return Err(Problem::NotAWorkspace);
+        }
+        let text = fs::read_to_string(root.join(MANIFEST))
+            .map_err(|err| from(&err, Problem::NotAWorkspace))?;
+        parse_manifest(&text).map_err(Problem::Broken)
+    }
+
     pub fn open(root: &Path) -> Result<Self, String> {
         let root = root
             .canonicalize()
@@ -690,5 +718,22 @@ mod tests {
         assert_eq!(count(MANIFEST, "api https://github.com/o/api.git"), 1);
         assert_eq!(count(".gitignore", "/api/"), 1);
         assert_eq!(Workspace::open(dir.path()).unwrap().repos.len(), 3);
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_says_which_problem_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        assert_eq!(Workspace::probe(&root), Err(Problem::Gone));
+        fs::write(&root, "").unwrap();
+        assert_eq!(Workspace::probe(&root), Err(Problem::NotAWorkspace));
+        assert_eq!(Workspace::probe(&root.join("a")), Err(Problem::Gone));
+        fs::remove_file(&root).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert_eq!(Workspace::probe(&root), Err(Problem::NotAWorkspace));
+        fs::write(root.join(MANIFEST), "api u\nweb u\n").unwrap();
+        assert_eq!(Workspace::probe(&root).unwrap().len(), 2);
+        fs::write(root.join(MANIFEST), "api u\napi u\n").unwrap();
+        assert!(matches!(Workspace::probe(&root), Err(Problem::Broken(_))));
     }
 }

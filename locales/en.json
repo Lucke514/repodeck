@@ -3,6 +3,17 @@
     "name": "English",
     "label": "Language"
   },
+  "theme": {
+    "label": "Theme"
+  },
+  "folder": {
+    "label": "Folder for your workspaces",
+    "detail": "New ones are created here. You can pick another one each time.",
+    "change": "Change folder",
+    "not_absolute": "Type the full path, like ~/workspaces.",
+    "is_a_file": "%{path} is a file, not a folder.",
+    "no_write": "Can't write to %{path}. Pick another folder."
+  },
   "home": {
     "tagline": "Claude Code across several repositories at once",
     "open": "Open workspace",
@@ -778,6 +789,7 @@
   },
   "dates": {
     "today": "today",
+    "today_at": "today, %{time}",
     "yesterday": "yesterday",
     "now": "just now",
     "minutes": "%{count} min ago",

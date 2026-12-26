@@ -17,6 +17,7 @@ use rust_i18n::t;
 use crate::claude_settings;
 use crate::launch;
 use crate::terminal::{Need, State, Status, Stopping, Terminal};
+use crate::theme;
 use crate::tools::Tools;
 
 use hooks::{Event, Hooks};
@@ -27,8 +28,6 @@ pub use status_line::{Facts, Model};
 
 /// Los pasos de los que Claude Code avisa.
 const EVENTS: [&str; 2] = ["UserPromptSubmit", "Stop"];
-/// Los colores de la terminal, en vez de los propios de Claude Code. Rige solo en la sesión.
-const THEME: &str = "dark-ansi";
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
 const CLOSING: Duration = Duration::from_secs(5);
 /// Si termina antes de esto al abrirla con un pedido escrito, no aceptó la opción.
@@ -116,7 +115,6 @@ impl Session {
         };
         let mut launch = launch::claude(&place.root, &place.cwd);
         let settings = &mut launch.settings;
-        settings.insert("theme".into(), THEME.into());
         // Sin alguno de estos dos la sesión funciona igual, y muestra menos.
         let waker = ctx.clone();
         let hooks = Hooks::start(move || waker.request_repaint()).ok();
@@ -156,7 +154,7 @@ impl Session {
             }
         };
         let argv: Vec<_> = argv.iter().map(String::as_str).collect();
-        let mut command = tools.command(&argv);
+        let mut command = tools.command(&argv).drawn_for(theme::current());
         if let Some(hooks) = &hooks {
             command = command.env(hooks::KEY, &hooks.key);
         }

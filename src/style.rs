@@ -13,18 +13,18 @@ use eframe::egui::{
 
 use crate::diff::{Change, Line};
 use crate::icons::Icon;
-use crate::theme::{self, colors};
+use crate::theme::{self, Theme, colors};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;
 
 /// Los colores y las medidas de toda la app.
-pub fn install(ctx: &Context) {
-    theme::apply(ctx);
+pub fn install(ctx: &Context, theme: Theme) {
+    theme::select(ctx, theme);
     ctx.all_styles_mut(|style| measure(&mut style.spacing));
 }
 
-/// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::apply`.
+/// Las medidas de lo que se dibuje después en `ui`. Los colores los pone `theme::select`.
 pub fn apply(ui: &mut Ui) {
     measure(ui.spacing_mut());
 }
@@ -741,7 +741,7 @@ pub fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
     }
 }
 
-fn check(painter: &egui::Painter, rect: Rect, color: Color32) {
+pub fn check(painter: &egui::Painter, rect: Rect, color: Color32) {
     let at = |x: f32, y: f32| rect.lerp_inside(vec2(x, y));
     let points = vec![at(0.2, 0.52), at(0.42, 0.75), at(0.82, 0.28)];
     painter.line(points, Stroke::new(1.8, color));

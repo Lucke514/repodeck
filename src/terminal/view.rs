@@ -46,7 +46,15 @@ fn dim(color: Color32) -> Color32 {
     terminal().background.lerp_to_gamma(color, 0.62)
 }
 
-fn resolve(color: Color, overrides: &Colors) -> Color32 {
+/// Los blancos por los negros, para quien escribe pensando en el fondo contrario.
+fn opposite(index: usize) -> usize {
+    match index {
+        0 | 7 | 8 | 15 => 15 - index,
+        _ => index,
+    }
+}
+
+fn resolve(color: Color, overrides: &Colors, inverted: bool) -> Color32 {
     let index = match color {
         Color::Spec(rgb) => return Color32::from_rgb(rgb.r, rgb.g, rgb.b),
         Color::Indexed(index) => index.into(),
@@ -55,7 +63,7 @@ fn resolve(color: Color, overrides: &Colors) -> Color32 {
         Color::Named(name) => name as usize,
     };
     overrides[index].map_or_else(
-        || palette(index),
+        || palette(if inverted { opposite(index) } else { index }),
         |rgb| Color32::from_rgb(rgb.r, rgb.g, rgb.b),
     )
 }
@@ -208,6 +216,9 @@ impl Terminal {
 
     /// Copia lo visible con el emulador tomado, para no retenerlo mientras se dibuja.
     fn frame(&self) -> Frame {
+        let inverted = self
+            .drawn_for
+            .is_some_and(|started| started.is_light() != theme::current().is_light());
         let term = self.term.lock();
         let content = term.renderable_content();
         let offset = content.display_offset as i32;
@@ -219,8 +230,8 @@ impl Terminal {
             let column = point.column.0;
             let flags = cell.flags;
 
-            let mut fg = resolve(cell.fg, content.colors);
-            let mut bg = resolve(cell.bg, content.colors);
+            let mut fg = resolve(cell.fg, content.colors, inverted);
+            let mut bg = resolve(cell.bg, content.colors, inverted);
             if flags.contains(Flags::DIM) {
                 fg = dim(fg);
             }

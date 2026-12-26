@@ -1,41 +1,47 @@
 //! Cuándo pasó algo, como se dice en una conversación: «hoy», «ayer», «lunes», «12 dic».
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use rust_i18n::t;
 
-/// El día en el calendario de este equipo.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Day {
-    year: i32,
-    /// Desde 0.
-    month: i32,
-    number: i32,
-    /// Desde el domingo, en 0.
-    weekday: i32,
+/// Segundos desde 1970, para guardarlos.
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |time| time.as_secs())
+}
+
+/// Cuándo se abrió algo: como [`day`], y con la hora si fue hoy.
+pub fn opened(date: u64, now: u64) -> String {
+    let then = local(date);
+    if then.days() == local(now).days() {
+        let time = format!("{:02}:{:02}", then.hour, then.minute);
+        return t!("dates.today_at", time = time).into_owned();
+    }
+    day(date, now)
 }
 
 /// El día de `date` visto desde `now`, ambos en segundos desde 1970.
 pub fn day(date: u64, now: u64) -> String {
-    const DAY: u64 = 24 * 60 * 60;
-    let then = local(date);
-    if then == local(now) {
+    say(&local(date), &local(now))
+}
+
+fn say(then: &Moment, now: &Moment) -> String {
+    let days = now.days() - then.days();
+    if days == 0 {
         return t!("dates.today").into_owned();
     }
-    if then == local(now.saturating_sub(DAY)) {
+    if days == 1 {
         return t!("dates.yesterday").into_owned();
     }
-    if now.saturating_sub(date) < 6 * DAY {
+    if (2..7).contains(&days) {
         return t!(format!("dates.weekday_{}", then.weekday)).into_owned();
     }
     let month = t!(format!("dates.month_{}", then.month + 1));
-    let year = (then.year != local(now).year).then_some(then.year);
-    match year {
-        Some(year) => t!(
-            "dates.with_year",
-            day = then.number,
-            month = month,
-            year = year
-        ),
-        None => t!("dates.day", day = then.number, month = month),
+    if then.year == now.year {
+        t!("dates.day", day = then.day, month = month)
+    } else {
+        t!("dates.with_year", day = then.day, month = month, year = then.year)
     }
     .into_owned()
 }
@@ -43,8 +49,8 @@ pub fn day(date: u64, now: u64) -> String {
 /// La hora local de `date`.
 #[expect(dead_code, reason = "la usará la conversación en bloques")]
 pub fn hour(date: u64) -> String {
-    let time = broken_down(date);
-    format!("{:02}:{:02}", time.tm_hour, time.tm_min)
+    let time = local(date);
+    format!("{:02}:{:02}", time.hour, time.minute)
 }
 
 /// Cuánto hace, en la unidad más grande que calce.
@@ -67,23 +73,46 @@ pub fn span(seconds: u64) -> String {
     t!(key, count = count).into_owned()
 }
 
-fn local(date: u64) -> Day {
-    let time = broken_down(date);
-    Day {
-        year: time.tm_year + 1900,
-        month: time.tm_mon,
-        number: time.tm_mday,
-        weekday: time.tm_wday,
+#[derive(Clone, Copy, Debug)]
+struct Moment {
+    year: i32,
+    /// De 0 a 11.
+    month: i32,
+    day: i32,
+    hour: i32,
+    minute: i32,
+    /// De 0 a 6, desde el domingo.
+    weekday: i32,
+}
+
+impl Moment {
+    /// Días desde una fecha fija, sin contar la hora ni sus cambios.
+    fn days(&self) -> i32 {
+        // Con marzo como primer mes, el día extra de los bisiestos queda al final del año.
+        let (year, month) = if self.month < 2 {
+            (self.year - 1, self.month + 10)
+        } else {
+            (self.year, self.month - 2)
+        };
+        365 * year + year / 4 - year / 100 + year / 400 + (153 * month + 2) / 5 + self.day
     }
 }
 
-fn broken_down(date: u64) -> libc::tm {
+fn local(date: u64) -> Moment {
     let date = libc::time_t::try_from(date).unwrap_or_default();
     // SAFETY: `tm` es un registro de números, y localtime_r solo escribe en él.
-    unsafe {
+    let time = unsafe {
         let mut time: libc::tm = std::mem::zeroed();
         libc::localtime_r(&raw const date, &raw mut time);
         time
+    };
+    Moment {
+        year: time.tm_year + 1900,
+        month: time.tm_mon,
+        day: time.tm_mday,
+        hour: time.tm_hour,
+        minute: time.tm_min,
+        weekday: time.tm_wday,
     }
 }
 
@@ -96,12 +125,42 @@ mod tests {
         let _language = crate::i18n::testing("es");
         // Sábado 26 de diciembre de 2026, 12:00 en Greenwich: el mismo día en casi todo el mundo.
         let now = 1_798_286_400;
-        let days = |count: u64| day(now - count * 86_400, now);
-        assert_eq!(days(0), "hoy");
-        assert_eq!(days(1), "ayer");
-        assert_eq!(days(5), "lunes");
-        assert_eq!(days(14), "12 dic");
-        assert_eq!(days(365), "26 dic 2025");
+        let ago = |count: u64| day(now - count * 86_400, now);
+        assert_eq!(ago(0), "hoy");
+        assert_eq!(ago(1), "ayer");
+        assert_eq!(ago(5), "lunes");
+        assert_eq!(ago(14), "12 dic");
+        assert_eq!(ago(365), "26 dic 2025");
+    }
+
+    #[test]
+    fn what_was_opened_today_also_says_the_time() {
+        let _language = crate::i18n::testing("es");
+        let now = 1_798_286_400;
+        let time = local(now);
+        let today = format!("hoy, {:02}:{:02}", time.hour, time.minute);
+        assert_eq!(opened(now, now), today);
+        assert_eq!(opened(now - 86_400, now), "ayer");
+    }
+
+    #[test]
+    fn days_are_counted_across_months_and_years() {
+        let at = |year, month: i32, day| Moment {
+            year,
+            month: month - 1,
+            day,
+            hour: 9,
+            minute: 5,
+            weekday: 0,
+        };
+        for (a, b, days) in [
+            (at(2026, 12, 31), at(2027, 1, 1), 1),
+            (at(2028, 2, 28), at(2028, 3, 1), 2),
+            (at(2026, 2, 28), at(2026, 3, 1), 1),
+            (at(2026, 1, 1), at(2027, 1, 1), 365),
+        ] {
+            assert_eq!(b.days() - a.days(), days, "{a:?} {b:?}");
+        }
     }
 
     #[test]

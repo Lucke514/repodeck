@@ -25,6 +25,8 @@ use signals::{Signal, Watched};
 
 pub use signals::{Need, Report, State};
 
+use crate::theme::Theme;
+
 const INITIAL_SIZE: WindowSize = WindowSize {
     num_lines: 24,
     num_cols: 80,
@@ -38,6 +40,8 @@ pub struct Command {
     program: String,
     args: Vec<String>,
     env: Vec<(String, String)>,
+    /// El tema para el que el programa elige sus colores al partir. Sin uno, no le importa.
+    drawn_for: Option<Theme>,
 }
 
 impl Command {
@@ -53,6 +57,7 @@ impl Command {
             program: user_shell(),
             args: vec!["-l".into()],
             env: Vec::new(),
+            drawn_for: None,
         }
     }
 
@@ -69,7 +74,15 @@ impl Command {
             program,
             args,
             env: Vec::new(),
+            drawn_for: None,
         }
+    }
+
+    /// Para un programa que parte sabiendo si el fondo es claro u oscuro, y no lo vuelve a mirar.
+    /// Si el tema cambia, su terminal lo compensa.
+    pub fn drawn_for(mut self, theme: Theme) -> Self {
+        self.drawn_for = Some(theme);
+        self
     }
 
     /// Un programa tal cual, sin shell de por medio.
@@ -78,6 +91,7 @@ impl Command {
             program: program.to_owned(),
             args: args.iter().map(|arg| (*arg).to_owned()).collect(),
             env: Vec::new(),
+            drawn_for: None,
         }
     }
 }
@@ -184,6 +198,7 @@ pub struct Terminal {
     scroll: f32,
     /// Composición en curso del teclado (tildes muertas, IME).
     preedit: String,
+    drawn_for: Option<Theme>,
 }
 
 impl Terminal {
@@ -248,6 +263,7 @@ impl Terminal {
             clipboard: None,
             scroll: 0.0,
             preedit: String::new(),
+            drawn_for: command.drawn_for,
         })
     }
 

@@ -16,6 +16,7 @@ use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
 use crate::claude_settings;
+use crate::launch;
 use crate::config_file;
 use crate::diff::{self, Piece};
 use crate::skills::{self, File, Review};
@@ -210,8 +211,11 @@ impl Draft {
     pub fn arguments(&self, session: &[&str], prompt: Option<&str>) -> Vec<String> {
         let mut arguments: Vec<_> = session.iter().map(|part| (*part).to_owned()).collect();
         arguments.extend(self.options());
+        // El tema de la sesión, como en las demás; lo que limita al borrador gana.
+        let mut settings = launch::claude(&self.root, &self.root).settings;
+        settings.extend(self.settings());
         arguments.push("--settings".into());
-        arguments.push(Value::from(self.settings()).to_string());
+        arguments.push(Value::from(settings).to_string());
         if let Some(prompt) = prompt {
             arguments.extend(["--".to_owned(), prompt.to_owned()]);
         }

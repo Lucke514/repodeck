@@ -19,7 +19,7 @@ use crate::draft::{Content, Draft, Goal, Grant, Suggestion};
 use crate::github::in_background;
 use crate::skills::{self, File, Review};
 use crate::terminal::Terminal;
-use crate::theme::colors;
+use crate::theme::{self, colors};
 use crate::{agents, launch, style};
 
 /// Cada cuánto se mira el borrador.
@@ -813,7 +813,8 @@ fn open_claude(
     let arguments = draft.arguments(session, prompt);
     let mut argv = vec!["claude"];
     argv.extend(arguments.iter().map(String::as_str));
-    Terminal::spawn(ctx, cx.tools.command(&argv), cx.root)
+    let command = cx.tools.command(&argv).drawn_for(theme::current());
+    Terminal::spawn(ctx, command, cx.root)
         .map_err(|err| t!("error.terminal", err = err).into_owned())
 }
 
