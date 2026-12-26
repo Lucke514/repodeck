@@ -12,6 +12,7 @@ eframe = { version = "0.38.1", features = ["persistence"] }
 rfd = "0.18.0"
 rust-i18n = "4.2.4"
 serde_json = "1.0.157"
+self_update = { version = "1.4.0", default-features = false, features = ["archive-tar", "checksums", "compression-tar-gz", "github", "rustls", "signatures", "ureq"] }
 sys-locale = "0.3.2"
 
 [dev-dependencies]
@@ -19,6 +20,7 @@ egui_kittest = { version = "0.38.1", features = ["wgpu", "eframe"] }
 egui_system_font_provider = "0.38.1"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tempfile = "3"
+zipsign-api = { version = "0.3.0", default-features = false, features = ["sign-tar"] }
 
 # egui sin optimizar se siente lento al dibujar terminales.
 [profile.dev.package."*"]
