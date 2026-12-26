@@ -24,8 +24,8 @@ pub struct Computer {
     pub picks: Arc<Mutex<Vec<PathBuf>>>,
 }
 
-/// Aísla a git de la configuración de quien corre las pruebas. La primera llamada decide si hay un
-/// nombre para firmar.
+/// Aísla a las pruebas de lo de quien las corre: su configuración de git y su carpeta personal,
+/// donde la app escribe al abrir Claude. La primera llamada decide si hay un nombre para firmar.
 pub fn git_settings(signed: bool) {
     static SETTINGS: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
     SETTINGS.get_or_init(|| {
@@ -37,6 +37,9 @@ pub fn git_settings(signed: bool) {
         unsafe {
             std::env::set_var("GIT_CONFIG_GLOBAL", path);
             std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
+            std::env::set_var("HOME", dir.path());
+            std::env::remove_var("XDG_DATA_HOME");
+            std::env::remove_var("CLAUDE_CONFIG_DIR");
             for name in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"] {
                 std::env::remove_var(name);
             }
