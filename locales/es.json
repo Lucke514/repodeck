@@ -216,6 +216,8 @@
     "conflict_detail": "Los demás ya se unieron. Si deshaces, todo vuelve a como estaba antes del pull.",
     "merge_halted_detail": "El repo ya tenía un merge a medias. La app no parte otro hasta que termine.",
     "undo": "Deshacer el pull",
+    "undo_title": "¿Deshacer el pull?",
+    "undo_detail": "Se pierde lo que ya hayas resuelto del choque. Tu rama y tus cambios vuelven a como estaban antes.",
     "resolve_with_claude": "Resolver con Claude",
     "to_resolve": "Falta resolver",
     "file_resolved": "resuelto",

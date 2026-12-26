@@ -3,6 +3,7 @@
 mod comun;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use eframe::egui::{Key, MissingGlyphPolicy, accesskit::Role};
@@ -225,6 +226,11 @@ fn another_branch_is_previewed_pulled_and_undone_with_the_keyboard() {
     expect(&mut harness, "− de la otra");
     focus(&mut harness, "Deshacer el pull");
     press(&mut harness, Key::Enter);
+    expect(&mut harness, "¿Deshacer el pull?");
+    assert!(harness.get_by_label("Cancelar").is_focused());
+    // El de la confirmación es el último.
+    focus(&mut harness, "Deshacer el pull");
+    press(&mut harness, Key::Enter);
     expect(&mut harness, "Cambios sin commit");
     expect(&mut harness, "b.txt. +1 −1");
     assert_eq!(setup.remote.read("a.txt"), lines(&[(10, "mío")]));
@@ -312,6 +318,41 @@ fn a_conflict_is_handed_to_claude_without_sending_it() {
     put(&setup.remote.repo, "a.txt", &lines(&[(10, "los dos")]));
     click(&mut harness, "Terminar el merge");
     expect(&mut harness, "Todo está en commits");
+}
+
+#[test]
+fn cancelling_the_undo_leaves_the_merge_unfinished() {
+    let setup = setup();
+    setup
+        .remote
+        .push("otra", "a.txt", &lines(&[(10, "de la otra")]));
+    put(&setup.remote.repo, "b.txt", &lines(&[(1, "mío")]));
+    commit(&setup.remote.repo, "mío");
+    // El merge no choca, pero el proyecto rechaza el commit.
+    let hook = setup.remote.repo.join(".git/hooks/pre-merge-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let mut harness = setup.enter();
+    ready(&mut harness);
+    click(&mut harness, "Pull desde otra rama");
+    click(&mut harness, "otra.  1 por traer");
+    click(&mut harness, "Traer de otra");
+    expect(&mut harness, "El proyecto rechazó el commit que une otra");
+    let merging = setup.remote.repo.join(".git/MERGE_HEAD");
+
+    for way in [Some(Key::Escape), Some(Key::Enter), None] {
+        click(&mut harness, "Deshacer el pull");
+        expect(&mut harness, "¿Deshacer el pull?");
+        match way {
+            Some(key) => harness.key_press(key),
+            None => click(&mut harness, "Cancelar"),
+        }
+        harness.run_steps(5);
+        assert!(!has(&harness, "¿Deshacer el pull?"), "{way:?}");
+        assert!(merging.exists(), "{way:?}");
+    }
+    expect(&mut harness, "El proyecto rechazó el commit que une otra");
 }
 
 #[test]

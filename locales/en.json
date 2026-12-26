@@ -216,6 +216,8 @@
     "conflict_detail": "The rest are already merged. If you undo, everything goes back to how it was before the pull.",
     "merge_halted_detail": "The repo already had an unfinished merge. The app won't start another one until it ends.",
     "undo": "Undo the pull",
+    "undo_title": "Undo the pull?",
+    "undo_detail": "Anything you have already resolved in the conflict will be lost. Your branch and changes go back to how they were.",
     "resolve_with_claude": "Resolve with Claude",
     "to_resolve": "To resolve",
     "file_resolved": "resolved",

@@ -89,8 +89,11 @@ pub struct RepoView {
     pulling: bool,
     /// Lo último que se intentó y falló: el título y el motivo.
     failure: Option<(String, String)>,
-    /// Lo que espera a que la persona confirme, porque hay un agente trabajando.
+    /// Lo que espera a que la persona confirme: deshacer el pull, o traer cambios con un agente
+    /// trabajando.
     confirm: Option<Operation>,
+    /// Al abrirse la confirmación de deshacer, el teclado parte en «Cancelar».
+    focus_cancel: bool,
     branches: Option<branches::Popup>,
     history: Option<history::History>,
     /// La rama y la de GitHub se separaron: hay que ofrecer unirlas.
@@ -213,6 +216,12 @@ impl RepoView {
         }
     }
 
+    /// Deshacer descarta lo resuelto: siempre se confirma.
+    fn ask_to_undo(&mut self) {
+        self.confirm = Some(Operation::Undo);
+        self.focus_cancel = true;
+    }
+
     fn found(&self) -> Option<&Review> {
         self.review.as_ref()?.as_ref().ok()
     }
@@ -304,8 +313,10 @@ fn agents(ui: &mut Ui, host: &Host<'_>, actions: &mut Vec<Action>) {
 }
 
 fn confirm(ctx: &Context, view: &mut RepoView, name: &str, host: &Host<'_>) {
-    if view.confirm.is_none() {
-        return;
+    match view.confirm {
+        None => return,
+        Some(Operation::Undo) => return confirm_undo(ctx, view, host),
+        Some(_) => {}
     }
     let modal = style::modal(ctx, "pull-con-agente", 420.0, |ui| {
         let title = t!("repo.agent_working", name = name);
@@ -323,6 +334,31 @@ fn confirm(ctx: &Context, view: &mut RepoView, name: &str, host: &Host<'_>) {
         if let Some(operation) = view.confirm.take() {
             view.run(ctx, host.tools, operation);
         }
+    } else if cancel || modal.should_close() {
+        view.confirm = None;
+    }
+}
+
+fn confirm_undo(ctx: &Context, view: &mut RepoView, host: &Host<'_>) {
+    let focus = std::mem::take(&mut view.focus_cancel);
+    let modal = style::modal(ctx, "deshacer-el-pull", 420.0, |ui| {
+        let title = t!("repo.undo_title");
+        ui.label(RichText::new(title).size(18.0).color(colors().strong));
+        ui.label(t!("repo.undo_detail"));
+        style::trailing(ui, |ui| {
+            // Cancelar es la acción principal y la que recibe el teclado.
+            let cancel = style::primary(ui, true, t!("confirm.cancel"));
+            if focus {
+                cancel.request_focus();
+            }
+            let undo = style::danger(ui, t!("repo.undo"));
+            (undo.clicked(), cancel.clicked())
+        })
+    });
+    let (undo, cancel) = modal.inner;
+    if undo {
+        view.confirm = None;
+        view.run(ctx, host.tools, Operation::Undo);
     } else if cancel || modal.should_close() {
         view.confirm = None;
     }

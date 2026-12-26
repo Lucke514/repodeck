@@ -36,7 +36,7 @@ Muestra en qué rama está un repo y qué cambió sin commit, trae cambios y dej
 | Un hook rechazó el commit | El mensaje, **Resolver con Claude** o **Deshacer el pull** |
 | Tus cambios sin commit chocaron con lo que llegó | Siguen en `git stash`; **Entendido** y, si hay conflictos, **Resolver con Claude** |
 
-**Deshacer el pull** solo aparece si el merge lo partió RepoDeck. Con un merge a medias que partiste tú o un rebase,
+**Deshacer el pull** solo aparece si el merge lo partió RepoDeck, y pide confirmar antes de actuar. Con un merge a medias que partiste tú o un rebase,
 no trae nada hasta que termine. **Resolver con Claude** abre un agente con el pedido escrito, sin enviarlo.
 
 ## El Pull de la barra lateral

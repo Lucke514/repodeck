@@ -50,7 +50,7 @@ pub fn show(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>, actions: &mut Vec
             continue;
         };
         match press {
-            Press::Undo => view.run(ui.ctx(), host.tools, Operation::Undo),
+            Press::Undo => view.ask_to_undo(),
             Press::Finish => view.run(ui.ctx(), host.tools, Operation::Finish),
             Press::MarkResolved => view.run(ui.ctx(), host.tools, Operation::MarkResolved),
             Press::Dismiss => {
