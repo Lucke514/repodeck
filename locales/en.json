@@ -73,6 +73,7 @@
     "folder_taken": "There's already a repo in the folder “%{name}”",
     "folder_reserved": "The folder “%{name}” is reserved for the workspace's specs: choose another one",
     "manifest_line": "%{file}, line %{line}: %{err}",
+    "folder_twice": "You picked two repos for the folder “%{name}”",
     "folder_repeated": "the folder “%{name}” is repeated",
     "folder_invalid": "invalid folder “%{name}”: use letters, numbers, “-”, “_” or “.”, and don't start with “-” or “.”",
     "url_invalid": "The repo URL isn't valid",

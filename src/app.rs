@@ -17,6 +17,7 @@ use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
 use crate::profile::{self, Profile};
 use crate::repo_picker::{Picker, Request, UrlForm};
+use crate::style;
 use crate::terminal::{Command, Status, Terminal};
 use crate::tools::{Tool, Tools};
 use crate::welcome::{self, Welcome};
@@ -801,7 +802,9 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         let mut actions = Vec::new();
         if let Some(welcome) = &mut self.welcome {
+            let frame = egui::Frame::central_panel(ui.style()).fill(style::PANEL);
             let start = egui::CentralPanel::default()
+                .frame(frame.inner_margin(16))
                 .show(ui, |ui| {
                     welcome.show(
                         ui,

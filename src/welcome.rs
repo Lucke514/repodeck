@@ -178,10 +178,11 @@ impl Welcome {
         let has_gh = matches!(&self.missing, Some(Ok(missing)) if !missing.contains(&Tool::GitHub));
         let connect = Button::new(style::strong(t!("github.connect")))
             .fill(Color32::TRANSPARENT)
-            .stroke(Stroke::new(1.0, style::ACCENT))
-            .min_size(vec2(ui.available_width(), 40.0));
+            .stroke(Stroke::new(1.0, style::ACCENT));
         let ready = has_gh && !connection.is_checking();
-        if ui.add_enabled(ready, connect).clicked() {
+        let size = vec2(ui.available_width(), 40.0);
+        let connect = ui.add_enabled_ui(ready, |ui| ui.add_sized(size, connect));
+        if connect.inner.clicked() {
             self.signin = Some(SignIn::start(ui.ctx(), tools));
         }
         match connection.state() {
