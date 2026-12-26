@@ -1,10 +1,13 @@
-//! Colores y controles de las pantallas de GitHub, según «Base visual» del diseño.
+//! Colores y controles de las pantallas, según «Base visual» del diseño.
 
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
     self, Align2, Button, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Modal,
     ModalResponse, Pos2, Rect, Response, RichText, Sense, Stroke, StrokeKind, TextEdit,
     TextureHandle, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
+
+use crate::diff::{Change, Line};
 
 pub const PANEL: Color32 = Color32::from_rgb(0x3c, 0x3f, 0x41);
 pub const CARD: Color32 = Color32::from_rgb(0x2b, 0x2b, 0x2b);
@@ -116,6 +119,276 @@ pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Re
             .margin(Margin::symmetric(10, 7))
             .desired_width(f32::INFINITY),
     )
+}
+
+/// El título de una sección.
+pub fn heading(ui: &mut Ui, text: impl Into<String>) -> Response {
+    ui.label(RichText::new(text).size(18.0).color(STRONG))
+}
+
+pub fn code(text: impl Into<String>) -> RichText {
+    RichText::new(text).monospace().size(13.0).color(STRONG)
+}
+
+/// Una acción que descarta o corta algo.
+pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let text = RichText::new(text).color(ERROR);
+    ui.add(Button::new(text).fill(BUTTON).corner_radius(RADIUS))
+}
+
+/// Un botón chico con un signo. `label` dice qué hace.
+pub fn icon_button(ui: &mut Ui, sign: &str, label: &str) -> Response {
+    let button = Button::new(strong(sign))
+        .fill(Color32::TRANSPARENT)
+        .stroke(Stroke::NONE)
+        .corner_radius(RADIUS)
+        .min_size(Vec2::splat(28.0));
+    let response = ui.add(button).on_hover_text(label);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    response
+}
+
+pub fn card<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
+    Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, LINE))
+        .corner_radius(10)
+        .inner_margin(Margin::same(16))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            content(ui)
+        })
+        .inner
+}
+
+/// Algo que la persona tiene que saber, con lo que puede hacer al respecto. Devuelve cuál de los
+/// botones pulsó.
+pub fn notice(
+    ui: &mut Ui,
+    color: Color32,
+    title: impl Into<String>,
+    detail: impl Into<String>,
+    buttons: &[&str],
+) -> Option<usize> {
+    Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(strong(title));
+            let detail = detail.into();
+            if !detail.is_empty() {
+                ui.label(detail);
+            }
+            let mut pressed = None;
+            if !buttons.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (index, text) in buttons.iter().enumerate() {
+                        if secondary(ui, *text).clicked() {
+                            pressed = Some(index);
+                        }
+                    }
+                });
+            }
+            pressed
+        })
+        .inner
+}
+
+/// Unas pocas opciones a la vista, con una marcada. Devuelve la que la persona elige.
+pub fn choices(ui: &mut Ui, options: &[&str], current: Option<usize>) -> Option<usize> {
+    let mut chosen = None;
+    // En una fila que parte por la derecha, el orden que se lee sigue siendo el mismo.
+    let backwards = ui.layout().prefer_right_to_left();
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for index in 0..options.len() {
+            let index = if backwards {
+                options.len() - 1 - index
+            } else {
+                index
+            };
+            let text = &options[index];
+            let on = current == Some(index);
+            let (fill, line) = if on {
+                (SELECTED, ACCENT)
+            } else {
+                (Color32::TRANSPARENT, CONTROL_LINE)
+            };
+            let button = Button::new(strong(*text))
+                .fill(fill)
+                .stroke(Stroke::new(1.0, line))
+                .corner_radius(RADIUS);
+            let response = ui.add(button);
+            response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, on, *text));
+            if response.clicked() && !on {
+                chosen = Some(index);
+            }
+        }
+    });
+    chosen
+}
+
+/// Una lista que se abre. `current` es lo que muestra cerrada.
+pub fn select(
+    ui: &mut Ui,
+    id: &'static str,
+    label: &str,
+    current: &str,
+    options: &[&str],
+) -> Option<usize> {
+    let mut chosen = None;
+    let mut by_keyboard = false;
+    let list = egui::ComboBox::from_id_salt(id)
+        .width(ui.available_width())
+        .selected_text(strong(current))
+        .show_ui(ui, |ui| {
+            for (index, text) in options.iter().enumerate() {
+                if ui.selectable_label(*text == current, *text).clicked() {
+                    by_keyboard = !ui.input(|input| input.pointer.any_click());
+                    chosen = Some(index);
+                }
+            }
+        })
+        .response;
+    list.widget_info(|| {
+        let mut info = WidgetInfo::labeled(Role::ComboBox, true, label);
+        info.current_text_value = Some(current.to_owned());
+        info
+    });
+    if by_keyboard {
+        // La opción desaparece con la lista, y el foco no puede quedar en nada.
+        list.request_focus();
+    }
+    chosen
+}
+
+/// El fondo de lo que va en letra de ancho fijo: un archivo, un comando, un cambio.
+pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
+    Frame::new()
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, LINE))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 2.0;
+            content(ui)
+        })
+        .inner
+}
+
+/// Un archivo completo, con un alto máximo.
+pub fn file_view(ui: &mut Ui, id: &str, text: &str, height: f32) {
+    code_block(ui, |ui| {
+        egui::ScrollArea::both()
+            .id_salt(id)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let text = RichText::new(text).monospace().size(13.0);
+                ui.add(egui::Label::new(text).extend().selectable(true));
+            });
+    });
+}
+
+/// Las líneas agregadas y quitadas. El signo dice lo mismo que el color.
+pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
+    code_block(ui, |ui| {
+        egui::ScrollArea::both()
+            .id_salt(id)
+            .max_height(height)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                let mut before = 0;
+                for line in lines {
+                    if line.change != Change::Removed {
+                        if before > 0 && line.number > before + 1 {
+                            ui.label("⋯");
+                        }
+                        before = line.number;
+                    }
+                    let (sign, color) = match line.change {
+                        Change::Same => (' ', TEXT),
+                        Change::Added => ('+', OK),
+                        Change::Removed => ('-', ERROR),
+                    };
+                    let text = format!("{:>4} {sign} {}", line.number, line.text);
+                    let text = RichText::new(text).monospace().size(13.0).color(color);
+                    ui.add(egui::Label::new(text).extend());
+                }
+            });
+    });
+}
+
+/// Markdown con color, para editarlo: `@archivo` en verde y el código en amarillo.
+pub fn markdown(text: &str) -> LayoutJob {
+    let font = FontId::monospace(13.0);
+    let mut job = LayoutJob::default();
+    let mut add = |text: &str, color| {
+        let format = egui::TextFormat::simple(font.clone(), color);
+        job.append(text, 0.0, format);
+    };
+    let mut fenced = false;
+    for line in text.split_inclusive('\n') {
+        let start = line.trim_start();
+        if start.starts_with("```") || start.starts_with("~~~") {
+            fenced = !fenced;
+            add(line, WARN);
+        } else if fenced {
+            add(line, WARN);
+        } else if start.starts_with('#') {
+            add(line, STRONG);
+        } else {
+            for (index, part) in split_code(line).into_iter().enumerate() {
+                if index % 2 == 1 {
+                    add(part, WARN);
+                    continue;
+                }
+                let mut rest = part;
+                while let Some((at, end)) = import(rest) {
+                    add(&rest[..at], TEXT);
+                    add(&rest[at..end], OK);
+                    rest = &rest[end..];
+                }
+                add(rest, TEXT);
+            }
+        }
+    }
+    job
+}
+
+/// La línea en partes: las impares van entre acentos graves, y los incluyen.
+fn split_code(line: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('`') {
+        let ticks = rest[open..].len() - rest[open..].trim_start_matches('`').len();
+        let mark = &rest[open..open + ticks];
+        let inside = &rest[open + ticks..];
+        let Some(close) = inside.find(mark) else {
+            break;
+        };
+        let end = open + ticks + close + ticks;
+        parts.push(&rest[..open]);
+        parts.push(&rest[open..end]);
+        rest = &rest[end..];
+    }
+    parts.push(rest);
+    parts
+}
+
+/// Dónde está la primera referencia que Claude Code carga: un `@` al comienzo de una palabra.
+fn import(text: &str) -> Option<(usize, usize)> {
+    text.match_indices('@').find_map(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let path = &text[at + 1..];
+        let length = path.find(char::is_whitespace).unwrap_or(path.len());
+        let is_start = before.is_none_or(char::is_whitespace);
+        (is_start && length > 0).then_some((at, at + 1 + length))
+    })
 }
 
 /// Un campo con su nombre arriba.
@@ -294,5 +567,33 @@ pub fn message(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>)
     let detail = detail.into();
     if !detail.is_empty() {
         ui.label(detail);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn colored(text: &str, color: Color32) -> Vec<String> {
+        let job = markdown(text);
+        assert_eq!(job.text, text);
+        job.sections
+            .iter()
+            .filter(|section| section.format.color == color)
+            .map(|section| {
+                job.text[section.byte_range.start.0..section.byte_range.end.0].to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn imports_and_code_have_their_own_color() {
+        let text = "Lee @docs/a.md y `@b.md`.\n@c.md\ncorreo a@b.cl y ``x`y``\n```\n@d.md\n```\n";
+        assert_eq!(colored(text, OK), ["@docs/a.md", "@c.md"]);
+        let code = colored(text, WARN);
+        assert_eq!(code[..2], ["`@b.md`", "``x`y``"]);
+        assert_eq!(code[2..].concat(), "```\n@d.md\n```\n");
+        assert_eq!(colored("# `Título`\n", STRONG), ["# `Título`\n"]);
+        assert_eq!(colored("sin `cierre", WARN), [""; 0]);
     }
 }

@@ -398,7 +398,7 @@ fn publishing_works_with_the_keyboard_alone() {
     let computer = Computer::signed_in();
     let root = folder(&computer, "ws");
     let mut harness = create(&computer, &root);
-    fs::write(root.join("fuera.md"), "x").unwrap();
+    fs::write(root.join("zfuera.md"), "x").unwrap();
     click(&mut harness, "Terminal");
     expect(&mut harness, "×");
     let press = |harness: &mut Harness<'_, App>, key| {
@@ -408,7 +408,7 @@ fn publishing_works_with_the_keyboard_alone() {
     harness.get_by_label("Publicar").focus();
     harness.run_steps(2);
     press(&mut harness, Key::Enter);
-    expect(&mut harness, "fuera.md");
+    expect(&mut harness, "CLAUDE.md");
     harness.run_steps(3);
     let focused = |harness: &Harness<'_, App>| {
         harness
@@ -440,13 +440,14 @@ fn publishing_works_with_the_keyboard_alone() {
     press(&mut harness, Key::Space);
     tab_to(&mut harness, "Entiendo y lo quiero público");
     press(&mut harness, Key::Space);
-    tab_to(&mut harness, "fuera.md");
+    // Está más abajo de lo que se ve: la lista baja con el foco.
+    tab_to(&mut harness, "zfuera.md");
     press(&mut harness, Key::Space);
     tab_to(&mut harness, "Publicar como público");
     press(&mut harness, Key::Enter);
     expect(&mut harness, "Público en ana");
     let files = uploaded(&computer, "ana/ws-nuevo");
-    assert!(files.contains(&"CLAUDE.md".to_owned()) && !files.contains(&"fuera.md".to_owned()));
+    assert!(files.contains(&"CLAUDE.md".to_owned()) && !files.contains(&"zfuera.md".to_owned()));
 
     // El teclado vuelve a la terminal.
     harness.run_steps(3);

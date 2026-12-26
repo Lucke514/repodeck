@@ -1,11 +1,14 @@
 //! Un workspace es una carpeta con un manifiesto `workspace.repos`: una línea
 //! `<carpeta> <url>` por repo. Los repos se clonan adentro y el workspace los ignora en git.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
+
+use crate::sdd;
 
 pub const MANIFEST: &str = "workspace.repos";
 
@@ -14,8 +17,11 @@ const SCRIPTS: [&str; 2] = ["repos.sh", "workspace.sh"];
 
 /// Las specs del workspace, por estado. Ningún repo puede usar esta carpeta: al agregarlo entraría
 /// al .gitignore, y git dejaría de ver las specs nuevas.
-const SPECS: &str = "specs";
-const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
+pub const SPECS: &str = "specs";
+pub const SPEC_STATES: [&str; 3] = ["backlog", "in-progress", "archive"];
+
+/// Lo de Claude Code. Parte de lo que se escribe ahí sale de otras funciones.
+const CLAUDE: &str = ".claude";
 
 /// Lo que se escribe al crear un workspace.
 const TEMPLATE: [(&str, &str); 5] = [
@@ -63,6 +69,8 @@ pub struct Unfinished {
 pub struct Workspace {
     pub root: PathBuf,
     pub repos: Vec<Repo>,
+    /// Algo que no se pudo preparar al crearlo. El workspace sirve igual.
+    pub warning: Option<String>,
 }
 
 impl Workspace {
@@ -84,6 +92,7 @@ impl Workspace {
         Ok(Self {
             repos: parse_manifest(&text)?,
             root,
+            warning: None,
         })
     }
 
@@ -94,9 +103,11 @@ impl Workspace {
 
     /// Lo mismo, y dice qué archivos escribió, con su ruta desde `root`.
     pub fn create_listing(root: &Path) -> Result<(Self, Vec<String>), String> {
+        let is_new = !root.join(MANIFEST).exists();
+        let before = files_under(root, CLAUDE);
         let mut created = Vec::new();
         let mut write = |name: String, content: &str| {
-            if create_file(&root.join(&name), content)? {
+            if create_file(&root.join(&name), content)? && !name.starts_with(CLAUDE) {
                 created.push(name);
             }
             Ok::<_, String>(())
@@ -104,7 +115,7 @@ impl Workspace {
         for (name, content) in TEMPLATE {
             write(name.to_owned(), content)?;
         }
-        let workspace = Self::open(root)?;
+        let mut workspace = Self::open(root)?;
         let specs = root.join(SPECS);
         let is_repo = specs.join(".git").exists()
             || workspace.repos.iter().any(|repo| is_reserved(&repo.name));
@@ -114,6 +125,11 @@ impl Workspace {
                 write(format!("{SPECS}/{state}/.gitkeep"), "")?;
             }
         }
+        if is_new {
+            // Si falla solo esto, el workspace sirve igual: queda con SDD apagado.
+            workspace.warning = sdd::turn_on(root, sdd::DEFAULT, None).err();
+        }
+        created.extend(files_under(root, CLAUDE).difference(&before).cloned());
         Ok((workspace, created))
     }
 
@@ -250,6 +266,24 @@ fn identity(url: &str) -> String {
     let path = path.trim_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
     format!("{host}/{path}").to_lowercase()
+}
+
+/// Los archivos de una carpeta y las que tenga adentro, con su ruta desde `root`.
+fn files_under(root: &Path, folder: &str) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    for entry in fs::read_dir(root.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(files_under(root, &name));
+        } else {
+            found.insert(name);
+        }
+    }
+    found
 }
 
 /// Escribe un archivo nuevo, con sus carpetas. Si ya existe, lo deja como está y responde `false`.
@@ -482,6 +516,8 @@ mod tests {
         for state in SPEC_STATES {
             assert!(copy.join(SPECS).join(state).is_dir(), "{state}");
         }
+        let sdd = sdd::read(&copy);
+        assert!(sdd.on && !sdd.missing && sdd.skill == sdd::DEFAULT);
     }
 
     #[test]

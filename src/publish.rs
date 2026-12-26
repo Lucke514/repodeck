@@ -282,7 +282,7 @@ pub fn contents(root: &Path, repos: &[Repo]) -> Result<Contents, String> {
         &["ls-files", "--others", "--exclude-standard", "-z"],
     )?));
     present.retain(|path| !is_in_a_repo(path, repos) && path != PERSONAL);
-    let files = history
+    let mut files: Vec<_> = history
         .union(&present)
         .map(|path| File {
             path: path.clone(),
@@ -290,6 +290,8 @@ pub fn contents(root: &Path, repos: &[Repo]) -> Result<Contents, String> {
             secret: is_secret(path),
         })
         .collect();
+    // Primero lo que hay que mirar. Las skills van al final, porque traen muchos archivos.
+    files.sort_by_key(|file| (!file.secret, file.path.starts_with(".claude/skills/")));
     Ok(Contents { files, commits })
 }
 
@@ -628,9 +630,14 @@ mod tests {
         fs::write(dir.path().join("CLAUDE.md"), "mío").unwrap();
         let (workspace, tools) = workspace(dir.path());
         let root = &workspace.root;
+        let (skill, rest): (Vec<_>, Vec<_>) = tracked(root)
+            .into_iter()
+            .partition(|path| path.starts_with(".claude/skills/spec-driven/"));
+        assert!(!skill.is_empty());
         assert_eq!(
-            tracked(root),
+            rest,
             [
+                ".claude/sdd.json",
                 ".claude/settings.json",
                 ".gitignore",
                 "repos.sh",
@@ -730,6 +737,8 @@ mod tests {
             .map(|file| file.path.as_str())
             .collect();
         assert_eq!(secrets, [".env", "deploy.pem", "llaves/id_ed25519"]);
+        assert_eq!(paths[..3], secrets);
+        assert!(paths.last().unwrap().starts_with(".claude/skills/"));
     }
 
     #[test]

@@ -11,10 +11,10 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::claude_settings::{self, Settings};
 use crate::git::{self, RepoState};
 use crate::github::{self, Connection, Failure, in_background};
 use crate::i18n;
+use crate::launch;
 use crate::profile::{self, Profile};
 use crate::publish::{self, Identity, Trouble};
 use crate::publish_dialog::{self, Publish, StateRequest, WorkspaceState};
@@ -230,10 +230,10 @@ impl App {
                 self.recents.retain(|path| *path != workspace.root);
                 self.recents.insert(0, workspace.root.clone());
                 self.recents.truncate(MAX_RECENTS);
+                self.error.clone_from(&workspace.warning);
                 self.workspace = Some(workspace);
                 self.workspace_state = WorkspaceState::default();
                 self.states.clear();
-                self.error = None;
                 self.refreshing = None;
                 self.refresh(ctx);
             }
@@ -290,25 +290,19 @@ impl App {
         }
     }
 
-    /// Claude Code en `cwd`. Dentro de un repo lleva los ajustes del workspace que ese repo no
-    /// define.
+    /// Claude Code en `cwd`, con lo que recibe del workspace.
     fn claude(&mut self, cwd: &Path) -> Command {
-        let mut argv = vec!["claude"];
-        let settings = self
+        let launch = self
             .workspace
             .as_ref()
-            .filter(|workspace| workspace.root != cwd)
-            .and_then(|workspace| {
-                let shared = Settings::read(&workspace.root).unwrap_or_else(|err| {
-                    self.error = Some(err);
-                    Settings::default()
-                });
-                let personal = claude_settings::personal_dir();
-                claude_settings::for_repo(&shared, cwd, personal.as_deref())
-            });
-        if let Some(settings) = &settings {
-            argv.extend(["--settings", settings]);
+            .map(|workspace| launch::claude(&workspace.root, cwd))
+            .unwrap_or_default();
+        if launch.warning.is_some() {
+            self.error.clone_from(&launch.warning);
         }
+        let arguments = launch.arguments();
+        let mut argv = vec!["claude"];
+        argv.extend(arguments.iter().map(String::as_str));
         self.environment.tools.command(&argv)
     }
 

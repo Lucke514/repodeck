@@ -10,7 +10,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 
+use repodeck::bridge;
 use repodeck::claude_settings::{Settings, for_repo};
+use repodeck::launch::Launch;
 
 /// Guarda cada pedido y contesta siempre un error, con lo que Claude Code termina.
 fn server() -> (String, Arc<Mutex<String>>) {
@@ -48,15 +50,13 @@ fn server() -> (String, Arc<Mutex<String>>) {
 }
 
 /// Todo lo que recibe el modelo al abrir Claude en `repo` con estos ajustes.
-fn sent(repo: &Path, settings: Option<&str>) -> String {
+fn sent(repo: &Path, launch: &Launch) -> String {
     let (url, received) = server();
     let home = tempfile::tempdir().unwrap();
     let mut claude = Command::new("claude");
     claude.current_dir(repo).arg("-p");
-    if let Some(settings) = settings {
-        claude.args(["--settings", settings]);
-    }
     let done = claude
+        .args(launch.arguments())
         .args(["--", "hola"])
         .env("HOME", home.path())
         .env_remove("CLAUDE_CONFIG_DIR")
@@ -81,6 +81,12 @@ fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// Sin su propio Git, Claude Code toma la carpeta como parte del workspace.
+fn init(repo: &Path) {
+    let done = Command::new("git").args(["init", "-q"]).arg(repo).status();
+    assert!(done.unwrap().success());
+}
+
 #[test]
 #[ignore = "necesita Claude Code instalado"]
 fn a_repo_follows_the_workspace_settings() {
@@ -90,26 +96,25 @@ fn a_repo_follows_the_workspace_settings() {
     write(&ws.join(".claude/settings.json"), shared);
     write(&ws.join("CLAUDE.md"), "INSTRUCCIONES-DEL-WS");
     for repo in ["simple", "propio"] {
-        let status = Command::new("git")
-            .args(["init", "-q"])
-            .arg(ws.join(repo))
-            .status();
-        assert!(status.unwrap().success());
+        init(&ws.join(repo));
     }
     write(&ws.join("simple/AGENTS.md"), "INSTRUCCIONES-DEL-REPO");
     let own = r#"{"attribution": {"commit": "COMMIT-DEL-REPO"}}"#;
     write(&ws.join("propio/.claude/settings.json"), own);
 
     let workspace = Settings::read(ws).unwrap();
-    let passed = |repo: &str| for_repo(&workspace, &ws.join(repo), None).unwrap();
+    let passed = |repo: &str| Launch {
+        settings: for_repo(&workspace, &ws.join(repo), None),
+        ..Launch::default()
+    };
 
     // Sin RepoDeck: el repo no ve los ajustes del workspace y pierde su AGENTS.md.
-    let alone = sent(&ws.join("simple"), None);
+    let alone = sent(&ws.join("simple"), &Launch::default());
     assert!(alone.contains("INSTRUCCIONES-DEL-WS"));
     assert!(alone.contains("Co-Authored-By"));
     assert!(!alone.contains("klingon") && !alone.contains("INSTRUCCIONES-DEL-REPO"));
 
-    let simple = sent(&ws.join("simple"), Some(&passed("simple")));
+    let simple = sent(&ws.join("simple"), &passed("simple"));
     for text in [
         "klingon",
         "PR-DEL-WS",
@@ -120,8 +125,39 @@ fn a_repo_follows_the_workspace_settings() {
     }
     assert!(!simple.contains("Co-Authored-By"));
 
-    let own = sent(&ws.join("propio"), Some(&passed("propio")));
+    let own = sent(&ws.join("propio"), &passed("propio"));
     for text in ["klingon", "PR-DEL-WS", "COMMIT-DEL-REPO"] {
         assert!(own.contains(text), "falta {text}");
     }
+}
+
+#[test]
+#[ignore = "necesita Claude Code instalado"]
+fn a_repo_gets_the_skills_and_agents_of_the_workspace() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    let repo = ws.join("api");
+    init(&repo);
+    for name in ["prendida", "apagada"] {
+        let text = format!("---\ndescription: SKILL-{name}\n---\nhola\n");
+        write(&ws.join(format!(".claude/skills/{name}/SKILL.md")), &text);
+    }
+    let agent = "---\nname: revisor\ndescription: AGENTE-DEL-WS\n---\nhola\n";
+    write(&ws.join(".claude/agents/revisor.md"), agent);
+    let off = r#"{"skillOverrides": {"apagada": "off"}}"#;
+    write(&ws.join(".claude/settings.json"), off);
+
+    let alone = sent(&repo, &Launch::default());
+    assert!(!alone.contains("SKILL-") && !alone.contains("AGENTE-DEL-WS"));
+
+    let bridge = bridge::prepare(&ws, &repo, &dir.path().join("datos"), None).unwrap();
+    let launch = Launch {
+        settings: bridge.settings,
+        folder: bridge.folder,
+        warning: None,
+    };
+    let received = sent(&repo, &launch);
+    assert!(received.contains("SKILL-prendida"));
+    assert!(received.contains("AGENTE-DEL-WS"));
+    assert!(!received.contains("SKILL-apagada"));
 }

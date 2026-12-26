@@ -3,12 +3,16 @@
 //! Claude Code lee los ajustes solo de la carpeta donde parte la sesión: dentro de un repo no ve
 //! los del workspace. RepoDeck se los pasa al abrirla, sin tocar los archivos del repo.
 
-use std::fs;
-use std::io;
+mod edit;
+
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
+
+use crate::config_file;
+
+pub use edit::{Edit, EditError, apply};
 
 type Object = Map<String, Value>;
 
@@ -85,17 +89,19 @@ impl Settings {
     }
 }
 
-/// Los ajustes para `claude --settings` en una sesión dentro de `repo`, o nada si no hace falta
-/// pasar ninguno. `personal` es la carpeta de Claude Code de la persona.
-pub fn for_repo(workspace: &Settings, repo: &Path, personal: Option<&Path>) -> Option<String> {
+/// Los ajustes para `claude --settings` en una sesión dentro de `repo`, vacíos si no hace falta
+/// ninguno. `personal` es la carpeta de Claude Code de la persona.
+pub fn for_repo(workspace: &Settings, repo: &Path, personal: Option<&Path>) -> Object {
     // Con un archivo mal escrito, Claude Code muestra su propio error al abrir.
-    let own = Settings::read(repo).ok()?;
+    let Ok(own) = Settings::read(repo) else {
+        return Object::new();
+    };
     let mut settings = workspace.missing_in(&own);
     if only_has_agents(repo) && !personal.is_some_and(chose_instruction_files) {
         let both = json!({ "options": { "instructionFiles": "claude-md-and-agents-md" } });
         settings.insert("pluginConfigs".into(), json!({ AGENTS_PLUGIN[0]: both }));
     }
-    (!settings.is_empty()).then(|| Value::from(settings).to_string())
+    settings
 }
 
 /// La carpeta de Claude Code de la persona.
@@ -129,17 +135,19 @@ fn chose_instruction_files(personal: &Path) -> bool {
     })
 }
 
-fn read_object(path: &Path) -> Result<Object, String> {
-    let fail = |err: String| t!("error.read", path = path.display(), err = err).into_owned();
-    match fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|err| fail(err.to_string())),
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Object::new()),
-        Err(err) => Err(fail(err.to_string())),
-    }
+pub fn read_object(path: &Path) -> Result<Object, String> {
+    config_file::read(path)?.map_or_else(|| Ok(Object::new()), |text| parse_object(path, &text))
+}
+
+fn parse_object(path: &Path, text: &str) -> Result<Object, String> {
+    serde_json::from_str(text)
+        .map_err(|err| t!("error.read", path = path.display(), err = err).into_owned())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn write(dir: &Path, name: &str, text: &str) {
@@ -218,30 +226,29 @@ mod tests {
             if let Some(own) = own {
                 write(repo.path(), ".claude/settings.json", own);
             }
-            for_repo(&workspace, repo.path(), None)
-                .map(|text| serde_json::from_str::<Value>(&text).unwrap())
+            Value::from(for_repo(&workspace, repo.path(), None))
         };
         let hidden = json!({"commit": "", "pr": "", "sessionUrl": false});
         assert_eq!(
             passed(None),
-            Some(json!({"model": "opus", "language": "spanish", "attribution": hidden}))
+            json!({"model": "opus", "language": "spanish", "attribution": hidden})
         );
         assert_eq!(
             passed(Some(
                 r#"{"model": "haiku", "attribution": {"commit": "x"}}"#
             )),
-            Some(json!({"language": "spanish", "attribution": {"pr": "", "sessionUrl": false}}))
+            json!({"language": "spanish", "attribution": {"pr": "", "sessionUrl": false}})
         );
         for old in ["true", "false"] {
             let own = format!(r#"{{"includeCoAuthoredBy": {old}, "model": "haiku"}}"#);
             assert_eq!(
                 passed(Some(&own)),
-                Some(json!({"language": "spanish", "attribution": {"sessionUrl": false}}))
+                json!({"language": "spanish", "attribution": {"sessionUrl": false}})
             );
         }
         let all = r#"{"attribution": false, "model": "haiku", "language": "french"}"#;
-        assert_eq!(passed(Some(all)), None);
-        assert_eq!(passed(Some("{,}")), None);
+        assert_eq!(passed(Some(all)), json!({}));
+        assert_eq!(passed(Some("{,}")), json!({}));
     }
 
     #[test]
@@ -249,21 +256,22 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         let passed = || for_repo(&Settings::default(), repo.path(), Some(home.path()));
-        assert_eq!(passed(), None);
+        assert!(passed().is_empty());
 
         write(repo.path(), "AGENTS.md", "hola");
-        assert!(passed().unwrap().contains("claude-md-and-agents-md"));
+        let settings = Value::from(passed()).to_string();
+        assert!(settings.contains("claude-md-and-agents-md"));
 
         for plugin in AGENTS_PLUGIN {
             let chosen =
                 json!({"pluginConfigs": {plugin: {"options": {"instructionFiles": "claude-md"}}}});
             write(home.path(), "settings.json", &chosen.to_string());
-            assert_eq!(passed(), None);
+            assert!(passed().is_empty());
         }
         write(home.path(), "settings.json", "{}");
-        assert!(passed().is_some());
+        assert!(!passed().is_empty());
 
         write(repo.path(), ".claude/CLAUDE.md", "hola");
-        assert_eq!(passed(), None);
+        assert!(passed().is_empty());
     }
 }

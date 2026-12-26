@@ -42,6 +42,30 @@ pub fn read(path: &Path) -> RepoState {
     }
 }
 
+/// Si `path` está en algún commit de su repo. Lo que no, se pierde al borrarlo.
+pub fn is_committed(root: &Path, path: &Path) -> bool {
+    answers(root, &["log", "-1", "--format=%h", "--"], path).is_some_and(|out| !out.is_empty())
+}
+
+/// Si git ignora `path`. Fuera de un repo no hay nada que ignorar.
+pub fn is_ignored(root: &Path, path: &Path) -> bool {
+    answers(root, &["check-ignore", "-q", "--"], path).is_some()
+}
+
+/// Lo que responde git, o nada si termina con error.
+fn answers(root: &Path, args: &[&str], path: &Path) -> Option<String> {
+    let output = Command::new("git")
+        .arg("--no-optional-locks")
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .arg(path)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    output.status.success().then_some(text)
+}
+
 fn parse(output: &str) -> Status {
     let mut status = Status::default();
     for line in output.lines() {
