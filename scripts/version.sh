@@ -26,7 +26,7 @@ version=$(field Cargo.toml '[package]')
 locked=$(field Cargo.lock '[[package]]')
 
 echo "$version" | grep -Eqx '(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}' ||
-    fail "La versión «$version» de Cargo.toml no son tres números, como 0.2.0."
+    fail "La versión «${version}» de Cargo.toml no son tres números, como 0.2.0."
 [ "$version" = "$locked" ] ||
     fail "Cargo.toml dice $version y Cargo.lock dice $locked: corre «cargo check» y súbelo."
 

@@ -22,7 +22,7 @@ cargo about generate --locked packaging/licenses.hbs --output-file "$work/LICENS
 starts() {
     found=$("$1" --version)
     [ "$found" = "RepoDeck $version" ] || {
-        echo "$1 dice «$found» y se esperaba la $version" >&2
+        echo "$1 dice «${found}» y se esperaba la $version" >&2
         exit 1
     }
 }
