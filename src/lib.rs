@@ -27,6 +27,8 @@ mod style;
 pub mod terminal;
 mod theme;
 pub mod tools;
+pub mod update;
+pub mod update_view;
 mod welcome;
 pub mod workspace;
 

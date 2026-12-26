@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=RepoDeck
+Comment=Claude Code sobre varios repositorios a la vez
+Comment[en]=Claude Code across several repositories at once
+Exec=repodeck
+Terminal=false
+Categories=Development;

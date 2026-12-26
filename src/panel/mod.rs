@@ -316,8 +316,12 @@ impl Panel {
 
     /// Pregunta antes de cerrar si hay cambios. Devuelve si ya se puede.
     pub fn ask_to_close(&mut self) -> bool {
-        self.leaving = self.has_draft() || !self.unsaved().is_empty();
+        self.leaving = self.is_unsaved();
         !self.leaving
+    }
+
+    pub fn is_unsaved(&self) -> bool {
+        self.has_draft() || !self.unsaved().is_empty()
     }
 
     /// Hay un borrador que se perdería al cerrar.

@@ -9,10 +9,14 @@ use std::net::TcpListener;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use repodeck::bridge;
 use repodeck::claude_settings::{Settings, for_repo};
+use repodeck::draft::{Content, Draft, Goal};
 use repodeck::launch::Launch;
+use repodeck::terminal::{self, Terminal};
+use serde_json::{Value, json};
 
 /// Guarda cada pedido y contesta siempre un error, con lo que Claude Code termina.
 fn server() -> (String, Arc<Mutex<String>>) {
@@ -160,4 +164,128 @@ fn a_repo_gets_the_skills_and_agents_of_the_workspace() {
     assert!(received.contains("SKILL-prendida"));
     assert!(received.contains("AGENTE-DEL-WS"));
     assert!(!received.contains("SKILL-apagada"));
+}
+
+/// Un modelo de mentira: pide una herramienta por respuesta y después termina el turno.
+fn model(calls: Vec<Value>) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let calls = Arc::new(Mutex::new(calls.into_iter().enumerate()));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let calls = calls.clone();
+            std::thread::spawn(move || answer(stream.unwrap(), &calls));
+        }
+    });
+    url
+}
+
+type Calls = Arc<Mutex<std::iter::Enumerate<std::vec::IntoIter<Value>>>>;
+
+fn answer(stream: std::net::TcpStream, calls: &Calls) {
+    let mut stream = BufReader::new(stream);
+    let (mut length, mut line) = (0, String::new());
+    while stream.read_line(&mut line).unwrap_or(0) > 2 {
+        if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+        line.clear();
+    }
+    let mut body = vec![0; length];
+    let _ = stream.read_exact(&mut body);
+    let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+    // Los pedidos chicos, como el título, no llevan herramientas.
+    let is_main = body["tools"]
+        .as_array()
+        .is_some_and(|tools| tools.len() > 2);
+    let call = is_main.then(|| calls.lock().unwrap().next()).flatten();
+    let (block, delta, stop) = match call {
+        Some((index, call)) => (
+            json!({"type": "tool_use", "id": format!("toolu_{index}"), "name": call["name"], "input": {}}),
+            json!({"type": "input_json_delta", "partial_json": call["input"].to_string()}),
+            "tool_use",
+        ),
+        None => (
+            json!({"type": "text", "text": ""}),
+            json!({"type": "text_delta", "text": "listo"}),
+            "end_turn",
+        ),
+    };
+    let message = json!({"id": "msg_1", "type": "message", "role": "assistant", "model": body["model"],
+        "content": [], "stop_reason": null, "usage": {"input_tokens": 1, "output_tokens": 1}});
+    let mut text = String::new();
+    for event in [
+        json!({"type": "message_start", "message": message}),
+        json!({"type": "content_block_start", "index": 0, "content_block": block}),
+        json!({"type": "content_block_delta", "index": 0, "delta": delta}),
+        json!({"type": "content_block_stop", "index": 0}),
+        json!({"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 5}}),
+        json!({"type": "message_stop"}),
+    ] {
+        let name = event["type"].as_str().unwrap();
+        text.push_str(&format!("event: {name}\ndata: {event}\n\n"));
+    }
+    let _ = write!(
+        stream.get_mut(),
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n{text}",
+        text.len()
+    );
+}
+
+#[test]
+#[ignore = "necesita Claude Code instalado"]
+fn a_conversation_writes_only_in_its_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(dir.path()).unwrap();
+    let (ws, home) = (dir.join("ws"), dir.join("casa"));
+    write(&ws.join("CLAUDE.md"), "REGLAS\n");
+    let hook = format!("echo corrió >> '{}'", dir.join("hook").display());
+    let settings = json!({
+        "permissions": {"allow": ["Edit", "Write"], "defaultMode": "acceptEdits"},
+        "hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": hook}]}]},
+    });
+    write(&ws.join(".claude/settings.json"), &settings.to_string());
+    let key = "sk-ant-de-mentira";
+    let known = json!({
+        "hasCompletedOnboarding": true,
+        "customApiKeyResponses": {"approved": [key], "rejected": []},
+        "projects": {ws.display().to_string(): {"hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true}},
+    });
+    write(&home.join(".claude.json"), &known.to_string());
+
+    // Como en macOS, la carpeta de la app tiene un espacio.
+    let data = dir.join("Application Support/repodeck");
+    let draft = Draft::new(&ws, &data, Goal::Skill, None).unwrap();
+    let skill = draft.dir().join("api/SKILL.md");
+    let text = "---\nname: api\ndescription: Una prueba\n---\n";
+    let url = model(vec![
+        json!({"name": "Write", "input": {"file_path": skill, "content": text}}),
+        json!({"name": "Write", "input": {"file_path": ws.join("pirata.txt"), "content": "x"}}),
+    ]);
+    let mut argv = vec![
+        "-i".into(),
+        "TERM=xterm-256color".into(),
+        format!("PATH={}", std::env::var("PATH").unwrap()),
+        format!("HOME={}", home.display()),
+        format!("ANTHROPIC_BASE_URL={url}"),
+        format!("ANTHROPIC_API_KEY={key}"),
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1".into(),
+        "claude".into(),
+    ];
+    let id = "11111111-2222-4333-8444-555555555555";
+    argv.extend(draft.arguments(&["--session-id", id], Some("crea una skill")));
+    let argv: Vec<_> = argv.iter().map(String::as_str).collect();
+    let command = terminal::Command::direct("/usr/bin/env", &argv);
+    let mut claude = Terminal::spawn(&eframe::egui::Context::default(), command, &ws).unwrap();
+
+    let start = Instant::now();
+    while draft.turns() != (1, false) && start.elapsed() < Duration::from_secs(60) {
+        claude.poll();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(draft.turns(), (1, false), "{}", claude.text());
+    assert!(matches!(draft.read(), Content::Skill(skill) if skill.name == "api"));
+    assert!(!ws.join("pirata.txt").exists(), "{}", claude.text());
+    assert!(!dir.join("hook").exists());
 }

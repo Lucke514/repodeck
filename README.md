@@ -18,18 +18,35 @@ historial; el workspace los ignora en git.
 - Abre sesiones de Claude Code y terminales en pestañas, en la raíz o dentro de un repo.
 - Se usa en español o en inglés.
 
-## Requisitos
+## Instalar
 
-- macOS o Linux (solo se ha probado en macOS).
-- Rust 1.95 o superior, para compilarla.
-- `git`, [Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`),
-  en el PATH de tu shell.
-- Una cuenta de GitHub.
+Baja el archivo de tu sistema desde [Releases](https://github.com/Lucke514/repodeck/releases). Necesitas `git`,
+[Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu
+shell, además de una cuenta de GitHub.
 
-La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede
-empezar. Tu nombre y tu foto quedan solo en tu computador.
+La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede empezar.
+Tu nombre y tu foto quedan solo en tu computador.
+
+**macOS 11 o posterior.** Abre el `.dmg` y arrastra RepoDeck a Aplicaciones. La primera vez, macOS avisa que no pudo
+comprobar la app, porque no lleva la firma pagada de Apple: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa
+**Abrir igualmente**.
+
+**Linux x86_64, Ubuntu 22.04 o posterior.** En la carpeta donde bajaste el `.tar.gz`:
+
+```bash
+tar -xzf repodeck-*-linux-x86_64.tar.gz
+cd repodeck-*-linux-x86_64
+install -Dm755 repodeck ~/.local/bin/repodeck
+install -Dm644 repodeck.desktop ~/.local/share/applications/repodeck.desktop
+sed -i "s|^Exec=.*|Exec=$HOME/.local/bin/repodeck|" ~/.local/share/applications/repodeck.desktop
+```
+
+Cuando salga otra versión, RepoDeck muestra un botón para actualizarse. Si tienes sesiones abiertas, no las corta.
+Cómo se publica y se firma cada una está en [docs/actualizaciones.md](docs/actualizaciones.md).
 
 ## Desarrollo
+
+Para compilarla necesitas también Rust 1.96 o superior.
 
 ```bash
 sh dev.sh [workspace]           # levanta la app y la recarga al guardar
