@@ -58,3 +58,8 @@ uno) en una pestaña. Abre solo workspaces en los que confíes: ese script corre
 
 - Los emojis a color se ven como un recuadro.
 - No funciona en Windows.
+
+## Licencia
+
+[GPL-3.0](LICENSE). Puedes usar, estudiar y modificar RepoDeck. Si distribuyes una versión, modificada
+o no, debes entregar también su código fuente bajo esta misma licencia.

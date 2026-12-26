@@ -3,6 +3,7 @@ name = "repodeck"
 version = "0.1.0"
 edition = "2024"
 description = "Entorno gráfico para trabajar con Claude Code sobre varios repositorios a la vez"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
