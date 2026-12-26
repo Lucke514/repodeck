@@ -41,12 +41,17 @@ pub fn day(date: u64, now: u64) -> String {
 }
 
 /// La hora local de `date`.
+#[expect(dead_code, reason = "la usará la conversación en bloques")]
 pub fn hour(date: u64) -> String {
     let time = broken_down(date);
     format!("{:02}:{:02}", time.tm_hour, time.tm_min)
 }
 
 /// Cuánto hace, en la unidad más grande que calce.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "la usará la conversación en bloques")
+)]
 pub fn elapsed(seconds: u64) -> String {
     let (key, count) = match seconds {
         0..60 => return t!("dates.now").into_owned(),

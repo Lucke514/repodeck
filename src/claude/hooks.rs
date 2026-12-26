@@ -29,6 +29,10 @@ pub struct Event {
     pub name: String,
     pub data: Value,
     /// Solo los que esperan una respuesta de la persona.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "la usará la conversación en bloques")
+    )]
     pub reply: Option<Reply>,
 }
 
@@ -40,6 +44,10 @@ pub struct Reply {
     gone: Arc<AtomicBool>,
 }
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "la usará la conversación en bloques")
+)]
 impl Reply {
     pub fn send(self, answer: Value) {
         let _ = self.sender.send(answer);

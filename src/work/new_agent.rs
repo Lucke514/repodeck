@@ -41,6 +41,10 @@ impl Form {
         }
     }
 
+    #[expect(
+        dead_code,
+        reason = "para abrir «Nuevo agente» con un pedido ya escrito"
+    )]
     pub fn set_prompt(&mut self, prompt: String) {
         self.prompt = prompt;
     }
