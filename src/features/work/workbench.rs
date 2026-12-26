@@ -309,6 +309,11 @@ impl Workbench {
             AgentAction::Resume(id) => {
                 self.claude(id).map(claude::Session::resume);
             }
+            AgentAction::ResumeWith(id, prompt) => {
+                if let Some(claude) = self.claude(id) {
+                    claude.resume_with(prompt);
+                }
+            }
             AgentAction::StartOver(id) => {
                 self.claude(id).map(claude::Session::start_over);
             }

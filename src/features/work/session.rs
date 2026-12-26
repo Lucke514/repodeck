@@ -5,6 +5,7 @@ use std::time::Instant;
 use eframe::egui::Context;
 use rust_i18n::t;
 
+use super::conversation::Chat;
 use crate::services::claude::{self, Activity};
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
@@ -29,6 +30,8 @@ pub struct Session {
     pub since: Instant,
     /// Con qué título se recordó por última vez su conversación.
     pub noted: Option<(String, String)>,
+    /// Cómo se está viendo su conversación.
+    pub chat: Chat,
 }
 
 impl Session {
@@ -41,6 +44,7 @@ impl Session {
             activity: Activity::Open,
             since: Instant::now(),
             noted: None,
+            chat: Chat::default(),
         }
     }
 

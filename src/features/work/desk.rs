@@ -8,6 +8,7 @@ use eframe::egui::Context;
 use super::new_agent::Form;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
+use crate::core::sdd;
 use crate::core::workspace::{Repo, Workspace};
 use crate::features::action::{Action, AgentAction};
 use crate::features::panel::Panel;
@@ -38,6 +39,12 @@ impl View {
     }
 }
 
+/// Lo que se lee del disco en otro hilo.
+struct Reading {
+    states: HashMap<String, RepoState>,
+    specs_in_progress: usize,
+}
+
 /// Un workspace abierto.
 pub struct Desk {
     pub workspace: Workspace,
@@ -50,7 +57,9 @@ pub struct Desk {
     pub focus_repo: Option<String>,
     /// Si el workspace está solo en este computador o publicado.
     pub published: WorkspaceState,
-    refreshing: Task<HashMap<String, RepoState>>,
+    /// Cuántas specs están en proceso.
+    pub specs_in_progress: usize,
+    refreshing: Task<Reading>,
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
     pub view: View,
@@ -75,6 +84,7 @@ impl Desk {
             repos: HashMap::new(),
             focus_repo: None,
             published: WorkspaceState::default(),
+            specs_in_progress: 0,
             refreshing: Task::default(),
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
@@ -111,11 +121,13 @@ impl Desk {
             .iter()
             .map(|repo| (repo.name.clone(), self.workspace.path_of(repo)))
             .collect();
-        self.refreshing = Task::spawn(ctx, move || {
-            repos
+        let root = self.workspace.root.clone();
+        self.refreshing = Task::spawn(ctx, move || Reading {
+            states: repos
                 .into_iter()
                 .map(|(name, path)| (name, git::read(&path)))
-                .collect()
+                .collect(),
+            specs_in_progress: sdd::in_progress(&root),
         });
     }
 
@@ -146,8 +158,9 @@ impl Desk {
                 Status::Running => false,
             };
         }
-        if let Some(states) = self.refreshing.poll() {
-            self.states = states;
+        if let Some(reading) = self.refreshing.poll() {
+            self.states = reading.states;
+            self.specs_in_progress = reading.specs_in_progress;
         }
         let mut pulled = false;
         for view in self.repos.values_mut() {
