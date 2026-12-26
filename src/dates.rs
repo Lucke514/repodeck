@@ -41,7 +41,12 @@ fn say(then: &Moment, now: &Moment) -> String {
     if then.year == now.year {
         t!("dates.day", day = then.day, month = month)
     } else {
-        t!("dates.with_year", day = then.day, month = month, year = then.year)
+        t!(
+            "dates.with_year",
+            day = then.day,
+            month = month,
+            year = then.year
+        )
     }
     .into_owned()
 }
