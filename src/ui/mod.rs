@@ -5,5 +5,6 @@ pub(crate) mod markdown;
 mod preferences;
 pub(crate) mod signin;
 pub(crate) mod style;
+pub(crate) mod terminal;
 pub(crate) mod theme;
 pub mod update_view;

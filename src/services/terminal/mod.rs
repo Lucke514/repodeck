@@ -1,8 +1,6 @@
 //! Un proceso en un PTY con su pantalla emulada por `alacritty_terminal`.
 
-mod input;
 mod signals;
-mod view;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -122,7 +120,7 @@ pub enum Status {
 
 /// Recibe los eventos del emulador, desde el hilo del PTY.
 #[derive(Clone)]
-struct Proxy {
+pub(crate) struct Proxy {
     ctx: egui::Context,
     events: Sender<Event>,
     pty: Arc<OnceLock<EventLoopSender>>,
@@ -143,7 +141,7 @@ impl EventListener for Proxy {
             // Las respuestas al programa no esperan al próximo cuadro de la ventana.
             Event::PtyWrite(text) => self.reply(text),
             Event::ColorRequest(index, format) => {
-                let color = view::palette(index);
+                let color = crate::ui::terminal::palette(index);
                 self.reply(format(Rgb {
                     r: color.r(),
                     g: color.g(),
@@ -183,22 +181,22 @@ impl Dimensions for Size {
 }
 
 pub struct Terminal {
-    term: Arc<FairMutex<Term<Proxy>>>,
-    pty: EventLoopSender,
+    pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
+    pub(crate) pty: EventLoopSender,
     events: Receiver<Event>,
     reports: Receiver<Report>,
     ended: Option<Receiver<()>>,
-    size: Arc<Mutex<WindowSize>>,
-    status: Status,
+    pub(crate) size: Arc<Mutex<WindowSize>>,
+    pub(crate) status: Status,
     title: Option<String>,
     report: Option<Report>,
     /// Texto que el programa pidió copiar (OSC 52), pendiente de pasar al portapapeles.
-    clipboard: Option<String>,
+    pub(crate) clipboard: Option<String>,
     /// Fracción de línea acumulada al desplazar con trackpad.
-    scroll: f32,
+    pub(crate) scroll: f32,
     /// Composición en curso del teclado (tildes muertas, IME).
-    preedit: String,
-    drawn_for: Option<Theme>,
+    pub(crate) preedit: String,
+    pub(crate) drawn_for: Option<Theme>,
 }
 
 impl Terminal {
@@ -325,13 +323,13 @@ impl Terminal {
         self.write(bytes);
     }
 
-    fn write(&self, bytes: Vec<u8>) {
+    pub(crate) fn write(&self, bytes: Vec<u8>) {
         if self.is_running() {
             let _ = self.pty.send(Msg::Input(Cow::Owned(bytes)));
         }
     }
 
-    fn resize(&self, new: WindowSize) {
+    pub(crate) fn resize(&self, new: WindowSize) {
         {
             let mut size = self.size.lock().unwrap();
             if size.num_cols == new.num_cols && size.num_lines == new.num_lines {

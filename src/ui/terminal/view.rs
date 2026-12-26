@@ -14,8 +14,8 @@ use eframe::egui::{
     Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2,
 };
 
-use super::Terminal;
 use super::input::{Mouse, encode_key, encode_mouse, encode_paste};
+use crate::services::terminal::Terminal;
 use crate::ui::theme;
 
 const FONT_SIZE: f32 = 13.0;
