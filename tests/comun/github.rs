@@ -15,7 +15,7 @@ use super::origin;
 pub const TOKEN: &str = "gho_secreto1234567890";
 
 pub const ACCOUNT: &str =
-    r#"{"login":"ana","id":7,"name":"Ana Rojas","avatar_url":"https://avatars.test/u/7?v=4"}"#;
+    r#"{"login":"ana","id":7,"name":"Ana Rojas","avatar_url":"https://127.0.0.1:1/u/7?v=4"}"#;
 
 pub struct Computer {
     dir: tempfile::TempDir,
@@ -48,7 +48,7 @@ impl Computer {
         computer.program(
             "../bash",
             &format!(
-                "PATH={root}/bin:$PATH; export PATH; echo buenas; shift 2; exec /bin/sh \"$@\""
+                "PATH={root}/bin:/usr/bin:/bin; export PATH; echo buenas; shift 2; exec /bin/sh \"$@\""
             ),
         );
         computer.program(
@@ -80,6 +80,17 @@ impl Computer {
         let path = self.path("bin").join(name);
         fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// Quita o devuelve un programa. El que tenga de verdad este computador tampoco aparece.
+    pub fn install(&self, name: &str, installed: bool) {
+        let (program, away) = (self.path("bin").join(name), self.path(name));
+        if installed {
+            fs::rename(away, program).unwrap();
+        } else {
+            fs::rename(program, away).unwrap();
+            self.program(name, "exit 127");
+        }
     }
 
     /// Una marca que miran los programas: `signed-in`, `git-ready`, `offline` o `stuck`.
