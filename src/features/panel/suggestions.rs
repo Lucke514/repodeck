@@ -5,8 +5,8 @@ use rust_i18n::t;
 
 use super::Cx;
 use super::studio::{Ask, Studio, Words};
-use crate::draft::Goal;
-use crate::style;
+use crate::services::draft::Goal;
+use crate::ui::style;
 
 #[derive(Default)]
 pub struct Suggestions {

@@ -4,10 +4,10 @@ use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWr
 use rust_i18n::t;
 
 use super::{Action, Closing, Desk, Session, settings};
-use crate::claude::{self, Activity};
-use crate::icons::Icon;
-use crate::style;
-use crate::theme::colors;
+use crate::services::claude::{self, Activity};
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Cómo se está mirando.
 pub struct Look<'a> {

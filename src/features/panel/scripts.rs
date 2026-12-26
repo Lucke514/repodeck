@@ -10,12 +10,13 @@ use rust_i18n::t;
 use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
-use crate::draft::Goal;
-use crate::github::in_background;
-use crate::launch::data_dir;
-use crate::scripts::{self, Language, Script};
-use crate::theme::colors;
-use crate::{config_file, style};
+use crate::core::config_file;
+use crate::core::scripts::{self, Language, Script};
+use crate::services::draft::Goal;
+use crate::services::github::in_background;
+use crate::services::launch::data_dir;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 type Programs = BTreeMap<&'static str, bool>;
 

@@ -11,13 +11,13 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::github::{self, Connection, Failure, Listed, in_background};
-use crate::i18n;
-use crate::signin::{Outcome, SignIn};
-use crate::style::{self, Row};
-use crate::theme::colors;
-use crate::tools::Tools;
-use crate::workspace::{NewRepo, Repo, check_folders, contains};
+use crate::core::i18n;
+use crate::core::workspace::{NewRepo, Repo, check_folders, contains};
+use crate::services::github::{self, Connection, Failure, Listed, in_background};
+use crate::services::tools::Tools;
+use crate::ui::signin::{Outcome, SignIn};
+use crate::ui::style::{self, Row};
+use crate::ui::theme::colors;
 
 const WIDTH: f32 = 680.0;
 const ROW: f32 = 38.0;

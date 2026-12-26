@@ -8,12 +8,14 @@ use rust_i18n::t;
 
 use super::review::{self, Scratch};
 use super::{Cx, Note, Request, files};
-use crate::draft::Goal;
-use crate::github::in_background;
-use crate::skills::{self, File, Power, Review, Skill};
-use crate::theme::colors;
-use crate::workspace::validate_url;
-use crate::{claude_settings, sdd, style};
+use crate::core::claude_settings;
+use crate::core::sdd;
+use crate::core::skills::{self, File, Power, Review, Skill};
+use crate::core::workspace::validate_url;
+use crate::services::draft::Goal;
+use crate::services::github::in_background;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 type Download = Receiver<(Scratch, Result<Vec<PathBuf>, String>)>;
 
@@ -540,7 +542,12 @@ fn differences(ui: &mut Ui, root: &Path, name: &str, files: &[File], selected: u
     let old = std::fs::read_to_string(old).unwrap_or_default();
     if old != *new {
         ui.label(style::strong(t!("panel.what_changes")));
-        style::diff_view(ui, "cambios", &crate::diff::changes(&old, new, 2), 140.0);
+        style::diff_view(
+            ui,
+            "cambios",
+            &crate::core::diff::changes(&old, new, 2),
+            140.0,
+        );
     }
 }
 

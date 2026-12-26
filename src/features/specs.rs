@@ -11,10 +11,12 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::panel::state_name;
-use crate::sdd::{self, DEFAULT, Sdd, Spec, Specs};
-use crate::theme::colors;
-use crate::{i18n, markdown, style};
+use crate::core::i18n;
+use crate::core::sdd::{self, DEFAULT, Sdd, Spec, Specs};
+use crate::features::panel::state_name;
+use crate::ui::markdown;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 /// Lo que la skill incluida entiende para ordenar las specs sueltas.

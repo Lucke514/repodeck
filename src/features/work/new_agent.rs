@@ -12,13 +12,13 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use super::{Action, Desk, settings};
-use crate::claude::{Effort, MODELS, Mode, Options, Start};
-use crate::claude_settings;
-use crate::conversations::{Conversation, now};
-use crate::dates;
-use crate::git::RepoState;
-use crate::style;
-use crate::theme::colors;
+use crate::core::claude_settings;
+use crate::core::conversations::{Conversation, now};
+use crate::core::dates;
+use crate::core::git::RepoState;
+use crate::services::claude::{Effort, MODELS, Mode, Options, Start};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Lo que se va llenando.
 #[derive(Debug, Default)]
@@ -314,7 +314,7 @@ pub fn conversation_row(
                     },
                 });
             }
-            let forget = crate::icons::Icon::Close.button(ui, &t!("agent.forget"));
+            let forget = crate::ui::icons::Icon::Close.button(ui, &t!("agent.forget"));
             if forget.clicked() {
                 actions.push(Action::ForgetConversation(conversation.id.clone()));
             }

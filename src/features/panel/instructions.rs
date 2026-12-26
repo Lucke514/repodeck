@@ -7,10 +7,10 @@ use eframe::egui::{self, Margin, TextBuffer, TextEdit, Ui};
 use rust_i18n::t;
 
 use super::files;
-use crate::config_file::{ConfigFile, SaveError};
-use crate::diff::{self, Piece};
-use crate::style;
-use crate::theme::colors;
+use crate::core::config_file::{ConfigFile, SaveError};
+use crate::core::diff::{self, Piece};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Donde Claude Code busca las instrucciones de una carpeta.
 const PLACES: [&str; 2] = ["CLAUDE.md", ".claude/CLAUDE.md"];
@@ -306,7 +306,7 @@ mod tests {
         instructions.refresh(dir.path());
         instructions.docs[0].text = "hola".into();
         assert_eq!(instructions.save(), Ok(true));
-        crate::config_file::write(&dir.path().join(PLACES[1]), "dentro").unwrap();
+        crate::core::config_file::write(&dir.path().join(PLACES[1]), "dentro").unwrap();
         instructions.refresh(dir.path());
         let texts: Vec<_> = instructions.docs.iter().map(|doc| &doc.text[..]).collect();
         assert_eq!(texts, ["hola", "dentro"]);

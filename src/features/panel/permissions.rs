@@ -8,9 +8,9 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use super::files::{self, Files, Scope};
-use crate::claude_settings::{Edit, EditError};
-use crate::style;
-use crate::theme::colors;
+use crate::core::claude_settings::{Edit, EditError};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const MODEL: &[&str] = &["model"];
 const LANGUAGE: &[&str] = &["language"];
@@ -441,7 +441,7 @@ mod tests {
     fn opened(shared: &str, mine: &str) -> (tempfile::TempDir, Permissions) {
         let dir = tempfile::tempdir().unwrap();
         for (scope, text) in [(Scope::Shared, shared), (Scope::Mine, mine)] {
-            crate::config_file::write(&files::path(dir.path(), scope), text).unwrap();
+            crate::core::config_file::write(&files::path(dir.path(), scope), text).unwrap();
         }
         let mut permissions = Permissions::default();
         permissions.load(&Files::read(dir.path()));

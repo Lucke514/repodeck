@@ -6,11 +6,12 @@ use eframe::egui::{self, Align, Label, Layout, RichText, TextWrapMode, Ui, acces
 use rust_i18n::t;
 
 use super::{Action, Closing, Desk, Session};
-use crate::claude::Activity;
-use crate::i18n;
-use crate::style;
-use crate::theme::colors;
-use crate::{claude, dates};
+use crate::core::dates;
+use crate::core::i18n;
+use crate::services::claude;
+use crate::services::claude::Activity;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 const PLACE_WIDTH: f32 = 170.0;
 const SINCE_WIDTH: f32 = 84.0;

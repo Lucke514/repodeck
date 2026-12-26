@@ -8,14 +8,15 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::github::{Connection, Failure, State, in_background};
-use crate::icons::Icon;
-use crate::preferences::Preferences;
-use crate::profile::Profile;
-use crate::signin::{Outcome, SignIn};
-use crate::theme::colors;
-use crate::tools::{Tool, Tools};
-use crate::{place, style};
+use crate::core::place;
+use crate::core::preferences::Preferences;
+use crate::core::profile::Profile;
+use crate::services::github::{Connection, Failure, State, in_background};
+use crate::services::tools::{Tool, Tools};
+use crate::ui::icons::Icon;
+use crate::ui::signin::{Outcome, SignIn};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Con menos ancho, la presentación va arriba y el formulario abajo.
 const TWO_COLUMNS: f32 = 860.0;

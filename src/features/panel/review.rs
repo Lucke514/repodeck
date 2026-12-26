@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use eframe::egui::{self, Color32, Ui};
 use rust_i18n::t;
 
-use crate::config_file::{ConfigFile, SaveError};
-use crate::skills::{File, Marks};
-use crate::style;
-use crate::theme::colors;
+use crate::core::config_file::{ConfigFile, SaveError};
+use crate::core::skills::{File, Marks};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Los archivos de una skill, uno a la vez.
 pub fn files(ui: &mut Ui, files: &[File], selected: &mut usize, height: f32) {

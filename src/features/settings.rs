@@ -7,15 +7,16 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use crate::github::{Connection, Failure, State};
-use crate::preferences::Preferences;
-use crate::profile::Profile;
-use crate::signin::{Outcome, SignIn};
-use crate::theme::colors;
-use crate::tools::Tools;
-use crate::update::Updater;
-use crate::update_view::{self, Press};
-use crate::{style, welcome};
+use crate::core::preferences::Preferences;
+use crate::core::profile::Profile;
+use crate::features::welcome;
+use crate::services::github::{Connection, Failure, State};
+use crate::services::tools::Tools;
+use crate::services::update::Updater;
+use crate::ui::signin::{Outcome, SignIn};
+use crate::ui::style;
+use crate::ui::theme::colors;
+use crate::ui::update_view::{self, Press};
 
 const WIDTH: f32 = 492.0;
 

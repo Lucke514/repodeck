@@ -4,10 +4,10 @@ use eframe::egui::{Context, RichText, Ui};
 use rust_i18n::t;
 
 use super::{Closing, Desk, Session};
-use crate::i18n;
-use crate::icons::Icon;
-use crate::style;
-use crate::theme::colors;
+use crate::core::i18n;
+use crate::ui::icons::Icon;
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 /// Lo que interrumpiría un cierre.
 pub fn interrupted(desks: &[Desk], target: Closing) -> Vec<&Session> {

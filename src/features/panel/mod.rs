@@ -24,12 +24,12 @@ use eframe::egui::{
 use rust_i18n::t;
 use serde_json::Value;
 
-use crate::claude_settings::EditError;
-use crate::draft::Goal;
-use crate::scripts::{Reviewed, mark_reviewed};
-use crate::style;
-use crate::theme::colors;
-use crate::tools::Tools;
+use crate::core::claude_settings::EditError;
+use crate::core::scripts::{Reviewed, mark_reviewed};
+use crate::services::draft::Goal;
+use crate::services::tools::Tools;
+use crate::ui::style;
+use crate::ui::theme::colors;
 use agents::Agents;
 use attribution::Attribution;
 use files::Files;

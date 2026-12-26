@@ -14,13 +14,15 @@ use rust_i18n::t;
 
 use super::review::{self, Editor};
 use super::{Cx, Note, Request, agents as agents_section};
-use crate::diff::{self, Change, Line};
-use crate::draft::{Content, Draft, Goal, Grant, Suggestion};
-use crate::github::in_background;
-use crate::skills::{self, File, Review};
-use crate::terminal::Terminal;
-use crate::theme::{self, colors};
-use crate::{agents, launch, style};
+use crate::core::agents;
+use crate::core::diff::{self, Change, Line};
+use crate::core::skills::{self, File, Review};
+use crate::services::draft::{Content, Draft, Goal, Grant, Suggestion};
+use crate::services::github::in_background;
+use crate::services::launch;
+use crate::services::terminal::Terminal;
+use crate::ui::style;
+use crate::ui::theme::{self, colors};
 
 /// Cada cuánto se mira el borrador.
 const READ_EVERY: Duration = Duration::from_millis(500);

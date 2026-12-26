@@ -18,15 +18,15 @@ use std::time::{Duration, Instant};
 use eframe::egui::Context;
 use rust_i18n::t;
 
-use crate::claude::{self, Activity, Options, Place, Start};
-use crate::git::{self, RepoState};
-use crate::icons::Icon;
-use crate::panel::{Panel, Section};
-use crate::publish_dialog::{StateRequest, WorkspaceState};
-use crate::specs_view::SpecsView;
-use crate::terminal::{Need, Status, Terminal};
-use crate::update_view::Press;
-use crate::workspace::{Repo, Workspace};
+use crate::core::git::{self, RepoState};
+use crate::core::workspace::{Repo, Workspace};
+use crate::features::panel::{Panel, Section};
+use crate::features::publish::dialog::{StateRequest, WorkspaceState};
+use crate::features::specs::SpecsView;
+use crate::services::claude::{self, Activity, Options, Place, Start};
+use crate::services::terminal::{Need, Status, Terminal};
+use crate::ui::icons::Icon;
+use crate::ui::update_view::Press;
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(15);
 

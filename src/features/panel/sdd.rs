@@ -6,10 +6,11 @@ use eframe::egui::{Context, Ui};
 use rust_i18n::t;
 
 use super::{Cx, Section};
-use crate::sdd::{self, DEFAULT, Sdd, State};
-use crate::skills::{self, File, Skill};
-use crate::theme::colors;
-use crate::{claude_settings, style};
+use crate::core::claude_settings;
+use crate::core::sdd::{self, DEFAULT, Sdd, State};
+use crate::core::skills::{self, File, Skill};
+use crate::ui::style;
+use crate::ui::theme::colors;
 
 #[derive(Default)]
 pub struct SddSection {
@@ -292,7 +293,7 @@ impl SddSection {
                         let new = new
                             .and_then(|file| file.text.as_deref())
                             .unwrap_or_default();
-                        let lines = crate::diff::changes(&old, new, 2);
+                        let lines = crate::core::diff::changes(&old, new, 2);
                         style::diff_view(ui, "versión nueva", &lines, height);
                     }
                     ui.horizontal(|ui| {
