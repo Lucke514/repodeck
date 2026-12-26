@@ -3,18 +3,13 @@
 pub mod app;
 pub mod core;
 mod home;
-mod icons;
-mod markdown;
 pub mod panel;
 mod publish_dialog;
 pub mod repo_picker;
 pub mod services;
 mod settings;
-mod signin;
 pub mod specs_view;
-mod style;
-mod theme;
-pub mod update_view;
+pub mod ui;
 mod welcome;
 mod work;
 pub use crate::core::agents;
@@ -43,6 +38,12 @@ pub use crate::services::publish;
 pub use crate::services::terminal;
 pub use crate::services::tools;
 pub use crate::services::update;
+use crate::ui::icons;
+use crate::ui::markdown;
+use crate::ui::signin;
+use crate::ui::style;
+use crate::ui::theme;
+pub use crate::ui::update_view;
 
 // Un texto que falte en un idioma sale en español.
 rust_i18n::i18n!("locales", fallback = "es");
