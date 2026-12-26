@@ -695,6 +695,19 @@ impl App {
     }
 
     fn change_workspace(&mut self, ctx: &Context, request: StateRequest) {
+        // Se publica lo guardado: antes hay que decidir qué pasa con lo que quedó a medias.
+        if matches!(request, StateRequest::Publish)
+            && let Some(desk) = self.desk()
+        {
+            if let View::Panel(panel) = &mut desk.view
+                && !panel.ask_to_close()
+            {
+                return;
+            }
+            if matches!(desk.view, View::Panel(_) | View::Specs(_)) {
+                desk.show_last();
+            }
+        }
         let Some(desk) = self.front.and_then(|front| self.desks.get_mut(front)) else {
             return;
         };

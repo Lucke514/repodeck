@@ -21,11 +21,11 @@ historial; el workspace los ignora en git.
 ## Instalar
 
 Baja el archivo de tu sistema desde [Releases](https://github.com/Lucke514/repodeck/releases). Necesitas `git`,
-[Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu shell,
-y una cuenta de GitHub.
+[Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu
+shell, además de una cuenta de GitHub.
 
-La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede
-empezar. Tu nombre y tu foto quedan solo en tu computador.
+La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede empezar.
+Tu nombre y tu foto quedan solo en tu computador.
 
 **macOS 11 o posterior.** Abre el `.dmg` y arrastra RepoDeck a Aplicaciones. La primera vez, macOS avisa que no pudo
 comprobar la app, porque no lleva la firma pagada de Apple: ve a **Ajustes del Sistema > Privacidad y seguridad** y pulsa

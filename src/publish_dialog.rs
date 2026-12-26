@@ -686,7 +686,12 @@ impl WorkspaceState {
     }
 
     pub fn show(&self, ui: &mut Ui) -> Option<StateRequest> {
-        let overview = self.overview.as_ref()?;
+        let Some(overview) = &self.overview else {
+            // El lugar queda reservado, para que lo de abajo no se mueva al llegar la respuesta.
+            let height = ui.spacing().interact_size.y;
+            ui.allocate_space(vec2(ui.available_width(), height));
+            return None;
+        };
         let mut request = None;
         let (text, action) = match &overview.place {
             Place::NoGit => (
