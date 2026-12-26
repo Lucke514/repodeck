@@ -3,6 +3,7 @@
 pub mod claude;
 pub mod draft;
 pub(crate) mod draft_session;
+pub mod environment;
 pub mod github;
 pub mod launch;
 mod pool;

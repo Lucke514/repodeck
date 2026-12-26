@@ -29,18 +29,20 @@ use crate::features::work::{
     Desk, REFRESH_EVERY, Session, View, Work, agent, overview, repo, settings, sidebar, tabs,
 };
 use crate::services::claude::{self, Options, Place, Start};
+pub use crate::services::environment::Environment;
 use crate::services::github::{self, Connection, Failure};
 use crate::services::publish::{self, Identity, Trouble};
+use crate::services::storage::{REVIEWED_KEY, keys_left};
 use crate::services::task::Task;
 use crate::services::terminal::{Command, Terminal};
-use crate::services::tools::{Tool, Tools};
+use crate::services::tools::Tool;
 use crate::services::update::{Channel, Reopen, Updater};
+use crate::ui::photo::load_photo;
 use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style;
 use crate::ui::theme::{self, colors};
 use crate::ui::update_view::{self, Press};
 
-const REVIEWED_KEY: &str = "reviewed_scripts";
 /// Cada cuánto se mira a los agentes, aunque nada cambie en la pantalla.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
 
@@ -80,58 +82,6 @@ enum Pending {
 }
 
 type FirstCommit = (PathBuf, Vec<String>, Result<(), Trouble>);
-
-type PickFolder = Box<dyn FnMut(&str, bool, Option<&Path>) -> Option<PathBuf>>;
-type PickFile = Box<dyn FnMut(&str, &[&str]) -> Option<PathBuf>>;
-type OpenFile = Box<dyn FnMut(&Path) -> std::io::Result<()>>;
-
-/// Lo que la app toma del computador. Las pruebas ponen lo suyo.
-pub struct Environment {
-    pub tools: Tools,
-    /// Pide una carpeta, con un título, si se puede crear una nueva y dónde partir.
-    pub pick_folder: PickFolder,
-    /// Pide un archivo, con un título y los tipos que sirven.
-    pub pick_file: PickFile,
-    /// Abre un archivo en el programa que la persona tiene para ese tipo.
-    pub open_file: OpenFile,
-    /// Donde quedan los datos de la app, para revisar que un borrado se hizo.
-    pub data_file: Option<PathBuf>,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        Self {
-            tools: Tools::default(),
-            pick_folder: Box::new(|title, create, start| {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title(title)
-                    .set_can_create_directories(create);
-                if let Some(start) = start {
-                    dialog = dialog.set_directory(start);
-                }
-                dialog.pick_folder()
-            }),
-            pick_file: Box::new(|title, kinds| {
-                rfd::FileDialog::new()
-                    .set_title(title)
-                    .add_filter(kinds.join(", "), kinds)
-                    .pick_file()
-            }),
-            open_file: Box::new(|path| {
-                let opener = if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                };
-                let mut child = std::process::Command::new(opener).arg(path).spawn()?;
-                // Espera en otro hilo, para no dejar un proceso terminado sin recoger.
-                std::thread::spawn(move || child.wait());
-                Ok(())
-            }),
-            data_file: eframe::storage_dir("repodeck").map(|dir| dir.join("app.ron")),
-        }
-    }
-}
 
 pub struct App {
     environment: Environment,
@@ -1793,23 +1743,6 @@ impl eframe::App for App {
     }
 }
 
-/// Lo que sigue escrito de la persona, después de un borrado.
-fn keys_left(file: &Path) -> Vec<&'static str> {
-    let Ok(text) = std::fs::read_to_string(file) else {
-        // Sin archivo no queda nada. Si no se puede leer, no hay cómo saber qué quedó.
-        return Vec::new();
-    };
-    let others = [REVIEWED_KEY];
-    crate::services::storage::recents::KEYS
-        .into_iter()
-        .chain(crate::services::storage::preferences::KEYS)
-        .chain(crate::services::storage::profile::KEYS)
-        .chain([crate::services::storage::conversations::KEY])
-        .chain(others)
-        .filter(|key| text.contains(&format!("\"{key}\":")))
-        .collect()
-}
-
 /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
 fn ask(desk: &Desk, prompt: String) -> Action {
     Action::Agent(AgentAction::StartClaude {
@@ -1866,12 +1799,4 @@ fn show_panel(
 fn update_notice(ui: &mut Ui, updater: &Updater, actions: &mut Vec<Action>) {
     let press = update_view::notice(ui, updater);
     actions.extend(press.map(Action::Update));
-}
-
-fn load_photo(ctx: &Context, profile: &Profile) -> Option<TextureHandle> {
-    let photo = image::load_from_memory(profile.photo.as_deref()?).ok()?;
-    let photo = photo.to_rgba8();
-    let size = [photo.width() as usize, photo.height() as usize];
-    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, &photo);
-    Some(ctx.load_texture("foto", pixels, egui::TextureOptions::LINEAR))
 }
