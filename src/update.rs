@@ -128,7 +128,8 @@ impl Channel {
                 Err(failure) => State::Failed(failure),
             }
         };
-        drop(lock);
+        // Cerrarlo no basta: un proceso recién lanzado puede tener todavía una copia.
+        let _ = lock.unlock();
         state
     }
 
@@ -497,7 +498,17 @@ fn can_replace(place: &Path) -> bool {
 }
 
 fn reported_version(program: &Path) -> Option<String> {
-    let output = Command::new(program).arg("--version").output().ok()?;
+    let mut tries = 0;
+    let output = loop {
+        match Command::new(program).arg("--version").output() {
+            // Un proceso que se está lanzando puede tener abierto por un instante lo recién escrito.
+            Err(err) if err.kind() == ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            result => break result.ok()?,
+        }
+    };
     let text = String::from_utf8(output.stdout).ok()?;
     let version = text.trim().strip_prefix("RepoDeck ")?;
     output.status.success().then(|| version.to_owned())

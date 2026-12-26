@@ -227,7 +227,7 @@ fn a_second_window_waits_while_the_first_one_installs() {
     updater.install();
     let state = settle(&mut updater, settled);
     assert_eq!(state, State::Failed(Failure::Busy));
-    drop(held);
+    held.unlock().unwrap();
     updater.install();
     assert_eq!(settle(&mut updater, settled), State::Ready);
 }
@@ -295,10 +295,11 @@ fn one_click_updates_and_reopens_the_same_workspace() {
     assert_eq!(window.reopen.requested(), None);
     window.click("Actualizar a 0.2.0");
     let (harness, reopen) = (&mut window.harness, &window.reopen);
-    assert!(wait(|| {
+    let asked = wait(|| {
         harness.step();
         reopen.requested().is_some()
-    }));
+    });
+    assert!(asked, "no se reinició: {:#?}", comun::on_screen(harness));
     let root = fs::canonicalize(&window.root).unwrap();
     let asked = window.reopen.requested().unwrap().unwrap();
     assert_eq!(fs::canonicalize(asked).unwrap(), root);
