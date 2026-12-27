@@ -13,9 +13,8 @@ use super::READ_EVERY;
 use super::chat::Reply;
 use crate::core::diff::{self, Change, Line};
 use crate::core::skills::Review;
-use crate::services::agent::claude::Dialogue;
 use crate::services::draft::{Content, Draft, Goal, Suggestion};
-use crate::services::draft_session::{new_id, open_claude};
+use crate::services::draft_session::{Dialogue, new_id, open_claude};
 use crate::services::storage;
 use crate::services::terminal::{State, Terminal};
 

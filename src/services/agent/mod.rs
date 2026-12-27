@@ -6,7 +6,8 @@
 //! `poll`.
 
 mod ask;
-pub mod claude;
+// Las pantallas no lo ven: usan la sesión común.
+pub(super) mod claude;
 mod options;
 
 use std::path::PathBuf;
@@ -19,6 +20,10 @@ use crate::core::provider::Provider;
 use crate::core::transcript::Block;
 use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
+
+/// Para `tests/claude_real.rs`.
+#[doc(hidden)]
+pub use claude::launch::Launch as ClaudeLaunch;
 
 pub use ask::{Ask, Demand, Facts, Model, Response};
 pub use options::{Effort, Mode, Options, defaults, efforts, is_model, models, modes};

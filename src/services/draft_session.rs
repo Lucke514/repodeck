@@ -8,10 +8,11 @@ use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::theme;
-use crate::services::agent::claude::Dialogue;
 use crate::services::draft::Draft;
 use crate::services::terminal::Terminal;
 use crate::services::tools::Tools;
+
+pub use crate::services::agent::claude::Dialogue;
 
 pub fn open_claude(
     draft: &Draft,
