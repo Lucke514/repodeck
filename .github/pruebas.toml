@@ -1,0 +1,8 @@
+# Ajustes de Cargo solo para las pruebas de GitHub. Allí se compila todo desde cero y probar toma
+# un minuto: optimizar las dependencias, como en tu computador, cuesta mucho más de lo que ahorra.
+[profile.dev]
+debug = false
+incremental = false
+
+[profile.dev.package."*"]
+opt-level = 0

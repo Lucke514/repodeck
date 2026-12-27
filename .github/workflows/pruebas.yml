@@ -26,5 +26,5 @@ jobs:
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers
       - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --config .github/pruebas.toml --locked --all-targets -- -D warnings
+      - run: cargo test --config .github/pruebas.toml --locked
