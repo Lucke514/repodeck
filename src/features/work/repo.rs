@@ -36,13 +36,13 @@ pub fn show(
     }
     let path = desk.workspace.path_of(repo);
     let url = repo.url.clone();
-    let claudes = || {
+    let all_agents = || {
         desk.sessions
             .iter()
-            .filter(|session| session.claude().is_some())
+            .filter(|session| session.agent().is_some())
     };
     let here = |session: &&Session| session.repo.as_deref() == Some(name);
-    let agents = claudes()
+    let agents = all_agents()
         .filter(here)
         .map(|session| Agent {
             id: session.id,
@@ -52,7 +52,7 @@ pub fn show(
         })
         .collect();
     // Los que trabajan en todo el workspace también tocan sus archivos.
-    let is_worked_on = claudes()
+    let is_worked_on = all_agents()
         .filter(|session| session.repo.is_none() || here(session))
         .any(|session| {
             matches!(
@@ -78,7 +78,7 @@ pub fn show(
 
 /// Qué está haciendo, y por qué espera si lo dice.
 fn detail_of(session: &Session) -> String {
-    match session.claude().and_then(AgentSession::reason) {
+    match session.agent().and_then(AgentSession::reason) {
         Some(reason) => format!("{}: {reason}", session.state()),
         None => session.state(),
     }

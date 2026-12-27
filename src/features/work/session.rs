@@ -11,7 +11,7 @@ use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
 
 pub enum Work {
-    Claude(Box<AgentSession>),
+    Agent(Box<AgentSession>),
     Shell(Terminal),
     /// Un comando con su nombre; al terminar pudo cambiar el estado de los repos.
     Script(String, Terminal),
@@ -50,28 +50,28 @@ impl Session {
 
     pub fn terminal(&self) -> &Terminal {
         match &self.work {
-            Work::Claude(session) => &session.terminal,
+            Work::Agent(session) => &session.terminal,
             Work::Shell(terminal) | Work::Script(_, terminal) => terminal,
         }
     }
 
     pub fn terminal_mut(&mut self) -> &mut Terminal {
         match &mut self.work {
-            Work::Claude(session) => &mut session.terminal,
+            Work::Agent(session) => &mut session.terminal,
             Work::Shell(terminal) | Work::Script(_, terminal) => terminal,
         }
     }
 
-    pub fn claude(&self) -> Option<&AgentSession> {
+    pub fn agent(&self) -> Option<&AgentSession> {
         match &self.work {
-            Work::Claude(session) => Some(session),
+            Work::Agent(session) => Some(session),
             _ => None,
         }
     }
 
-    pub fn claude_mut(&mut self) -> Option<&mut AgentSession> {
+    pub fn agent_mut(&mut self) -> Option<&mut AgentSession> {
         match &mut self.work {
-            Work::Claude(session) => Some(session),
+            Work::Agent(session) => Some(session),
             _ => None,
         }
     }
@@ -79,11 +79,11 @@ impl Session {
     /// `visible` si la persona lo está mirando.
     pub fn poll(&mut self, ctx: &Context, visible: bool) {
         match &mut self.work {
-            Work::Claude(session) => session.poll(ctx),
+            Work::Agent(session) => session.poll(ctx),
             Work::Shell(terminal) | Work::Script(_, terminal) => terminal.poll(),
         }
         let activity = match &self.work {
-            Work::Claude(session) => session.activity(),
+            Work::Agent(session) => session.activity(),
             Work::Shell(terminal) | Work::Script(_, terminal) => match terminal.status() {
                 Status::Running => Activity::Open,
                 Status::Exited(Some(0)) => Activity::Closed,
@@ -113,7 +113,7 @@ impl Session {
     }
 
     /// Cerrarlo ahora interrumpe trabajo. Un shell abierto no cuenta: casi siempre está ocioso.
-    /// Un Claude que no informa su estado sí, porque no se sabe.
+    /// Un agente que no informa su estado sí, porque no se sabe.
     pub fn is_busy(&self) -> bool {
         match self.work {
             Work::Shell(_) => false,
@@ -126,8 +126,8 @@ impl Session {
 
     pub fn title(&self) -> String {
         match &self.work {
-            Work::Claude(session) if session.title().is_empty() => t!("work.untitled").into_owned(),
-            Work::Claude(session) => session.title().to_owned(),
+            Work::Agent(session) if session.title().is_empty() => t!("work.untitled").into_owned(),
+            Work::Agent(session) => session.title().to_owned(),
             Work::Shell(_) => t!("work.terminal").into_owned(),
             Work::Script(name, _) => name.clone(),
         }
@@ -148,7 +148,7 @@ impl Session {
 
     /// Su estado, en palabras.
     pub fn state(&self) -> String {
-        if self.claude().is_some_and(AgentSession::is_reopening) {
+        if self.agent().is_some_and(AgentSession::is_reopening) {
             return t!("work.state.reopening").into_owned();
         }
         let text = match (&self.work, self.activity()) {

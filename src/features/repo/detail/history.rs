@@ -154,7 +154,8 @@ fn row(ui: &mut Ui, known: &Conversation, time: &str, host: &Host<'_>, actions: 
                 let label = format!("{}, {}", t!("agent.resume"), known.title);
                 style::name(&resume, Role::Button, &label);
                 if resume.clicked() {
-                    actions.push(Action::Agent(AgentAction::StartClaude {
+                    actions.push(Action::Agent(AgentAction::StartAgent {
+                        provider: known.provider,
                         place: host.place.clone(),
                         options: Options::default(),
                         start: Start::Resume {

@@ -1,4 +1,4 @@
-//! La conversación con Claude en bloques: lo que se pidió, lo que hizo y lo que pregunta. Lo mismo
+//! La conversación con un agente en bloques: lo que se pidió, lo que hizo y lo que pregunta. Lo mismo
 //! que muestra su terminal, que sigue corriendo y se puede ver cuando se quiera.
 
 use std::collections::HashSet;
@@ -32,7 +32,7 @@ const SIDE: i8 = 20;
 pub struct Chat {
     /// Se ve la terminal.
     is_terminal: bool,
-    /// Se pasó a la terminal porque Claude pide algo ahí.
+    /// Se pasó a la terminal porque el agente pide algo ahí.
     was_moved: bool,
     /// La persona volvió a la conversación sin responderlo.
     stays: bool,
@@ -58,7 +58,7 @@ impl Chat {
         self.is_terminal && (!is_half || self.was_moved)
     }
 
-    /// Lleva a la terminal cuando Claude pide algo ahí, y de vuelta cuando ya está.
+    /// Lleva a la terminal cuando el agente pide algo ahí, y de vuelta cuando ya está.
     fn settle(&mut self, demand: Option<Demand>) {
         if demand.is_none() {
             self.stays = false;
@@ -87,13 +87,13 @@ pub fn views(ui: &mut Ui, chat: &mut Chat) {
     }
 }
 
-/// Por qué se está viendo la terminal, si Claude pide algo ahí.
+/// Por qué se está viendo la terminal, si el agente pide algo ahí.
 pub fn demand(ui: &mut Ui, session: &mut Session) {
     let id = session.id;
-    let Some(claude) = session.claude() else {
+    let Some(agent) = session.agent() else {
         return;
     };
-    let demand = claude.demand();
+    let demand = agent.demand();
     session.chat.settle(demand);
     let Some(demand) = demand.filter(|_| session.chat.was_moved) else {
         return;
@@ -138,17 +138,17 @@ pub struct Scene<'a> {
 pub fn show(ui: &mut Ui, session: &mut Session, scene: &Scene<'_>) -> Option<String> {
     let id = session.id;
     let activity = session.activity();
-    let super::Work::Claude(claude) = &mut session.work else {
+    let super::Work::Agent(agent) = &mut session.work else {
         return None;
     };
     let chat = &mut session.chat;
     if !chat.has_draft
-        && let Some(draft) = claude.draft()
+        && let Some(draft) = agent.draft()
     {
         chat.has_draft = true;
         chat.text = draft.to_owned();
     }
-    let ask = claude.ask().map(|ask| {
+    let ask = agent.ask().map(|ask| {
         let question = ask.question().map(|question| question.text.clone());
         (ask.number, question.unwrap_or_default())
     });
@@ -168,7 +168,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, scene: &Scene<'_>) -> Option<Str
     let mut left = None;
     egui::Panel::bottom(Id::unique(("pedido", id)))
         .frame(frame)
-        .show(ui, |ui| left = request(ui, chat, claude, scene, activity));
+        .show(ui, |ui| left = request(ui, chat, agent, scene, activity));
     let frame = Frame::new().fill(background);
     egui::CentralPanel::default().frame(frame).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
@@ -180,7 +180,7 @@ pub fn show(ui: &mut Ui, session: &mut Session, scene: &Scene<'_>) -> Option<Str
             .show(ui, |ui| {
                 ui.add_space((room - chat.height).max(0.0));
                 let top = ui.cursor().top();
-                blocks(ui, chat, claude, activity);
+                blocks(ui, chat, agent, activity);
                 let height = ui.cursor().top() - top;
                 if (height - chat.height).abs() > 0.5 {
                     chat.height = height;
@@ -206,9 +206,9 @@ fn part(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     ui.painter().hline(rect.x_range(), rect.center().y, line);
 }
 
-fn blocks(ui: &mut Ui, chat: &mut Chat, claude: &mut AgentSession, activity: Activity) {
-    let place = claude.place().clone();
-    let all = claude.blocks();
+fn blocks(ui: &mut Ui, chat: &mut Chat, agent: &mut AgentSession, activity: Activity) {
+    let place = agent.place().clone();
+    let all = agent.blocks();
     let first = all.len().saturating_sub(STEP + chat.earlier);
     if first > 0 {
         part(ui, |ui| {
@@ -250,7 +250,7 @@ fn blocks(ui: &mut Ui, chat: &mut Chat, claude: &mut AgentSession, activity: Act
             ui.label(code(&title, colors().text));
         });
     }
-    for text in claude.sent() {
+    for text in agent.sent() {
         part(ui, |ui| prompt(ui, text, colors().text));
     }
     let said = all.iter().rev().find_map(|block| match block {
@@ -258,16 +258,16 @@ fn blocks(ui: &mut Ui, chat: &mut Chat, claude: &mut AgentSession, activity: Act
         _ => None,
     });
     if activity == Activity::Cut
-        && let Some(reason) = claude.reason()
+        && let Some(reason) = agent.reason()
         && said != Some(reason.trim_end_matches('.'))
     {
         boxed(ui, colors().error, |ui| {
             ui.add(Label::new(code(&reason, colors().error)).wrap());
         });
     }
-    let answer = claude.ask().and_then(|ask| question(ui, chat, ask, &place));
+    let answer = agent.ask().and_then(|ask| question(ui, chat, ask, &place));
     if let Some(answer) = answer {
-        respond(chat, claude, answer);
+        respond(chat, agent, answer);
     }
 }
 
@@ -305,7 +305,7 @@ fn prompt(ui: &mut Ui, text: &str, color: Color32) {
     line(ui, &[("> ", colors().accent), (text, color)]);
 }
 
-/// Algo que dice o hace Claude, con su punto a la izquierda.
+/// Algo que dice o hace el agente, con su punto a la izquierda.
 fn step(ui: &mut Ui, color: Color32, content: impl FnOnce(&mut Ui)) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
@@ -335,7 +335,7 @@ fn one(ui: &mut Ui, whole: &mut HashSet<usize>, index: usize, block: &Block, pla
     }
 }
 
-/// Un archivo, contado desde donde trabaja Claude.
+/// Un archivo, contado desde donde trabaja el agente.
 fn path(path: &str, place: &Place) -> String {
     let path = Path::new(path);
     for root in [&place.root, &place.cwd] {
@@ -624,7 +624,7 @@ fn choices(ask: &Ask) -> Vec<(String, String, Choice)> {
     all
 }
 
-/// Lo que Claude espera que se decida, con sus opciones.
+/// Lo que el agente espera que se decida, con sus opciones.
 fn question(ui: &mut Ui, chat: &mut Chat, ask: &Ask, place: &Place) -> Option<Response> {
     let options = choices(ask);
     if let Kind::Plan(plan) = &ask.kind {
@@ -765,8 +765,8 @@ fn all_picked(chat: &Chat, options: &[(String, String, Choice)]) -> Response {
     Response::Answer(names.join(", "))
 }
 
-fn respond(chat: &mut Chat, claude: &mut AgentSession, response: Response) {
-    claude.respond(response);
+fn respond(chat: &mut Chat, agent: &mut AgentSession, response: Response) {
+    agent.respond(response);
     chat.text.clear();
 }
 
@@ -774,16 +774,16 @@ fn respond(chat: &mut Chat, claude: &mut AgentSession, response: Response) {
 fn request(
     ui: &mut Ui,
     chat: &mut Chat,
-    claude: &mut AgentSession,
+    agent: &mut AgentSession,
     scene: &Scene<'_>,
     activity: Activity,
 ) -> Option<String> {
-    let options = claude.ask().map(choices);
-    let is_question = claude.ask().is_some_and(|ask| ask.question().is_some());
+    let options = agent.ask().map(choices);
+    let is_question = agent.ask().is_some_and(|ask| ask.question().is_some());
     ui.spacing_mut().interact_size.y = 18.0;
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
-        let folder = place::shorten(&claude.place().cwd);
+        let folder = place::shorten(&agent.place().cwd);
         for text in [Some(&*folder), scene.branch].into_iter().flatten() {
             chip(ui, text);
         }
@@ -817,7 +817,7 @@ fn request(
         if options.is_some() && !is_question {
             response = Some(Response::Deny(String::new()));
         } else if activity == Activity::Working {
-            claude.interrupt();
+            agent.interrupt();
         }
     }
     // Mayúsculas y Enter agrega una línea.
@@ -837,10 +837,10 @@ fn request(
             None if text.is_empty() => None,
             None => {
                 chat.text.clear();
-                if !claude.terminal.is_running() {
+                if !agent.terminal.is_running() {
                     return Some(text);
                 }
-                claude.say(ui.ctx(), &text);
+                agent.say(ui.ctx(), &text);
                 None
             }
             Some(_) if !text.is_empty() && is_question => Some(Response::Answer(text)),
@@ -856,7 +856,7 @@ fn request(
         };
     }
     if let Some(response) = response {
-        respond(chat, claude, response);
+        respond(chat, agent, response);
     }
     None
 }
@@ -924,7 +924,7 @@ fn field(ui: &mut Ui, chat: &mut Chat, scene: &Scene<'_>, hint: &str) {
                     info.current_text_value = Some(chat.text.clone());
                     info
                 });
-                // Como en la terminal: si nadie tiene el teclado, se le escribe a Claude.
+                // Como en la terminal: si nadie tiene el teclado, se le escribe al agente.
                 if scene.interactive && ui.memory(|memory| memory.focused().is_none()) {
                     response.request_focus();
                 }

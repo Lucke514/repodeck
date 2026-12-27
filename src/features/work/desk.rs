@@ -8,6 +8,7 @@ use eframe::egui::Context;
 use super::new_agent::Form;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
+use crate::core::provider::Provider;
 use crate::core::sdd;
 use crate::core::workspace::{Repo, Workspace};
 use crate::features::action::{Action, AgentAction};
@@ -100,7 +101,7 @@ impl Desk {
     }
 
     /// Lee en otro hilo el estado de cada repo. También relee el manifiesto, que se puede editar a
-    /// mano o desde una sesión de Claude.
+    /// mano o desde una sesión de un agente.
     pub fn refresh(&mut self, ctx: &Context) {
         if self.refreshing.is_running() {
             return;
@@ -197,9 +198,10 @@ impl Desk {
         }
     }
 
-    /// Claude en la raíz del workspace, con este pedido escrito y sin enviar.
+    /// Un agente en la raíz del workspace, con este pedido escrito y sin enviar.
     pub fn ask(&self, prompt: String) -> Action {
-        Action::Agent(AgentAction::StartClaude {
+        Action::Agent(AgentAction::StartAgent {
+            provider: Provider::default(),
             place: self.place(None),
             options: Options::default(),
             start: Start::Draft(prompt),

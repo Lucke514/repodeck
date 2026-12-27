@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use eframe::egui::Ui;
 
+use crate::core::provider::Provider;
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
 use crate::services::agent::{Options, Place, Start};
@@ -43,7 +44,8 @@ pub enum NavAction {
 pub enum AgentAction {
     /// La pantalla para empezar un agente, con el repo ya elegido.
     AskNew(Option<String>),
-    StartClaude {
+    StartAgent {
+        provider: Provider,
         place: Place,
         options: Options,
         start: Start,

@@ -54,7 +54,7 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
     let agents: Vec<_> = desks
         .iter()
         .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)))
-        .filter_map(|(desk, session)| Some((desk, session, session.claude()?)))
+        .filter_map(|(desk, session)| Some((desk, session, session.agent()?)))
         .collect();
     let frame = egui::Frame::new().inner_margin(24);
     egui::ScrollArea::vertical()
@@ -78,13 +78,13 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
                     let title = RichText::new(group.title()).size(18.0);
                     ui.label(title.color(colors().strong));
                     table(ui, |ui| {
-                        for (index, (desk, session, claude)) in rows.into_iter().enumerate() {
+                        for (index, (desk, session, agent)) in rows.into_iter().enumerate() {
                             if index > 0 {
                                 let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 1.0));
                                 ui.painter().rect_filled(rect, 0.0, colors().line);
                             }
                             ui.push_id(session.id, |ui| {
-                                row(ui, desk, session, claude, group, actions);
+                                row(ui, desk, session, agent, group, actions);
                             });
                         }
                     });
@@ -138,7 +138,7 @@ fn row(
     ui: &mut Ui,
     desk: &Desk,
     session: &Session,
-    claude: &AgentSession,
+    agent: &AgentSession,
     group: Group,
     actions: &mut Vec<Action>,
 ) {
@@ -148,7 +148,7 @@ fn row(
         let size = vec2(ui.available_width(), 40.0);
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            buttons(ui, session, claude, group, actions);
+            buttons(ui, session, agent, group, actions);
             ui.add_space(8.0);
             let since = Instant::now().duration_since(session.since).as_secs();
             ui.allocate_ui_with_layout(
@@ -170,7 +170,7 @@ fn row(
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 session.icon().show(ui);
                 let title = RichText::new(session.title()).size(16.0);
-                let detail = match claude.reason() {
+                let detail = match agent.reason() {
                     Some(reason) if group != Group::Working => {
                         format!("{}: {reason}", session.state())
                     }
@@ -186,7 +186,7 @@ fn row(
 fn buttons(
     ui: &mut Ui,
     session: &Session,
-    claude: &AgentSession,
+    agent: &AgentSession,
     group: Group,
     actions: &mut Vec<Action>,
 ) {
@@ -204,7 +204,7 @@ fn buttons(
             actions.push(action);
         }
     };
-    if claude.terminal.is_running() {
+    if agent.terminal.is_running() {
         if group == Group::Ended {
             let close = Action::Nav(NavAction::Close(Closing::Session(id)));
             put(ui, false, t!("work.close").into_owned(), close);
@@ -214,7 +214,7 @@ fn buttons(
             let restart = Action::Agent(AgentAction::AskRestart(id));
             put(ui, false, t!("agent.restart").into_owned(), restart);
         }
-    } else if claude.has_talked() && !claude.is_forgotten() {
+    } else if agent.has_talked() && !agent.is_forgotten() {
         let resume = Action::Agent(AgentAction::Resume(id));
         put(ui, false, t!("agent.resume").into_owned(), resume);
     } else {

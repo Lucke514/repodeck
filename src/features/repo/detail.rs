@@ -9,6 +9,7 @@ use rust_i18n::t;
 
 use crate::core::conversations::Conversation;
 use crate::core::git::Failure;
+use crate::core::provider::Provider;
 use crate::core::review::{self, Review};
 use crate::features::action::{Action, AgentAction};
 use crate::services::agent::{Options, Place, Start};
@@ -229,7 +230,8 @@ impl RepoView {
 
 /// Claude en el repo, con este pedido escrito y sin enviar.
 fn ask_claude(host: &Host<'_>, prompt: String) -> Action {
-    Action::Agent(AgentAction::StartClaude {
+    Action::Agent(AgentAction::StartAgent {
+        provider: Provider::default(),
         place: host.place.clone(),
         options: Options::default(),
         start: Start::Draft(prompt),

@@ -49,7 +49,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
     header(ui, session, &place, look, actions);
     ended(ui, session, actions);
     conversation::demand(ui, session);
-    if session.claude().is_some() && !session.chat.shows_terminal(look.is_half) {
+    if session.agent().is_some() && !session.chat.shows_terminal(look.is_half) {
         let scene = conversation::Scene {
             keyboard: keyboard(id),
             interactive: look.interactive,
@@ -100,8 +100,8 @@ fn header(
             });
         });
         let (id, chat) = (session.id, &mut session.chat);
-        if let super::Work::Claude(claude) = &session.work {
-            facts(ui, id, claude, chat, look.is_half, actions);
+        if let super::Work::Agent(agent) = &session.work {
+            facts(ui, id, agent, chat, look.is_half, actions);
         }
     });
 }
@@ -115,7 +115,7 @@ fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Ac
         }
     }
     let running = session.terminal().is_running();
-    if session.claude().is_none() || !running {
+    if session.agent().is_none() || !running {
         if look.is_half {
             return;
         }
@@ -154,22 +154,22 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
 fn facts(
     ui: &mut Ui,
     id: u64,
-    claude: &AgentSession,
+    agent: &AgentSession,
     chat: &mut conversation::Chat,
     is_half: bool,
     actions: &mut Vec<Action>,
 ) {
-    let current = claude.current();
-    // Mientras Claude Code no lo diga ni la persona lo elija, no se inventa.
+    let current = agent.current();
+    // Mientras el agente no lo diga ni la persona lo elija, no se inventa.
     let unknown = || t!("settings.unknown").into_owned();
-    let model = match &claude.facts().model {
+    let model = match &agent.facts().model {
         Some(model) => model.name.clone(),
         None => current
             .model
             .as_deref()
             .map_or_else(unknown, settings::model),
     };
-    let running = claude.terminal.is_running();
+    let running = agent.terminal.is_running();
     let effort = current.effort.map(settings::effort);
     let mode = current.mode.map(settings::mode);
     if is_half {
@@ -187,7 +187,7 @@ fn facts(
         if button.inner.clicked() {
             actions.push(Action::Agent(AgentAction::AskSettings(id)));
         }
-        notes(ui, id, claude, actions);
+        notes(ui, id, agent, actions);
         return;
     }
     ui.horizontal_wrapped(|ui| {
@@ -201,29 +201,29 @@ fn facts(
                 actions.push(Action::Agent(AgentAction::AskSettings(id)));
             }
         }
-        if let Some(used) = claude.facts().context {
+        if let Some(used) = agent.facts().context {
             context(ui, used);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             conversation::views(ui, chat);
         });
     });
-    notes(ui, id, claude, actions);
+    notes(ui, id, agent, actions);
 }
 
 /// Lo que hay que saber de sus ajustes.
-fn notes(ui: &mut Ui, id: u64, claude: &AgentSession, actions: &mut Vec<Action>) {
-    if claude.pending().is_some() {
+fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) {
+    if agent.pending().is_some() {
         ui.horizontal(|ui| {
             ui.label(t!("agent.pending"));
             if style::quiet(ui, t!("agent.cancel_change")).clicked() {
                 actions.push(Action::Agent(AgentAction::CancelChange(id)));
             }
         });
-    } else if claude.is_unmet() {
+    } else if agent.is_unmet() {
         ui.colored_label(colors().warn, t!("agent.unmet"));
     }
-    if let Some(warning) = &claude.warning {
+    if let Some(warning) = &agent.warning {
         ui.colored_label(colors().error, warning);
     }
 }
@@ -241,14 +241,14 @@ fn context(ui: &mut Ui, used: u8) {
 
 /// Lo que se puede hacer con un agente que ya no sigue.
 fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
-    let Some(claude) = session.claude() else {
+    let Some(agent) = session.agent() else {
         return;
     };
     let activity = session.activity();
-    if claude.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
+    if agent.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
         return;
     }
-    let forgotten = claude.is_forgotten();
+    let forgotten = agent.is_forgotten();
     let title = match activity {
         Activity::Cut => t!("agent.was_cut"),
         _ => t!("agent.was_closed"),
@@ -257,9 +257,9 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         t!("agent.forgotten").into_owned()
     } else {
         let reason = (activity == Activity::Cut)
-            .then(|| claude.reason())
+            .then(|| agent.reason())
             .flatten();
-        let saved = claude
+        let saved = agent
             .has_talked()
             .then(|| t!("agent.is_saved").into_owned());
         let reason = reason.map(|text| match text.ends_with(['.', '!', '?', '…']) {
@@ -275,7 +275,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     let id = Id::unique(("cortada", session.id));
     egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
         let id = session.id;
-        let can_resume = claude.has_talked() && !forgotten;
+        let can_resume = agent.has_talked() && !forgotten;
         let names = [
             can_resume.then(|| t!("agent.resume")),
             Some(t!("agent.start_over")),
@@ -300,7 +300,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
             }
             if forgotten && style::secondary(ui, t!("agent.forget")).clicked() {
                 actions.push(Action::Agent(AgentAction::ForgetConversation(
-                    claude.id().to_owned(),
+                    agent.id().to_owned(),
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
