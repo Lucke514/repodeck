@@ -40,7 +40,8 @@ pub fn show(
         Dialog::Settings { id, options } => {
             let id = *id;
             let session = bench.session(id)?;
-            match settings::dialog(ctx, options, session.is_busy()) {
+            let provider = session.agent()?.provider();
+            match settings::dialog(ctx, provider, options, session.is_busy()) {
                 Some(settings::Answer::Apply) => {
                     actions.push(Action::Agent(AgentAction::Change(id, options.clone())));
                     false

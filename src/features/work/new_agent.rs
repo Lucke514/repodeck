@@ -16,7 +16,7 @@ use crate::core::git::RepoState;
 use crate::core::i18n;
 use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction};
-use crate::services::agent::{Effort, Mode, Options, Start, defaults, models};
+use crate::services::agent::{Options, Start, defaults, efforts, models, modes};
 use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
 
@@ -24,6 +24,8 @@ use crate::ui::theme::colors;
 #[derive(Debug, Default)]
 pub struct Form {
     prompt: String,
+    /// Con qué agente se empieza.
+    provider: Provider,
     repo: Option<String>,
     options: Options,
     /// Lo que rige si no se elige otra cosa.
@@ -34,9 +36,11 @@ pub struct Form {
 
 impl Form {
     pub fn new(desk: &Desk, repo: Option<String>) -> Self {
+        let provider = Provider::default();
         Self {
+            provider,
             repo,
-            defaults: defaults(Provider::Claude, &desk.workspace.root),
+            defaults: defaults(provider, &desk.workspace.root),
             ..Self::default()
         }
     }
@@ -51,7 +55,7 @@ impl Form {
 
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
         actions.push(Action::Agent(AgentAction::StartAgent {
-            provider: Provider::default(),
+            provider: self.provider,
             place: desk.place(self.repo.as_deref()),
             options: std::mem::take(&mut self.options),
             start: Start::New(std::mem::take(&mut self.prompt)),
@@ -117,7 +121,9 @@ impl Form {
             mode,
         } = self.options.clone().or(self.defaults.clone());
         let known = [
-            model.as_deref().map(settings::model),
+            model
+                .as_deref()
+                .map(|id| settings::model(self.provider, id)),
             effort.map(|effort| {
                 let effort = settings::effort(effort).to_lowercase();
                 t!("agent.effort", effort = effort).into_owned()
@@ -143,30 +149,42 @@ impl Form {
     }
 
     fn models(&mut self, ui: &mut Ui) {
-        let default = usual(self.defaults.model.as_deref().map(settings::model));
-        let options: Vec<_> = models(Provider::Claude)
+        let default = usual(self.default_model());
+        let options: Vec<_> = models(self.provider)
             .iter()
-            .map(|alias| ((*alias).to_owned(), settings::model(alias)))
+            .map(|alias| ((*alias).to_owned(), settings::model(self.provider, alias)))
             .collect();
         pick(ui, &mut self.options.model, &options, &default);
     }
 
     fn efforts(&mut self, ui: &mut Ui) {
         let default = usual(self.defaults.effort.map(settings::effort));
-        let options = Effort::ALL.map(|effort| (effort, settings::effort(effort)));
+        let options: Vec<_> = efforts(self.provider)
+            .iter()
+            .map(|effort| (*effort, settings::effort(*effort)))
+            .collect();
         pick(ui, &mut self.options.effort, &options, &default);
     }
 
     fn modes(&mut self, ui: &mut Ui) {
         let default = self.usual_mode();
-        let options = Mode::ALL.map(|mode| (mode, settings::mode(mode)));
+        let options: Vec<_> = modes(self.provider)
+            .iter()
+            .map(|mode| (*mode, settings::mode(*mode)))
+            .collect();
         pick(ui, &mut self.options.mode, &options, &default);
     }
 
+    /// El modelo que define el workspace, con su nombre.
+    fn default_model(&self) -> Option<String> {
+        let id = self.defaults.model.as_deref()?;
+        Some(settings::model(self.provider, id))
+    }
+
     fn model_name(&self) -> String {
-        let default = || usual(self.defaults.model.as_deref().map(settings::model)).into_owned();
+        let default = || usual(self.default_model()).into_owned();
         let chosen = self.options.model.as_deref();
-        chosen.map_or_else(default, settings::model)
+        chosen.map_or_else(default, |id| settings::model(self.provider, id))
     }
 
     fn effort_name(&self) -> String {

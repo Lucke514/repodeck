@@ -167,7 +167,7 @@ fn facts(
         None => current
             .model
             .as_deref()
-            .map_or_else(unknown, settings::model),
+            .map_or_else(unknown, |id| settings::model(agent.provider(), id)),
     };
     let running = agent.terminal.is_running();
     let effort = current.effort.map(settings::effort);
