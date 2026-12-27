@@ -166,7 +166,7 @@ fn others(bench: &Workbench, id: u64) -> Vec<agent::Other> {
         .iter()
         .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)));
     sessions
-        .filter(|(_, session)| session.id != id && session.claude().is_some())
+        .filter(|(_, session)| session.id != id && session.agent().is_some())
         .map(|(desk, session)| agent::Other {
             id: session.id,
             title: session.title(),

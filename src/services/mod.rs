@@ -1,4 +1,4 @@
-//! Lo que habla con el mundo de afuera: GitHub, Claude Code, procesos y actualizaciones.
+//! Lo que habla con el mundo de afuera: GitHub, los agentes, procesos y actualizaciones.
 
 pub mod agent;
 pub mod draft;

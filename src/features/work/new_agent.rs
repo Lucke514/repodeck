@@ -50,7 +50,8 @@ impl Form {
     }
 
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
-        actions.push(Action::Agent(AgentAction::StartClaude {
+        actions.push(Action::Agent(AgentAction::StartAgent {
+            provider: Provider::default(),
             place: desk.place(self.repo.as_deref()),
             options: std::mem::take(&mut self.options),
             start: Start::New(std::mem::take(&mut self.prompt)),
@@ -366,7 +367,8 @@ pub fn conversation_row(
     ui.push_id(&conversation.id, |ui| {
         style::trailing(ui, |ui| {
             if style::secondary(ui, t!("agent.resume")).clicked() {
-                actions.push(Action::Agent(AgentAction::StartClaude {
+                actions.push(Action::Agent(AgentAction::StartAgent {
+                    provider: conversation.provider,
                     place: desk.place(repo.as_deref()),
                     options: Options::default(),
                     start: Start::Resume {

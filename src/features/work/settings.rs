@@ -8,7 +8,7 @@ use crate::services::agent::{Effort, Mode, Options, is_model, models};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
-/// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
+/// El nombre de un modelo, desde su alias o desde lo que informa el agente.
 pub fn model(id: &str) -> String {
     let mut aliases = models(Provider::Claude).iter();
     let alias = aliases.find(|alias| is_model(Provider::Claude, id, alias));
@@ -92,7 +92,7 @@ pub enum Answer {
     Workspace,
 }
 
-/// Los ajustes de un solo agente. `busy` si Claude está trabajando ahora.
+/// Los ajustes de un solo agente. `busy` si el agente está trabajando ahora.
 pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer> {
     let modal = style::modal(ctx, "ajustes", 520.0, |ui| {
         ui.label(

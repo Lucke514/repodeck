@@ -1,5 +1,5 @@
 //! Las conversaciones que se abrieron desde RepoDeck, para poder retomarlas. Solo de cuál se trata:
-//! lo conversado lo guarda Claude Code.
+//! lo conversado lo guarda cada agente.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

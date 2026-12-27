@@ -6,6 +6,7 @@ use eframe::egui::{self, Context, Ui};
 
 use super::App;
 use crate::core::place;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction, update_notice};
 use crate::features::home::{self, Banner};
 use crate::services::agent::{Options, Start};
@@ -57,7 +58,8 @@ impl App {
                 if self.open_path(ctx, &path)
                     && let Some(desk) = self.bench.desk()
                 {
-                    actions.push(Action::Agent(AgentAction::StartClaude {
+                    actions.push(Action::Agent(AgentAction::StartAgent {
+                        provider: Provider::default(),
                         place: desk.place(None),
                         options: Options::default(),
                         start: Start::New(String::new()),

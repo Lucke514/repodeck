@@ -254,7 +254,7 @@ impl eframe::App for App {
         }
         self.bench.copy_refused_drafts(ctx);
         self.bench.note_conversations(&mut self.conversations);
-        if self.bench.has_claude() {
+        if self.bench.has_agent() {
             ctx.request_repaint_after(LOOK_EVERY);
         } else if !self.bench.desks.is_empty() {
             ctx.request_repaint_after(REFRESH_EVERY);
