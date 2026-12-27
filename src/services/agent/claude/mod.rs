@@ -7,6 +7,7 @@
 mod ask;
 mod dialogue;
 mod hooks;
+pub mod launch;
 mod log;
 mod options;
 mod screen;
@@ -21,7 +22,6 @@ use rust_i18n::t;
 use crate::core::claude_settings;
 use crate::core::theme;
 use crate::core::transcript::Block;
-use crate::services::launch;
 use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
 
