@@ -1,0 +1,5 @@
+# La versión con que se compila, se prueba y se publica, aquí y en GitHub. `rustup` la instala solo.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
