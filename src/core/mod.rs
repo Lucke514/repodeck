@@ -13,6 +13,7 @@ pub mod i18n;
 pub(crate) mod place;
 pub(crate) mod preferences;
 pub mod profile;
+pub mod provider;
 pub(crate) mod recents;
 pub mod review;
 pub mod scripts;

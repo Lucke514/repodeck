@@ -6,6 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::provider::Provider;
+
 /// Claude Code borra las suyas a los 30 días; con esto alcanza de sobra.
 const MAX: usize = 500;
 
@@ -18,6 +20,9 @@ pub struct Conversation {
     pub branch: Option<String>,
     /// La última vez que se usó, en segundos desde 1970.
     pub date: u64,
+    /// Con qué agente se conversó. Falta en las que se guardaron antes de que se anotara.
+    #[serde(default)]
+    pub provider: Provider,
 }
 
 /// De la más reciente a la más antigua.
@@ -69,6 +74,7 @@ mod tests {
             folder: format!("/ws/{id}").into(),
             branch: None,
             date: 7,
+            provider: Provider::Claude,
         }
     }
 
