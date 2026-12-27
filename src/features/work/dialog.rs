@@ -8,7 +8,7 @@ use super::profile_card::Card;
 use super::{Workbench, settings};
 use crate::features::action::{Action, AgentAction, Closing, ViewAction};
 use crate::features::panel::Section;
-use crate::services::claude::Options;
+use crate::services::agent::Options;
 use crate::services::github::Connection;
 use crate::services::tools::Tools;
 use crate::ui::signin::{Outcome, SignIn};

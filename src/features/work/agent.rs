@@ -5,7 +5,7 @@ use rust_i18n::t;
 
 use super::{Desk, Session, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
-use crate::services::claude::{self, Activity};
+use crate::services::agent::{Activity, Session as AgentSession};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -154,7 +154,7 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
 fn facts(
     ui: &mut Ui,
     id: u64,
-    claude: &claude::Session,
+    claude: &AgentSession,
     chat: &mut conversation::Chat,
     is_half: bool,
     actions: &mut Vec<Action>,
@@ -212,7 +212,7 @@ fn facts(
 }
 
 /// Lo que hay que saber de sus ajustes.
-fn notes(ui: &mut Ui, id: u64, claude: &claude::Session, actions: &mut Vec<Action>) {
+fn notes(ui: &mut Ui, id: u64, claude: &AgentSession, actions: &mut Vec<Action>) {
     if claude.pending().is_some() {
         ui.horizontal(|ui| {
             ui.label(t!("agent.pending"));

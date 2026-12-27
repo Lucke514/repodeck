@@ -10,7 +10,7 @@ use super::{Host, RepoView, header};
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::features::action::{Action, AgentAction};
-use crate::services::claude::{Options, Start};
+use crate::services::agent::{Options, Start};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;

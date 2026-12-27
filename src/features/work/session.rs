@@ -6,12 +6,12 @@ use eframe::egui::Context;
 use rust_i18n::t;
 
 use super::conversation::Chat;
-use crate::services::claude::{self, Activity};
+use crate::services::agent::{Activity, Session as AgentSession};
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
 
 pub enum Work {
-    Claude(Box<claude::Session>),
+    Claude(Box<AgentSession>),
     Shell(Terminal),
     /// Un comando con su nombre; al terminar pudo cambiar el estado de los repos.
     Script(String, Terminal),
@@ -62,14 +62,14 @@ impl Session {
         }
     }
 
-    pub fn claude(&self) -> Option<&claude::Session> {
+    pub fn claude(&self) -> Option<&AgentSession> {
         match &self.work {
             Work::Claude(session) => Some(session),
             _ => None,
         }
     }
 
-    pub fn claude_mut(&mut self) -> Option<&mut claude::Session> {
+    pub fn claude_mut(&mut self) -> Option<&mut AgentSession> {
         match &mut self.work {
             Work::Claude(session) => Some(session),
             _ => None,
@@ -148,7 +148,7 @@ impl Session {
 
     /// Su estado, en palabras.
     pub fn state(&self) -> String {
-        if self.claude().is_some_and(claude::Session::is_reopening) {
+        if self.claude().is_some_and(AgentSession::is_reopening) {
             return t!("work.state.reopening").into_owned();
         }
         let text = match (&self.work, self.activity()) {

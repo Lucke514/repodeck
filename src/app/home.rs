@@ -8,7 +8,7 @@ use super::App;
 use crate::core::place;
 use crate::features::action::{Action, AgentAction, update_notice};
 use crate::features::home::{self, Banner};
-use crate::services::claude::{Options, Start};
+use crate::services::agent::{Options, Start};
 use crate::ui::theme::colors;
 
 impl App {
