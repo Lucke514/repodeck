@@ -1,12 +1,6 @@
 //! Lo que se entiende de la pantalla de Claude Code: si espera algo que solo se responde ahí.
 
-/// Lo que pide en la terminal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Demand {
-    /// Confiar en la carpeta.
-    Trust,
-    Other,
-}
+use crate::services::agent::Demand;
 
 /// Una lista para elegir ocupa el lugar de la línea donde se escribe.
 pub fn demand(text: &str) -> Option<Demand> {

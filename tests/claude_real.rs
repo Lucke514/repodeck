@@ -13,9 +13,10 @@ use std::time::{Duration, Instant};
 
 use repodeck::core::bridge;
 use repodeck::core::claude_settings::{Settings, for_repo};
+use repodeck::core::provider::Provider;
 use repodeck::core::transcript::{Block, Kind};
 use repodeck::services::agent::claude::launch::Launch;
-use repodeck::services::agent::claude::{self, Response};
+use repodeck::services::agent::{self, Response};
 use repodeck::services::draft::{Content, Draft, Goal};
 use repodeck::services::terminal::{self, Terminal};
 use repodeck::services::tools::Tools;
@@ -308,7 +309,7 @@ fn a_conversation_writes_only_in_its_draft() {
 }
 
 /// Espera hasta que la sesión cumpla algo. Falla con lo que había en su terminal.
-fn until(session: &mut claude::Session, what: &str, done: impl Fn(&claude::Session) -> bool) {
+fn until(session: &mut agent::Session, what: &str, done: impl Fn(&agent::Session) -> bool) {
     let ctx = eframe::egui::Context::default();
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(30) {
@@ -360,22 +361,23 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
 
     let tools = Tools::new(shell.display().to_string(), Duration::from_secs(20));
     let ctx = eframe::egui::Context::default();
-    let place = claude::Place {
+    let place = agent::Place {
         root: ws.clone(),
         cwd: ws,
     };
-    let options = claude::Options {
-        mode: Some(claude::Mode::Plan),
-        ..claude::Options::default()
+    let options = agent::Options {
+        mode: Some(agent::Mode::Plan),
+        ..agent::Options::default()
     };
-    let start = claude::Start::Draft("un pedido viejo\nen dos líneas".into());
-    let mut session = claude::Session::open(&ctx, &tools, place, options, start).unwrap();
-    let ready = |session: &claude::Session| session.terminal.text().contains("en dos líneas");
+    let start = agent::Start::Draft("un pedido viejo\nen dos líneas".into());
+    let mut session =
+        agent::Session::open(&ctx, &tools, Provider::Claude, place, options, start).unwrap();
+    let ready = |session: &agent::Session| session.terminal.text().contains("en dos líneas");
     until(&mut session, "el pedido escrito", ready);
 
     // Reemplaza lo que estaba escrito.
     session.say(&ctx, "otro pedido\nen dos líneas");
-    let asked = |session: &claude::Session| {
+    let asked = |session: &agent::Session| {
         let ask = session.ask().map(|ask| &ask.kind);
         matches!(ask, Some(Kind::Edit { .. }))
     };
@@ -394,7 +396,7 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
         let ask = session.ask().map(|ask| &ask.kind);
         matches!(ask, Some(Kind::Plan(plan)) if plan == "1. uno")
     });
-    let answered = |session: &claude::Session| {
+    let answered = |session: &agent::Session| {
         session.blocks().iter().any(|block| {
             let Block::Tool(tool) = block else {
                 return false;
@@ -408,7 +410,7 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
     until(&mut session, "el final", |session| {
         session.blocks().last() == Some(&end)
     });
-    let planned = |session: &claude::Session| {
+    let planned = |session: &agent::Session| {
         session.blocks().iter().any(|block| {
             let Block::Tool(tool) = block else {
                 return false;

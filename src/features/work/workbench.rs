@@ -16,7 +16,7 @@ use crate::core::workspace::Workspace;
 use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
-use crate::services::claude::{self, Options, Place, Start};
+use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::terminal::{Command, Terminal};
 use crate::services::tools::Tools;
@@ -51,7 +51,7 @@ impl Workbench {
         self.desks.iter_mut().find_map(|desk| desk.session_mut(id))
     }
 
-    fn claude(&mut self, id: u64) -> Option<&mut claude::Session> {
+    fn claude(&mut self, id: u64) -> Option<&mut AgentSession> {
         self.session(id)?.claude_mut()
     }
 
@@ -101,7 +101,7 @@ impl Workbench {
             return;
         }
         let repo = self.desk().and_then(|desk| desk.repo_at(&place.cwd));
-        match claude::Session::open(ctx, tools, place, options, start) {
+        match AgentSession::open(ctx, tools, Provider::Claude, place, options, start) {
             Ok(session) => self.add(Work::Claude(Box::new(session)), repo),
             Err(err) => self.say(err),
         }
@@ -302,13 +302,13 @@ impl Workbench {
                 }
             }
             AgentAction::CancelChange(id) => {
-                self.claude(id).map(claude::Session::cancel_change);
+                self.claude(id).map(AgentSession::cancel_change);
             }
             AgentAction::AskRestart(id) => {
                 self.dialog = Some(Dialog::Restart { id, over: false });
             }
             AgentAction::Resume(id) => {
-                self.claude(id).map(claude::Session::resume);
+                self.claude(id).map(AgentSession::resume);
             }
             AgentAction::ResumeWith(id, prompt) => {
                 if let Some(claude) = self.claude(id) {
@@ -316,10 +316,10 @@ impl Workbench {
                 }
             }
             AgentAction::StartOver(id) => {
-                self.claude(id).map(claude::Session::start_over);
+                self.claude(id).map(AgentSession::start_over);
             }
             AgentAction::Stop(id) => {
-                self.claude(id).map(claude::Session::stop);
+                self.claude(id).map(AgentSession::stop);
             }
             AgentAction::ForgetConversation(id) => conversations.forget(&id),
         }
@@ -408,7 +408,7 @@ impl Workbench {
     pub fn copy_refused_drafts(&mut self, ctx: &Context) {
         for desk in &mut self.desks {
             let mut claudes = desk.sessions.iter_mut().filter_map(Session::claude_mut);
-            if let Some(prompt) = claudes.find_map(claude::Session::take_refused_draft) {
+            if let Some(prompt) = claudes.find_map(AgentSession::take_refused_draft) {
                 ctx.copy_text(prompt);
                 desk.error = Some(t!("agent.prompt_copied").into_owned());
             }
@@ -449,7 +449,7 @@ impl Workbench {
                     folder: claude.place().cwd.clone(),
                     branch,
                     date: now(),
-                    provider: Provider::Claude,
+                    provider: claude.provider(),
                 });
                 session.noted = Some(seen);
             }

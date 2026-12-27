@@ -3,13 +3,15 @@
 use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
-use crate::services::claude::{Effort, MODELS, Mode, Options, is_model};
+use crate::core::provider::Provider;
+use crate::services::agent::{Effort, Mode, Options, is_model, models};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 /// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
 pub fn model(id: &str) -> String {
-    let alias = MODELS.iter().find(|alias| is_model(id, alias));
+    let mut aliases = models(Provider::Claude).iter();
+    let alias = aliases.find(|alias| is_model(Provider::Claude, id, alias));
     let Some(alias) = alias else {
         return id.to_owned();
     };
@@ -47,11 +49,11 @@ pub fn choose(ui: &mut Ui, options: &mut Options) {
     ui.label(style::strong(t!("settings.model")));
     let width = (ui.available_width() - 6.0) / 2.0;
     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-    for pair in MODELS.chunks(2) {
+    for pair in models(Provider::Claude).chunks(2) {
         ui.horizontal(|ui| {
             for alias in pair {
                 let chosen = options.model.as_deref();
-                let on = chosen.is_some_and(|id| is_model(id, alias));
+                let on = chosen.is_some_and(|id| is_model(Provider::Claude, id, alias));
                 let card = style::choice_card(ui, width, on, &model(alias), &about(alias));
                 if card.clicked() {
                     options.model = Some((*alias).to_owned());
