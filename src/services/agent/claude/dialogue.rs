@@ -7,11 +7,12 @@ use std::time::{Duration, Instant};
 use eframe::egui::Context;
 use serde_json::Value;
 
-use super::ask::{Ask, Response};
+use super::ask::Permission;
 use super::hooks::{self, Event, Hooks};
 use super::log::Log;
-use super::screen::{self, Demand};
+use super::screen;
 use crate::core::transcript::Block;
+use crate::services::agent::{Ask, Demand, Response};
 use crate::services::terminal::Terminal;
 
 /// Cuánto tiene que durar algo en la terminal para decir que espera a la persona: mientras se
@@ -26,7 +27,7 @@ pub struct Dialogue {
     hooks: Option<Hooks>,
     log: Log,
     /// Lo que espera a la persona, en orden.
-    asks: Vec<Ask>,
+    asks: Vec<Permission>,
     asked: u64,
     /// Lo que pide en la terminal, y desde cuándo.
     demand: Option<(Demand, Instant)>,
@@ -97,12 +98,12 @@ impl Dialogue {
                     data: event.data.clone(),
                     reply: None,
                 });
-                self.asks.extend(Ask::new(event, self.asked));
+                self.asks.extend(Permission::new(event, self.asked));
             } else {
                 events.push(event);
             }
         }
-        self.asks.retain(|ask| !ask.is_gone());
+        self.asks.retain(|permission| !permission.is_gone());
         if self.enter_at.is_some_and(|at| at <= Instant::now()) {
             self.enter_at = None;
             terminal.send(b"\r".to_vec());
@@ -143,15 +144,15 @@ impl Dialogue {
 
     /// Lo que espera a la persona.
     pub fn ask(&self) -> Option<&Ask> {
-        self.asks.first()
+        self.asks.first().map(|permission| &permission.ask)
     }
 
     pub fn respond(&mut self, response: Response) {
         if self.asks.is_empty() {
             return;
         }
-        let ask = self.asks.remove(0);
-        if let Some(rest) = ask.respond(response) {
+        let permission = self.asks.remove(0);
+        if let Some(rest) = permission.respond(response) {
             self.asks.insert(0, rest);
         }
     }

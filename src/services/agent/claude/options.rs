@@ -1,93 +1,59 @@
-//! Lo que se puede elegir para una sesión de Claude Code.
+//! Cómo se le dice a Claude Code lo que se eligió, y lo que ya define el workspace.
+
+use std::path::Path;
+
+use serde_json::Value;
+
+use crate::core::claude_settings;
+use crate::services::agent::{Effort, Mode, Options};
 
 /// Los modelos que se ofrecen, con el alias que entiende Claude Code.
 pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Effort {
-    Low,
-    Medium,
-    High,
-    XHigh,
-    Max,
-}
-
-impl Effort {
-    pub const ALL: [Self; 5] = [Self::Low, Self::Medium, Self::High, Self::XHigh, Self::Max];
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::High => "high",
-            Self::XHigh => "xhigh",
-            Self::Max => "max",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|effort| effort.code() == code)
+fn mode_code(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Ask => "default",
+        Mode::AcceptEdits => "acceptEdits",
+        Mode::Plan => "plan",
+        Mode::Auto => "auto",
     }
 }
 
-/// Cuándo pregunta Claude antes de actuar. El modo que nunca pregunta no se ofrece: su
-/// documentación lo reserva para equipos aislados.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Ask,
-    AcceptEdits,
-    Plan,
-    Auto,
+/// El modo que nunca pregunta no se reconoce: su documentación lo reserva para equipos aislados.
+pub fn mode_from_code(code: &str) -> Option<Mode> {
+    if code == "manual" {
+        return Some(Mode::Ask);
+    }
+    Mode::ALL.into_iter().find(|mode| mode_code(*mode) == code)
 }
 
-impl Mode {
-    pub const ALL: [Self; 4] = [Self::Ask, Self::AcceptEdits, Self::Plan, Self::Auto];
-
-    pub fn code(self) -> &'static str {
-        match self {
-            Self::Ask => "default",
-            Self::AcceptEdits => "acceptEdits",
-            Self::Plan => "plan",
-            Self::Auto => "auto",
-        }
-    }
-
-    pub fn from_code(code: &str) -> Option<Self> {
-        if code == "manual" {
-            return Some(Self::Ask);
-        }
-        Self::ALL.into_iter().find(|mode| mode.code() == code)
-    }
+/// Las opciones de `claude` para lo que se eligió.
+pub fn arguments(options: &Options) -> Vec<String> {
+    let mut arguments = Vec::new();
+    let mut add = |flag: &str, value: Option<&str>| {
+        arguments.extend(value.map(|value| [flag.to_owned(), value.to_owned()]));
+    };
+    add("--model", options.model.as_deref());
+    add("--effort", options.effort.map(Effort::code));
+    add("--permission-mode", options.mode.map(mode_code));
+    arguments.concat()
 }
 
-/// Lo que no se elige queda como lo decida Claude Code.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Options {
-    pub model: Option<String>,
-    pub effort: Option<Effort>,
-    pub mode: Option<Mode>,
-}
-
-impl Options {
-    pub fn arguments(&self) -> Vec<String> {
-        let mut arguments = Vec::new();
-        let mut add = |flag: &str, value: Option<&str>| {
-            arguments.extend(value.map(|value| [flag.to_owned(), value.to_owned()]));
-        };
-        add("--model", self.model.as_deref());
-        add("--effort", self.effort.map(Effort::code));
-        add("--permission-mode", self.mode.map(Mode::code));
-        arguments.concat()
+/// Lo que dicen los ajustes de Claude Code en el workspace.
+pub fn defaults(root: &Path) -> Options {
+    let mut found = Options::default();
+    for file in ["settings.local.json", "settings.json"] {
+        let path = root.join(".claude").join(file);
+        let settings = Value::from(claude_settings::read_object(&path).unwrap_or_default());
+        found = found.or(Options {
+            model: settings["model"].as_str().map(str::to_owned),
+            effort: settings["effortLevel"].as_str().and_then(Effort::from_code),
+            mode: settings["permissions"]["defaultMode"]
+                .as_str()
+                .and_then(mode_from_code),
+        });
     }
-
-    /// Lo elegido aquí y, en lo que falte, lo de `other`.
-    pub fn or(self, other: Self) -> Self {
-        Self {
-            model: self.model.or(other.model),
-            effort: self.effort.or(other.effort),
-            mode: self.mode.or(other.mode),
-        }
-    }
+    found
 }
 
 /// Si `id`, como `claude-opus-5-6`, es el modelo que nombra este alias.
@@ -101,14 +67,14 @@ mod tests {
 
     #[test]
     fn only_what_was_chosen_is_passed() {
-        assert!(Options::default().arguments().is_empty());
+        assert!(arguments(&Options::default()).is_empty());
         let chosen = Options {
             model: Some("sonnet".into()),
             effort: None,
             mode: Some(Mode::Ask),
         };
         assert_eq!(
-            chosen.arguments(),
+            arguments(&chosen),
             ["--model", "sonnet", "--permission-mode", "default"]
         );
         let other = Options {
@@ -123,8 +89,8 @@ mod tests {
 
     #[test]
     fn the_mode_that_never_asks_is_unknown_here() {
-        assert_eq!(Mode::from_code("bypassPermissions"), None);
-        assert_eq!(Mode::from_code("manual"), Some(Mode::Ask));
+        assert_eq!(mode_from_code("bypassPermissions"), None);
+        assert_eq!(mode_from_code("manual"), Some(Mode::Ask));
     }
 
     #[test]

@@ -2,23 +2,21 @@
 //! un workspace sin agentes, junto a las últimas conversaciones.
 
 use std::borrow::Cow;
-use std::path::Path;
 
 use eframe::egui::{
     self, Align, Context, Id, Key, Layout, Modifiers, Response, RichText, TextEdit, Ui,
     accesskit::Role,
 };
 use rust_i18n::t;
-use serde_json::Value;
 
 use super::{Desk, settings};
-use crate::core::claude_settings;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::core::git::RepoState;
 use crate::core::i18n;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction};
-use crate::services::claude::{Effort, MODELS, Mode, Options, Start};
+use crate::services::agent::{Effort, Mode, Options, Start, defaults, models};
 use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
 
@@ -38,7 +36,7 @@ impl Form {
     pub fn new(desk: &Desk, repo: Option<String>) -> Self {
         Self {
             repo,
-            defaults: defaults(&desk.workspace.root),
+            defaults: defaults(Provider::Claude, &desk.workspace.root),
             ..Self::default()
         }
     }
@@ -145,7 +143,10 @@ impl Form {
 
     fn models(&mut self, ui: &mut Ui) {
         let default = usual(self.defaults.model.as_deref().map(settings::model));
-        let options = MODELS.map(|alias| (alias.to_owned(), settings::model(alias)));
+        let options: Vec<_> = models(Provider::Claude)
+            .iter()
+            .map(|alias| ((*alias).to_owned(), settings::model(alias)))
+            .collect();
         pick(ui, &mut self.options.model, &options, &default);
     }
 
@@ -183,23 +184,6 @@ impl Form {
             None => t!("new_agent.usual_mode"),
         }
     }
-}
-
-/// Lo que el workspace define para todos.
-fn defaults(root: &Path) -> Options {
-    let mut found = Options::default();
-    for file in ["settings.local.json", "settings.json"] {
-        let path = root.join(".claude").join(file);
-        let settings = Value::from(claude_settings::read_object(&path).unwrap_or_default());
-        found = found.or(Options {
-            model: settings["model"].as_str().map(str::to_owned),
-            effort: settings["effortLevel"].as_str().and_then(Effort::from_code),
-            mode: settings["permissions"]["defaultMode"]
-                .as_str()
-                .and_then(Mode::from_code),
-        });
-    }
-    found
 }
 
 /// Lo que rige sin elegir nada: lo del workspace o lo de la persona.

@@ -16,4 +16,4 @@ pub mod terminal;
 pub mod tools;
 pub mod update;
 pub(crate) mod workspace_reader;
-pub use agent::claude;
+pub use agent as claude;
