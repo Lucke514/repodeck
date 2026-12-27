@@ -12,7 +12,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::{App, Environment};
 use repodeck::core::workspace::Workspace;
-use repodeck::services::launch;
+use repodeck::services::storage;
 use tempfile::TempDir;
 
 use comun::{Saved, click, expect, has, wait};
@@ -206,7 +206,7 @@ fn claude_asks_with_buttons_and_gets_the_answer() {
     expect(&mut case.screen, "Tú: tengo una duda");
     case.picture("crear-pregunta");
     click(&mut case.screen, "data, error y meta");
-    let drafts = launch::data_dir().unwrap();
+    let drafts = storage::data_dir().unwrap();
     assert!(wait(|| {
         case.screen.step();
         let answers = std::process::Command::new("grep")

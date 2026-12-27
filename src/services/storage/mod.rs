@@ -1,6 +1,6 @@
 //! Lo que la app guarda entre una vez y otra, con sus claves.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub mod conversations;
 pub mod preferences;
@@ -24,6 +24,11 @@ impl eframe::Storage for Memory {
         self.0.remove(key);
     }
     fn flush(&mut self) {}
+}
+
+/// Donde RepoDeck guarda lo suyo en este computador.
+pub fn data_dir() -> Option<PathBuf> {
+    eframe::storage_dir("repodeck")
 }
 
 /// Los scripts que la persona revisó.
