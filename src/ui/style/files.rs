@@ -140,10 +140,10 @@ pub fn markdown(text: &str) -> LayoutJob {
     let font = FontId::monospace(13.0);
     let mut job = LayoutJob::default();
     let mut add = |text: &str, color| {
-        let mut format = egui::TextFormat::simple(font.clone(), color);
+        let mut format = TextFormat::simple(font.clone(), color);
         format.line_height = Some(20.0);
         if color == colors().ok {
-            format.underline = egui::Stroke::new(1.0, color);
+            format.underline = Stroke::new(1.0, color);
         }
         job.append(text, 0.0, format);
     };

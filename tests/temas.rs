@@ -3,7 +3,7 @@
 mod comun;
 
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use comun::github::Computer;
 use comun::{Saved, app_with, click, expect, has, wait};
@@ -27,7 +27,7 @@ const THEMES: [(&str, &str); 6] = [
 /// El tema es uno para todo el programa: estas pruebas corren de a una.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn open(computer: &Computer, saved: &Saved) -> Harness<'static, App> {
