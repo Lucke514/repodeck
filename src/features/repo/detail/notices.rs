@@ -3,7 +3,7 @@
 use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
 use rust_i18n::t;
 
-use super::{Host, Operation, RepoView, ask_claude, shown_path, text};
+use super::{Host, Operation, RepoView, ask_agent, shown_path, text};
 use crate::core::i18n;
 use crate::core::review::{Operation as Halted, Review};
 use crate::features::action::Action;
@@ -18,8 +18,8 @@ enum Press {
     MarkResolved,
     Dismiss,
     Close,
-    /// Claude, con este pedido.
-    Claude,
+    /// Un agente, con este pedido.
+    Agent,
 }
 
 struct Alert {
@@ -58,7 +58,7 @@ pub fn show(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>, actions: &mut Vec
                 view.pending = None;
             }
             Press::Close => view.failure = None,
-            Press::Claude => actions.push(ask_claude(host, alert.prompt.clone())),
+            Press::Agent => actions.push(ask_agent(host, alert.prompt.clone())),
         }
     }
 }
@@ -79,7 +79,7 @@ fn draw(ui: &mut Ui, alert: &Alert, enabled: bool) -> Option<Press> {
             ui.spacing_mut().interact_size.y = 34.0;
             let last = alert.buttons.len().saturating_sub(1);
             for (at, (text, press)) in alert.buttons.iter().enumerate().rev() {
-                let primary = at == last && matches!(press, Press::Claude | Press::Finish);
+                let primary = at == last && matches!(press, Press::Agent | Press::Finish);
                 let button = ui.add_enabled_ui(enabled, |ui| {
                     if primary {
                         style::primary(ui, true, text)
@@ -138,10 +138,10 @@ fn alert(review: &Review, pending: Option<&Pending>) -> Option<Alert> {
         .iter()
         .map(|file| shown_path(&file.path))
         .collect();
-    let claude = |prompt: String| {
+    let agent = |prompt: String| {
         (
             t!("repo.resolve_with_claude").into_owned(),
-            Press::Claude,
+            Press::Agent,
             prompt,
         )
     };
@@ -155,7 +155,7 @@ fn alert(review: &Review, pending: Option<&Pending>) -> Option<Alert> {
         prompt: String::new(),
     };
     let ask = |alert: &mut Alert, prompt: String| {
-        let (text, press, prompt) = claude(prompt);
+        let (text, press, prompt) = agent(prompt);
         alert.buttons.push((text, press));
         alert.prompt = prompt;
     };

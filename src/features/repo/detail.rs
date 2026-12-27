@@ -228,8 +228,8 @@ impl RepoView {
     }
 }
 
-/// Claude en el repo, con este pedido escrito y sin enviar.
-fn ask_claude(host: &Host<'_>, prompt: String) -> Action {
+/// Un agente en el repo, con este pedido escrito y sin enviar.
+fn ask_agent(host: &Host<'_>, prompt: String) -> Action {
     Action::Agent(AgentAction::StartAgent {
         provider: Provider::default(),
         place: host.place.clone(),

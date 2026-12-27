@@ -119,7 +119,7 @@ pub fn show(
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
         View::Specs(view) => match view.show(ui) {
             Some(specs::Request::Close) => desk.show_last(),
-            Some(specs::Request::Claude(prompt)) => actions.push(desk.ask(prompt)),
+            Some(specs::Request::Agent(prompt)) => actions.push(desk.ask(prompt)),
             Some(specs::Request::Edit(path)) => {
                 actions.push(Action::View(ViewAction::EditFile(path)));
             }

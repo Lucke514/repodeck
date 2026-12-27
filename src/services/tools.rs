@@ -8,6 +8,7 @@ use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use crate::core::provider::Provider;
 use crate::services::terminal::{self, login_shell, user_shell};
 
 /// Separa lo que el shell imprime al abrirse de la salida del programa.
@@ -33,17 +34,18 @@ const QUIET: [(&str, &str); 7] = [
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Git,
-    Claude,
+    /// El programa de un agente de programación.
+    Agent(Provider),
     GitHub,
 }
 
 impl Tool {
-    pub const ALL: [Self; 3] = [Self::Git, Self::Claude, Self::GitHub];
+    pub const ALL: [Self; 3] = [Self::Git, Self::Agent(Provider::Claude), Self::GitHub];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Git => "Git",
-            Self::Claude => "Claude Code",
+            Self::Agent(provider) => provider.name(),
             Self::GitHub => "GitHub CLI",
         }
     }
@@ -52,7 +54,7 @@ impl Tool {
     pub fn install_url(self) -> &'static str {
         match self {
             Self::Git => "https://git-scm.com/downloads",
-            Self::Claude => "https://code.claude.com/docs/en/setup",
+            Self::Agent(Provider::Claude) => "https://code.claude.com/docs/en/setup",
             Self::GitHub => "https://cli.github.com",
         }
     }
@@ -221,7 +223,7 @@ fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
     match tool {
         Tool::Git if apple => vec!["/bin/sh", "-c", APPLE_GIT],
         Tool::Git => vec!["git", "--version"],
-        Tool::Claude => vec!["claude", "--version"],
+        Tool::Agent(Provider::Claude) => vec!["claude", "--version"],
         Tool::GitHub => vec!["gh", "--version"],
     }
 }
@@ -370,7 +372,7 @@ mod tests {
         let tools = tools(dir.path());
         script(&dir.path().join("bin/git"), "echo git version 2");
         script(&dir.path().join("bin/gh"), "echo gh version 2");
-        assert_eq!(tools.missing().unwrap(), [Tool::Claude]);
+        assert_eq!(tools.missing().unwrap(), [Tool::Agent(Provider::Claude)]);
         script(&dir.path().join("bin/claude"), "echo 2");
         assert!(tools.missing().unwrap().is_empty());
     }
