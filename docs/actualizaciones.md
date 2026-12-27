@@ -1,7 +1,7 @@
 # Versiones y actualización
 
 > Estado: vigente
-> Última actualización: 2026-12-26
+> Última actualización: 2026-12-27
 
 ## Qué hace
 
@@ -12,9 +12,11 @@ El botón aparece arriba en el inicio, al pie de la barra lateral y en Ajustes, 
 
 ## Publicar una versión
 
-1. En tu PR, cambia `version` en `Cargo.toml` y corre `cargo check` para que `Cargo.lock` quede igual.
-2. La revisión del PR dice qué va a pasar: «RepoDeck 0.2.0: se publica al fusionar».
-3. Espera a que la revisión termine bien y fusiona en `main`. El workflow **Publicar** arma los paquetes, los firma y
+1. En tu PR, antes de subir la versión, pasa en [CHANGELOG.md](../CHANGELOG.md) lo de «Sin publicar» a una sección con
+   el número nuevo, por ejemplo `## 0.2.0`. Será el texto de la versión, y sin ella las pruebas fallan.
+2. Cambia `version` en `Cargo.toml` y corre `cargo check` para que `Cargo.lock` quede igual.
+3. La revisión del PR dice qué va a pasar: «RepoDeck 0.2.0: se publica al fusionar».
+4. Espera a que la revisión termine bien y fusiona en `main`. El workflow **Publicar** arma los paquetes, los firma y
    publica.
 
 Las pruebas no se repiten si `main` quedó idéntico a lo que ya probó el PR. Si fusionas antes de que terminen, si `main`

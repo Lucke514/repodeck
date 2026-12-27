@@ -1,0 +1,68 @@
+# Hoja de ruta
+
+> Estado: plan
+> Última actualización: 2026-12-27
+
+Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que ya funciona está en el
+[README](../README.md#qué-hace-hoy) y en [CHANGELOG.md](../CHANGELOG.md).
+
+## Etapas
+
+| Etapa | Objetivo | Estado |
+|---|---|---|
+| 0 | La versión 0.1.0 publicada | Pendiente |
+| 1 | Base: normas del repo, código neutral al agente y diseño al día | En curso |
+| 2 | Reglas del equipo garantizadas | Pendiente |
+| 3 | Codex y Antigravity, con recomendación de cuál usar | Pendiente |
+| 4 | Interfaz: aspecto, paleta, revisión y avisos | Pendiente |
+
+## Etapa 0: publicar la 0.1.0
+
+- Dejar lista la firma de las versiones y publicar la primera.
+
+## Etapa 1: base
+
+- Normas del repo: versión fija de Rust, avisos de compilación, guías para colaborar, registro de
+  cambios, plantillas y política de seguridad.
+- Código neutral al agente: separar lo común de lo que es propio de Claude Code. La app se comporta
+  igual y sigue ofreciendo solo Claude Code.
+- Diseño al día: componentes y propuestas con el aspecto actual, y capturas para compararlo con la app.
+
+## Etapa 2: reglas garantizadas
+
+Las reglas del equipo van en un archivo compartido del workspace.
+
+- En los commits: formato del mensaje, máximo de archivos, ramas protegidas y firma de los agentes.
+- Aviso y opción de deshacer cuando un commit de la sesión no cumple.
+- Verificaciones de cada repo, por ejemplo sus pruebas, antes de dar un agente por listo.
+- Las reglas valdrán para lo que se abra desde RepoDeck.
+
+## Etapa 3: Codex y Antigravity
+
+- Comprobar primero qué permite cada programa.
+- Abrirlos sin modificar, con la sesión que inicias en cada uno.
+- Ver en Ajustes si cada uno está instalado y con sesión.
+- Recomendar un agente al crear uno nuevo. Tú confirmas.
+- Seguir un trabajo con otro agente cuando uno llega a su límite.
+
+## Etapa 4: interfaz
+
+Cada cambio se dibuja y se aprueba antes de programarlo.
+
+- Aspecto: espacios, tipografía, estados vacíos e iconos.
+- Paleta de comandos para ir a un agente, repo o workspace y hacer acciones comunes.
+- Revisar los cambios sin commit de todos los repos y comentarlos al agente.
+- Notificaciones del sistema y una bandeja con los agentes que te esperan.
+
+## Para después
+
+Ideas sin etapa ni compromiso:
+
+- Una copia de trabajo (worktree) por agente.
+- Retomar al abrir los agentes que estaban abiertos.
+- Una misma tarea en varios repos, con sus pull requests enlazados.
+- Que otro agente revise el cambio antes que tú.
+- Uso y cupo por agente y por workspace.
+- Asignar agentes desde las specs y ver su avance.
+- Un servidor MCP para que un agente abra agentes en otros repos.
+- Soporte para Windows.
