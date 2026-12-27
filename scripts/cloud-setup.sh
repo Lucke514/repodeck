@@ -23,5 +23,6 @@ rustup default stable
 
 # El script corre en la carpeta que contiene los repos: deja las dependencias en caché.
 if [ -f repodeck/Cargo.toml ]; then
-    (cd repodeck && cargo fetch --locked)
+    # Sin argumentos instala la versión de rust-toolchain.toml.
+    (cd repodeck && rustup toolchain install && cargo fetch --locked)
 fi

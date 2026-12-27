@@ -3,18 +3,26 @@
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+
+use tempfile::TempDir;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Corre `scripts/version.sh` en una copia con esas versiones y esas etiquetas publicadas.
-fn check(manifest: &str, locked: &str, tags: &str) -> Output {
+/// Copia un script a una carpeta vacía, para que lea los archivos que la prueba ponga ahí.
+fn copy_script(name: &str) -> (TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("scripts/version.sh");
+    let script = dir.path().join("scripts").join(name);
     fs::create_dir(dir.path().join("scripts")).unwrap();
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    fs::copy(root.join("scripts/version.sh"), &script).unwrap();
+    fs::copy(root.join("scripts").join(name), &script).unwrap();
+    (dir, script)
+}
+
+/// Corre `scripts/version.sh` en una copia con esas versiones y esas etiquetas publicadas.
+fn check(manifest: &str, locked: &str, tags: &str) -> Output {
+    let (dir, script) = copy_script("version.sh");
     let toml = format!(
         "[package]\nname = \"repodeck\"\nversion = \"{manifest}\"\n\n[dependencies]\nx = \"9.9.9\"\n"
     );
@@ -89,6 +97,77 @@ fn the_repo_is_ready_to_publish_its_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let lock = fs::read_to_string(root.join("Cargo.lock")).unwrap();
     assert!(lock.contains(&format!("name = \"repodeck\"\nversion = \"{VERSION}\"")));
+}
+
+/// Corre `scripts/notes.sh` en una copia con ese CHANGELOG.md.
+fn notes(changelog: &str, version: &str) -> Output {
+    let (dir, script) = copy_script("notes.sh");
+    fs::write(dir.path().join("CHANGELOG.md"), changelog).unwrap();
+    Command::new("sh")
+        .arg(script)
+        .arg(version)
+        .output()
+        .unwrap()
+}
+
+const CHANGELOG: &str = "# Cambios
+
+## Sin publicar
+
+## 0.1.01
+
+Otra.
+
+## 0x1x0
+
+Tampoco.
+
+## 0.1.0
+
+
+### Nuevo
+
+- Una cosa.
+
+
+## 0.0.1
+
+- Lo primero.
+";
+
+#[test]
+fn the_notes_of_a_version_are_its_section_of_the_changelog() {
+    for (version, expected) in [
+        ("0.1.0", "### Nuevo\n\n- Una cosa.\n"),
+        ("0.0.1", "- Lo primero.\n"),
+    ] {
+        let output = notes(CHANGELOG, version);
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), expected);
+        assert!(output.status.success());
+    }
+}
+
+#[test]
+fn a_version_without_notes_says_so() {
+    for version in ["Sin publicar", "0.2.0", "0.1", "0.1.."] {
+        let output = notes(CHANGELOG, version);
+        assert!(!output.status.success(), "{version} pasó");
+        assert!(output.stdout.is_empty());
+        let text = String::from_utf8(output.stderr).unwrap();
+        let problem = format!("no tiene la sección «## {version}»");
+        assert!(text.contains(&problem), "{text}");
+    }
+}
+
+#[test]
+fn the_changelog_tells_what_the_current_version_brings() {
+    let output = Command::new("sh")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/notes.sh"))
+        .arg(VERSION)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
 }
 
 const FAKE_GH: &str = r#"#!/bin/sh
