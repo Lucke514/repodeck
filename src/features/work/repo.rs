@@ -8,7 +8,7 @@ use crate::core::conversations::Conversations;
 use crate::core::git::RepoState;
 use crate::features::action::Action;
 use crate::features::repo::detail::{self, Agent, Host};
-use crate::services::claude::Activity;
+use crate::services::claude::{self, Activity};
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -78,7 +78,7 @@ pub fn show(
 
 /// Qué está haciendo, y por qué espera si lo dice.
 fn detail_of(session: &Session) -> String {
-    match session.claude().and_then(|claude| claude.reason()) {
+    match session.claude().and_then(claude::Session::reason) {
         Some(reason) => format!("{}: {reason}", session.state()),
         None => session.state(),
     }

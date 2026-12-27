@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::{Context, Key, KeyboardShortcut, Modifiers};
+use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
 use super::dialog::Dialog;
@@ -486,7 +486,7 @@ impl Workbench {
         if pressed(mods, Key::T) {
             actions.push(Action::Agent(AgentAction::AskNew(None)));
         }
-        let focused = ctx.memory(|memory| memory.focused());
+        let focused = ctx.memory(Memory::focused);
         let visible = self.visible();
         // De dos a la vista, el que tiene el teclado.
         let current = visible

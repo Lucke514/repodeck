@@ -144,7 +144,7 @@ mod tests {
     fn everything_is_done_with_no_more_than_the_agreed_threads() {
         let now = Arc::new(AtomicUsize::new(0));
         let most = Arc::new(AtomicUsize::new(0));
-        let (inside, peak) = (now.clone(), most.clone());
+        let (inside, peak) = (now, most.clone());
         let pool = Pool::new(4, move |job: usize| {
             peak.fetch_max(inside.fetch_add(1, SeqCst) + 1, SeqCst);
             thread::sleep(Duration::from_millis(2));

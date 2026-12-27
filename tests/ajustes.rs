@@ -4,7 +4,7 @@ mod comun;
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use comun::github::Computer;
 use comun::inicio::{fake_claude, is_focused, save, saved_with, workspace};
@@ -33,7 +33,7 @@ const KEYS: [&str; 9] = [
 /// El idioma y el tema son uno para todo el programa: estas pruebas corren de a una.
 fn one_at_a_time() -> MutexGuard<'static, ()> {
     static LOCK: Mutex<()> = Mutex::new(());
-    LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn open(saved: &Saved, environment: Environment) -> Harness<'static, App> {
