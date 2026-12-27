@@ -17,7 +17,7 @@ Busca, en este orden:
 1. Errores: casos sin cubrir, estados imposibles, hilos o procesos que quedan vivos, trabajo lento en
    el hilo que dibuja la ventana.
 2. Riesgos para la persona: perder cambios sin commit, conversaciones o ajustes; filtrar claves.
-3. Reglas de `CLAUDE.md` y `docs/arquitectura.md`, y textos que falten en un idioma.
+3. Reglas de `AGENTS.md` y `docs/arquitectura.md`, y textos que falten en un idioma.
 4. Pruebas que no fallarían si el cambio se rompiera.
 
 Comprueba cada hallazgo en el código antes de contarlo, y deja fuera los gustos. Responde de más a

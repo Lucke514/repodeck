@@ -1,0 +1,27 @@
+name: Propuesta
+description: Una función o una mejora para RepoDeck.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este aviso es público. No pegues claves, tokens ni código privado.
+  - type: textarea
+    id: problema
+    attributes:
+      label: Qué quieres resolver
+      description: Cuenta qué haces hoy y qué te cuesta.
+    validations:
+      required: true
+  - type: textarea
+    id: propuesta
+    attributes:
+      label: Qué propones
+    validations:
+      required: true
+  - type: textarea
+    id: alternativas
+    attributes:
+      label: Otras formas que pensaste
+    validations:
+      required: false
