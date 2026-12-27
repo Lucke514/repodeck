@@ -6,9 +6,6 @@ on:
 permissions:
   contents: read
 
-env:
-  RUST: "1.100.1"
-
 jobs:
   probar:
     name: ${{ matrix.os }}
@@ -21,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt && rustup default "$RUST"
+      - run: rustup toolchain install
       # Las pruebas que dibujan la ventana necesitan una tarjeta de video, aunque sea simulada.
       - if: runner.os == 'Linux'
         run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers
