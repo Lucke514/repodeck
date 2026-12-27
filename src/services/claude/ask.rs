@@ -4,6 +4,7 @@
 use serde_json::{Map, Value, json};
 
 use super::hooks::{Event, Reply};
+use crate::core::transcript::claude::kind_of;
 use crate::core::transcript::{Kind, Question};
 
 #[derive(Debug)]
@@ -37,7 +38,7 @@ impl Ask {
         let name = data["tool_name"].as_str().unwrap_or_default();
         let rules = data["permission_suggestions"].as_array();
         Some(Self {
-            kind: Kind::of(name, &data["tool_input"]),
+            kind: kind_of(name, &data["tool_input"]),
             number,
             input: data["tool_input"].clone(),
             rules: rules.cloned().unwrap_or_default(),
