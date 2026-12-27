@@ -11,7 +11,7 @@ Ubuntu basta con instalar `mesa-vulkan-drivers`.
 ## Idioma del repo
 
 - Los nombres del código van en inglés.
-- Los comentarios, la documentación, los commits y los nombres de los archivos de prueba van en español.
+- Los comentarios, la documentación y los commits van en español.
 - Los textos de la interfaz van en `locales/es.json` y `locales/en.json`, con las mismas claves.
 
 ## Capas
@@ -55,7 +55,8 @@ Sigue [Dónde va una pantalla nueva](docs/arquitectura.md#dónde-va-una-pantalla
 
 ## Antes de abrir el PR
 
-- Todo cambio que note quien usa la app se anota en [CHANGELOG.md](CHANGELOG.md), en «Sin publicar».
+- Todo cambio que note quien usa la app se anota en [CHANGELOG.md](CHANGELOG.md), en «Sin publicar», cada punto en una sola
+  línea: GitHub muestra los saltos en el texto de la versión.
 - Fusionar en `main` publica la versión de `Cargo.toml` si todavía no existe. Los pasos están en
   [Publicar una versión](docs/actualizaciones.md#publicar-una-versión).
 

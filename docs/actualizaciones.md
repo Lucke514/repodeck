@@ -94,6 +94,12 @@ gh api -X POST repos/Lucke514/repodeck/rulesets --input - <<'JSON'
 JSON
 ```
 
+**5. Recibir avisos de seguridad en privado**, como pide [SECURITY.md](../SECURITY.md).
+
+```bash
+gh api -X PUT repos/Lucke514/repodeck/private-vulnerability-reporting
+```
+
 ## Lo que conviene saber
 
 - La app solo se reemplaza si la armó el workflow. Si la compilaste, avisa que hay una versión nueva y se actualiza con `git pull`.

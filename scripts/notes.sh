@@ -30,5 +30,5 @@ notes=$(awk -v title="## $version" '
     written { blank++ }
 ' CHANGELOG.md)
 
-[ -n "$notes" ] || fail "CHANGELOG.md no tiene la sección «## $version», o está vacía."
+[ -n "$notes" ] || fail "CHANGELOG.md no tiene la sección «## ${version}», o está vacía."
 printf '%s\n' "$notes"
