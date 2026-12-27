@@ -1,7 +1,6 @@
 //! La lógica: sin egui ni pantallas.
 
 pub mod account;
-pub mod agents;
 pub mod bridge;
 pub mod claude_settings;
 pub mod config_file;
@@ -20,6 +19,7 @@ pub mod scripts;
 pub mod sdd;
 pub(crate) mod settings_files;
 pub mod skills;
+pub mod subagents;
 pub mod theme;
 pub mod transcript;
 pub mod workspace;

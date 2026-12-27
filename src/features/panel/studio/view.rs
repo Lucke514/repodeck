@@ -11,9 +11,9 @@ use rust_i18n::t;
 use super::super::review::{self, Editor};
 use super::super::{Cx, Note, agents as agents_section};
 use super::talk::{Talk, What, new_lines};
-use crate::core::agents;
 use crate::core::diff;
 use crate::core::skills::{self, Review};
+use crate::core::subagents;
 use crate::services::draft::{Content, Goal};
 use crate::ui::icons::Icon;
 use crate::ui::style;
@@ -141,7 +141,7 @@ impl Talk {
             }
             Content::File { name, text } => {
                 if self.draft.goal == Goal::Agent {
-                    let agent = agents::parse(name.into(), text);
+                    let agent = subagents::parse(name.into(), text);
                     if let Some(problem) = &agent.problem {
                         style::notice(ui, colors().warn, problem.clone(), "", &[]);
                         ui.add_space(8.0);
@@ -246,7 +246,7 @@ impl Talk {
                         style::file_view(ui, name, text, height);
                     }
                     if self.draft.goal == Goal::Agent {
-                        agents_section::marks(ui, &agents::marks(text));
+                        agents_section::marks(ui, &subagents::marks(text));
                     } else {
                         ui.label(t!("studio.does_not_run"));
                     }
