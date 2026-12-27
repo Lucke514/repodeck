@@ -43,23 +43,7 @@ pub fn save_welcomed(storage: &mut dyn Storage, welcomed: bool) {
 mod tests {
     use super::*;
     use crate::core::account::Account;
-    use std::collections::HashMap;
-
-    #[derive(Default)]
-    struct Memory(HashMap<String, String>);
-
-    impl Storage for Memory {
-        fn get_string(&self, key: &str) -> Option<String> {
-            self.0.get(key).cloned()
-        }
-        fn set_string(&mut self, key: &str, value: String) {
-            self.0.insert(key.into(), value);
-        }
-        fn remove_string(&mut self, key: &str) {
-            self.0.remove(key);
-        }
-        fn flush(&mut self) {}
-    }
+    use crate::services::storage::Memory;
 
     fn account(login: &str, name: Option<&str>) -> Account {
         Account {

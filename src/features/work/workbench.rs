@@ -11,6 +11,7 @@ use super::profile_card::Card;
 use super::{Desk, Screen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
+use crate::core::provider::Provider;
 use crate::core::workspace::Workspace;
 use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::panel::Panel;
@@ -448,6 +449,7 @@ impl Workbench {
                     folder: claude.place().cwd.clone(),
                     branch,
                     date: now(),
+                    provider: Provider::Claude,
                 });
                 session.noted = Some(seen);
             }
