@@ -6,7 +6,7 @@ use eframe::egui::Ui;
 
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
-use crate::services::claude::{Options, Place, Start};
+use crate::services::agent::{Options, Place, Start};
 use crate::services::update::Updater;
 use crate::ui::update_view::{self, Press};
 

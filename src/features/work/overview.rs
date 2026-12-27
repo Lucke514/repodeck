@@ -9,8 +9,7 @@ use super::{Desk, Session};
 use crate::core::dates;
 use crate::core::i18n;
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
-use crate::services::claude;
-use crate::services::claude::Activity;
+use crate::services::agent::{Activity, Session as AgentSession};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -139,7 +138,7 @@ fn row(
     ui: &mut Ui,
     desk: &Desk,
     session: &Session,
-    claude: &claude::Session,
+    claude: &AgentSession,
     group: Group,
     actions: &mut Vec<Action>,
 ) {
@@ -187,7 +186,7 @@ fn row(
 fn buttons(
     ui: &mut Ui,
     session: &Session,
-    claude: &claude::Session,
+    claude: &AgentSession,
     group: Group,
     actions: &mut Vec<Action>,
 ) {

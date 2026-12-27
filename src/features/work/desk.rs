@@ -15,7 +15,7 @@ use crate::features::panel::Panel;
 use crate::features::publish::state::WorkspaceState;
 use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
-use crate::services::claude::{Options, Place, Start};
+use crate::services::agent::{Options, Place, Start};
 use crate::services::task::Task;
 use crate::services::terminal::Status;
 

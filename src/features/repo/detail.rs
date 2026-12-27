@@ -11,7 +11,7 @@ use crate::core::conversations::Conversation;
 use crate::core::git::Failure;
 use crate::core::review::{self, Review};
 use crate::features::action::{Action, AgentAction};
-use crate::services::claude::{Options, Place, Start};
+use crate::services::agent::{Options, Place, Start};
 use crate::services::pull::{self, Outcome, Pending};
 use crate::services::task::Task;
 use crate::services::tools::Tools;

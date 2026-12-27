@@ -15,7 +15,7 @@ use crate::core::diff::{Change, Line};
 use crate::core::i18n;
 use crate::core::place;
 use crate::core::transcript::{Block, Kind, Outcome, Tool};
-use crate::services::claude::{self, Activity, Ask, Demand, Response};
+use crate::services::agent::{Activity, Ask, Demand, Place, Response, Session as AgentSession};
 use crate::ui::icons::Icon;
 use crate::ui::markdown;
 use crate::ui::style;
@@ -206,7 +206,7 @@ fn part(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
     ui.painter().hline(rect.x_range(), rect.center().y, line);
 }
 
-fn blocks(ui: &mut Ui, chat: &mut Chat, claude: &mut claude::Session, activity: Activity) {
+fn blocks(ui: &mut Ui, chat: &mut Chat, claude: &mut AgentSession, activity: Activity) {
     let place = claude.place().clone();
     let all = claude.blocks();
     let first = all.len().saturating_sub(STEP + chat.earlier);
@@ -318,13 +318,7 @@ fn step(ui: &mut Ui, color: Color32, content: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn one(
-    ui: &mut Ui,
-    whole: &mut HashSet<usize>,
-    index: usize,
-    block: &Block,
-    place: &claude::Place,
-) {
+fn one(ui: &mut Ui, whole: &mut HashSet<usize>, index: usize, block: &Block, place: &Place) {
     match block {
         Block::Prompt(text) => prompt(ui, text, colors().strong),
         Block::Text(text) => step(ui, colors().ok, |ui| markdown::show_fixed(ui, text)),
@@ -342,7 +336,7 @@ fn one(
 }
 
 /// Un archivo, contado desde donde trabaja Claude.
-fn path(path: &str, place: &claude::Place) -> String {
+fn path(path: &str, place: &Place) -> String {
     let path = Path::new(path);
     for root in [&place.root, &place.cwd] {
         if let Ok(rest) = path.strip_prefix(root) {
@@ -352,13 +346,7 @@ fn path(path: &str, place: &claude::Place) -> String {
     place::shorten(path)
 }
 
-fn tool_block(
-    ui: &mut Ui,
-    whole: &mut HashSet<usize>,
-    index: usize,
-    tool: &Tool,
-    place: &claude::Place,
-) {
+fn tool_block(ui: &mut Ui, whole: &mut HashSet<usize>, index: usize, tool: &Tool, place: &Place) {
     let (strong, file) = (colors().strong, colors().busy);
     let failed = tool.outcome.as_ref().filter(|outcome| outcome.failed);
     let color = match &tool.outcome {
@@ -425,7 +413,7 @@ fn run(
     tool: &Tool,
     command: &str,
     color: Color32,
-    place: &claude::Place,
+    place: &Place,
 ) {
     let folder = path(&tool.folder, place);
     let elsewhere = Path::new(&tool.folder) != place.cwd && !folder.is_empty();
@@ -637,7 +625,7 @@ fn choices(ask: &Ask) -> Vec<(String, String, Choice)> {
 }
 
 /// Lo que Claude espera que se decida, con sus opciones.
-fn question(ui: &mut Ui, chat: &mut Chat, ask: &Ask, place: &claude::Place) -> Option<Response> {
+fn question(ui: &mut Ui, chat: &mut Chat, ask: &Ask, place: &Place) -> Option<Response> {
     let options = choices(ask);
     if let Kind::Plan(plan) = &ask.kind {
         part(ui, |ui| {
@@ -676,7 +664,7 @@ fn question(ui: &mut Ui, chat: &mut Chat, ask: &Ask, place: &claude::Place) -> O
     chosen
 }
 
-fn heading(ui: &mut Ui, ask: &Ask, place: &claude::Place) {
+fn heading(ui: &mut Ui, ask: &Ask, place: &Place) {
     let strong = colors().strong;
     let around = |ui: &mut Ui, text: &str, what: &str, color: Color32| {
         // El texto dice dónde va lo que se nombra, porque cambia con el idioma.
@@ -777,7 +765,7 @@ fn all_picked(chat: &Chat, options: &[(String, String, Choice)]) -> Response {
     Response::Answer(names.join(", "))
 }
 
-fn respond(chat: &mut Chat, claude: &mut claude::Session, response: Response) {
+fn respond(chat: &mut Chat, claude: &mut AgentSession, response: Response) {
     claude.respond(response);
     chat.text.clear();
 }
@@ -786,7 +774,7 @@ fn respond(chat: &mut Chat, claude: &mut claude::Session, response: Response) {
 fn request(
     ui: &mut Ui,
     chat: &mut Chat,
-    claude: &mut claude::Session,
+    claude: &mut AgentSession,
     scene: &Scene<'_>,
     activity: Activity,
 ) -> Option<String> {
