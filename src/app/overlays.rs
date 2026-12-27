@@ -119,7 +119,7 @@ impl App {
             Some(publish_dialog::Request::Close | publish_dialog::Request::Done) => {
                 desk.reread(ctx);
             }
-            Some(publish_dialog::Request::AskClaude(prompt)) => actions.push(desk.ask(prompt)),
+            Some(publish_dialog::Request::AskAgent(prompt)) => actions.push(desk.ask(prompt)),
             None => {}
         }
     }

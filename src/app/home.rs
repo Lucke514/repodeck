@@ -54,7 +54,7 @@ impl App {
             home::Request::Open(path) => {
                 self.open_path(ctx, &path);
             }
-            home::Request::Claude(path) => {
+            home::Request::Agent(path) => {
                 if self.open_path(ctx, &path)
                     && let Some(desk) = self.bench.desk()
                 {

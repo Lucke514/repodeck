@@ -208,12 +208,12 @@ fn buttons(ui: &mut Ui, place: Rect, card: &Card<'_>, request: &mut Option<Reque
     } else {
         (colors().button, colors().strong)
     };
-    let claude = Button::new(RichText::new(t!("home.open_claude")).color(color))
+    let agent = Button::new(RichText::new(t!("home.open_claude")).color(color))
         .fill(fill)
         .stroke(Stroke::NONE);
-    let claude = ui.put(first, claude.truncate());
-    if revealed(claude).clicked() {
-        *request = Some(Request::Claude(card.root.to_owned()));
+    let agent = ui.put(first, agent.truncate());
+    if revealed(agent).clicked() {
+        *request = Some(Request::Agent(card.root.to_owned()));
     }
     let text = if card.is_open {
         t!("home.go")

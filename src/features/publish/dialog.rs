@@ -29,8 +29,8 @@ pub enum Request {
     Close,
     /// Ya está en GitHub.
     Done,
-    /// Abrir Claude en el workspace con este pedido.
-    AskClaude(String),
+    /// Abrir un agente en el workspace con este pedido.
+    AskAgent(String),
 }
 
 /// Lo que se lee antes de mostrar el formulario.
