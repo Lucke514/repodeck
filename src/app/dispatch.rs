@@ -16,7 +16,6 @@ impl App {
         let Some(action) = self.bench.may_leave(action) else {
             return;
         };
-        let tools = &self.environment.tools;
         match action {
             Action::Nav(NavAction::Close(target)) => {
                 if closing::interrupted(&self.bench.desks, target).is_empty() {
@@ -28,7 +27,8 @@ impl App {
             Action::Nav(action) => self.bench.navigate(action),
             Action::Agent(action) => {
                 let conversations = &mut self.conversations;
-                self.bench.agent(ctx, tools, conversations, action);
+                self.bench
+                    .agent(ctx, &self.environment, conversations, action);
             }
             Action::View(action) => self.bench.view(ctx, &mut self.environment, action),
             Action::PickRepos => self.pick_repos(ctx),

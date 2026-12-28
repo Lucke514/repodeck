@@ -1,11 +1,13 @@
 //! Los workspaces abiertos y lo que se hace con ellos y con sus agentes.
 
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
 use super::dialog::Dialog;
+use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
 use super::{Desk, Screen, Session, View, Work, agent};
@@ -18,8 +20,8 @@ use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
 use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
-use crate::services::terminal::{Command, Terminal};
-use crate::services::tools::Tools;
+use crate::services::guard::Guard;
+use crate::services::terminal::Command;
 
 #[derive(Default)]
 pub struct Workbench {
@@ -34,6 +36,8 @@ pub struct Workbench {
     pub dialog: Option<Dialog>,
     /// La tarjeta del perfil, si está abierta.
     pub card: Option<Card>,
+    /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
+    checking: VecDeque<Gate>,
 }
 
 impl Workbench {
@@ -85,10 +89,20 @@ impl Workbench {
         }
     }
 
+    /// Pone a la vista el workspace de esa carpeta. Responde si sigue abierto.
+    pub fn show_root(&mut self, root: &Path) -> bool {
+        let is_it = |desk: &Desk| desk.workspace.root == root;
+        let index = self.desks.iter().position(is_it);
+        if index.is_some() {
+            self.screen.set_front(index);
+        }
+        index.is_some()
+    }
+
     fn start_agent(
         &mut self,
         ctx: &Context,
-        tools: &Tools,
+        environment: &Environment,
         provider: Provider,
         place: Place,
         options: Options,
@@ -102,7 +116,8 @@ impl Workbench {
             return;
         }
         let repo = self.desk().and_then(|desk| desk.repo_at(&place.cwd));
-        match AgentSession::open(ctx, tools, provider, place, options, start) {
+        let (tools, guard) = (&environment.tools, &environment.guard);
+        match AgentSession::open(ctx, tools, guard, provider, place, options, start) {
             Ok(session) => self.add(Work::Agent(Box::new(session)), repo),
             Err(err) => self.say(err),
         }
@@ -118,8 +133,16 @@ impl Workbench {
     }
 
     /// Un programa en la terminal, que no es un agente.
-    fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, label: Option<String>) {
-        match Terminal::spawn(ctx, command, &cwd) {
+    fn run(
+        &mut self,
+        ctx: &Context,
+        guard: &Guard,
+        command: Command,
+        cwd: PathBuf,
+        label: Option<String>,
+    ) {
+        let Some(desk) = self.desk() else { return };
+        match guard.spawn(ctx, command, &desk.workspace.root, &cwd) {
             Ok(terminal) => {
                 let repo = self.desk().and_then(|desk| desk.repo_at(&cwd));
                 let work = match label {
@@ -133,7 +156,7 @@ impl Workbench {
     }
 
     /// Un comando del script del workspace a la vista.
-    pub fn run_script(&mut self, ctx: &Context, tools: &Tools, name: &'static str) {
+    fn run_script(&mut self, ctx: &Context, environment: &Environment, name: &'static str) {
         let Some(desk) = self.desk() else { return };
         let root = desk.workspace.root.clone();
         let Some(script) = desk.workspace.script() else {
@@ -141,8 +164,9 @@ impl Workbench {
             return;
         };
         let argv = ["/bin/sh", &script.to_string_lossy(), name];
-        let command = tools.command(&argv);
-        self.run(ctx, command, root, Some(format!("repos.sh {name}")));
+        let command = environment.tools.command(&argv);
+        let label = Some(format!("repos.sh {name}"));
+        self.run(ctx, &environment.guard, command, root, label);
     }
 
     /// Los dos agentes a la vista, si se están viendo dos.
@@ -217,6 +241,7 @@ impl Workbench {
             Action::Agent(
                 AgentAction::StartAgent { .. }
                 | AgentAction::StartShell(_)
+                | AgentAction::UpdateShell(_)
                 | AgentAction::Script(_)
                 | AgentAction::Run { .. },
             )
@@ -256,14 +281,113 @@ impl Workbench {
         }
     }
 
-    /// Lo que se hace con un agente, una terminal o una conversación.
+    /// La raíz del workspace y la carpeta donde se va a abrir algo, si la acción abre algo.
+    fn opens(&self, action: &AgentAction) -> Option<(PathBuf, PathBuf)> {
+        let front = || {
+            let desk = self.desks.get(self.front()?)?;
+            Some(desk.workspace.root.clone())
+        };
+        let agent = |id| {
+            let mut desks = self.desks.iter();
+            desks.find_map(|desk| desk.session(id))?.agent()
+        };
+        let place = |place: &Place| (place.root.clone(), place.cwd.clone());
+        match action {
+            AgentAction::StartAgent {
+                place: at, start, ..
+            } => match start {
+                // Ya está abierta: solo se va a ella.
+                Start::Resume { id, .. } if self.open_conversation(id).is_some() => None,
+                _ => Some(place(at)),
+            },
+            AgentAction::StartShell(cwd) => Some((front()?, cwd.clone())),
+            AgentAction::Script(_) | AgentAction::Run { .. } | AgentAction::Assistant => {
+                front().map(|root| (root.clone(), root))
+            }
+            AgentAction::Resume(id)
+            | AgentAction::ResumeWith(id, _)
+            | AgentAction::StartOver(id) => agent(*id).map(|agent| place(agent.place())),
+            AgentAction::Change(id, options) => agent(*id)
+                .filter(|agent| agent.current() != *options)
+                .map(|agent| place(agent.place())),
+            _ => None,
+        }
+    }
+
+    /// Lo que se hace con un agente, una terminal o una conversación. Con reglas, lo que abre algo
+    /// espera antes a saber si el Git que hay las hace cumplir.
     pub fn agent(
         &mut self,
         ctx: &Context,
-        tools: &Tools,
+        environment: &Environment,
         conversations: &mut Conversations,
         action: AgentAction,
     ) {
+        if let Some((root, cwd)) = self.opens(&action)
+            && environment.guard.has_rules(&root)
+        {
+            let gate = Gate::check(ctx, &environment.tools, action, root, cwd);
+            self.checking.push_back(gate);
+            return;
+        }
+        self.perform(ctx, environment, conversations, action);
+    }
+
+    /// Sigue con lo que esperaba la versión de Git, o avisa que no alcanza.
+    pub fn poll_git(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+    ) {
+        let mut ready = Vec::new();
+        while let Some(enough) = self.checking.front_mut().and_then(Gate::poll) {
+            match self.checking.pop_front() {
+                Some(gate) if enough => ready.push(gate),
+                Some(gate) => self.dialog = Some(Dialog::Git(Box::new(gate))),
+                None => break,
+            }
+        }
+        if let Some(Dialog::Git(gate)) = &mut self.dialog
+            && gate.poll() == Some(true)
+            && let Some(Dialog::Git(gate)) = self.dialog.take()
+        {
+            ready.push(*gate);
+        }
+        for gate in ready {
+            self.resume(ctx, environment, conversations, gate);
+        }
+    }
+
+    fn resume(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+        gate: Gate,
+    ) {
+        // Lo que suma una sesión va al workspace donde se pidió, si sigue abierto.
+        let adds = matches!(
+            gate.wanted,
+            AgentAction::StartAgent { .. }
+                | AgentAction::StartShell(_)
+                | AgentAction::Script(_)
+                | AgentAction::Run { .. }
+                | AgentAction::Assistant
+        );
+        if !adds || self.show_root(&gate.root) {
+            self.perform(ctx, environment, conversations, gate.wanted);
+        }
+    }
+
+    fn perform(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+        action: AgentAction,
+    ) {
+        let (tools, guard) = (&environment.tools, &environment.guard);
         match action {
             AgentAction::AskNew(repo) => {
                 // Desde la vista de todos puede no haber uno a la vista.
@@ -279,16 +403,25 @@ impl Workbench {
                 place,
                 options,
                 start,
-            } => self.start_agent(ctx, tools, provider, place, options, start),
-            AgentAction::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
-            AgentAction::Script(name) => self.run_script(ctx, tools, name),
+            } => self.start_agent(ctx, environment, provider, place, options, start),
+            AgentAction::StartShell(cwd) | AgentAction::UpdateShell(cwd) => {
+                self.run(ctx, guard, Command::shell(), cwd, None);
+            }
+            AgentAction::Script(name) => self.run_script(ctx, environment, name),
+            AgentAction::Assistant => {
+                if let Some(desk) = self.desk()
+                    && let View::Panel(panel) = &mut desk.view
+                {
+                    panel.allow_assistant();
+                }
+            }
             AgentAction::Run { label, argv } => {
                 let Some(root) = self.desk().map(|desk| desk.workspace.root.clone()) else {
                     return;
                 };
                 let argv: Vec<_> = argv.iter().map(String::as_str).collect();
                 let command = tools.command(&argv);
-                self.run(ctx, command, root, Some(label));
+                self.run(ctx, guard, command, root, Some(label));
             }
             AgentAction::AskSettings(id) => {
                 if let Some(agent) = self.agent_mut(id) {
@@ -394,6 +527,7 @@ impl Workbench {
         self.aside = None;
         self.card = None;
         self.error = None;
+        self.checking.clear();
     }
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
