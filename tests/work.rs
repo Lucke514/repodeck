@@ -750,6 +750,29 @@ impl Audited {
         expect(&mut self.harness, "Volver");
     }
 
+    /// Otro turno del agente, con un commit.
+    fn work_again(&mut self, dir: &Path, file: &str, message: &str) {
+        self.setup.order("ws", "trabaja");
+        expect_part(&mut self.harness, "Trabajando");
+        commit(dir, file, message);
+        self.finish();
+    }
+
+    /// Desde un repo, el clic en la fila del agente lleva a su terminal y no a la lista.
+    fn visit_repo_and_click_the_row(&mut self, warning: &str) {
+        self.harness.get_by_label_contains("api. trabajo").click();
+        self.harness.run_steps(3);
+        let row = |harness: &Harness<'_, App>| {
+            let row = harness.get_by_label_contains(warning);
+            row.accesskit_node().toggled()
+        };
+        assert_eq!(row(&self.harness), Some(Toggled::False));
+        self.harness.get_by_label_contains(warning).click();
+        self.harness.run_steps(3);
+        assert_eq!(row(&self.harness), Some(Toggled::True));
+        assert!(!self.says("Volver"));
+    }
+
     fn count(&self, label: &str) -> usize {
         self.harness.query_all_by_label(label).count()
     }
@@ -828,6 +851,33 @@ fn reglas_marca_lo_hecho_aqui_y_no_lo_que_llego() {
     click(&mut test.harness, "Volver");
     expect(&mut test.harness, "Terminaron");
     assert!(!test.says("Deshacer") && test.says("Ver commits"));
+}
+
+#[test]
+fn reglas_la_fila_abre_la_lista_una_sola_vez() {
+    let mut test = audited(Some(RULES), &["api"], |_, _| {});
+    let api = test.root.join("api");
+    commit(&api, "a", "primero mal");
+    test.open_commits("1 commit no cumple");
+    click(&mut test.harness, "Volver");
+
+    // Desde otra vista, el segundo clic va directo al agente.
+    test.visit_repo_and_click_the_row("1 commit no cumple");
+
+    test.work_again(&api, "b", "segundo mal");
+    test.open_row("2 commits no cumplen");
+    click(&mut test.harness, "Volver");
+    test.visit_repo_and_click_the_row("2 commits no cumplen");
+
+    // Lo visto con «Ver commits» también cuenta.
+    test.work_again(&api, "c", "tercero mal");
+    expect_part(&mut test.harness, "3 commits no cumplen");
+    click(&mut test.harness, "Todos los agentes");
+    click(&mut test.harness, "Ver commits, Revisar dependencias");
+    expect(&mut test.harness, "3 commits no cumplen las reglas");
+    click(&mut test.harness, "Volver");
+    click(&mut test.harness, "Ir, Revisar dependencias");
+    test.visit_repo_and_click_the_row("3 commits no cumplen");
 }
 
 #[test]

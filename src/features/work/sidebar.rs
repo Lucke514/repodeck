@@ -133,9 +133,11 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
     let response = row.show(ui, ("agente", session.id));
     if response.clicked() {
         let id = session.id;
-        actions.push(match warning {
-            Some(_) => Action::Commits(CommitsAction::Show { id, from_row: true }),
-            None => Action::Nav(NavAction::Select(id)),
+        // La lista se abre sola una vez: con todo visto, el clic va al agente.
+        actions.push(if warning.is_some() && session.audit.has_news() {
+            Action::Commits(CommitsAction::Show { id, from_row: true })
+        } else {
+            Action::Nav(NavAction::Select(id))
         });
     }
     let mut close = response.middle_clicked();

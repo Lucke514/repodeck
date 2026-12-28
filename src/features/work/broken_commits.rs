@@ -1,6 +1,7 @@
 //! Los commits de un agente que no cumplen las reglas: cuándo se revisan, la pantalla que los
 //! muestra y la pregunta antes de deshacerlos.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use eframe::egui::{
@@ -24,6 +25,9 @@ use crate::ui::theme::colors;
 /// Desde y hasta cuándo, en segundos desde 1970. Sin final, sigue.
 type Span = (u64, Option<u64>);
 
+/// Un commit que no cumple, por su repo y su hash, o un repo que no se pudo revisar, sin hash.
+type Item = (String, Option<String>);
+
 /// Lo que se sabe de los commits de un agente desde que se abrió.
 pub struct Audit {
     since: u64,
@@ -33,6 +37,8 @@ pub struct Audit {
     due: bool,
     reading: Task<Checked>,
     pub found: Checked,
+    /// Lo que la persona ya vio en la pantalla de commits.
+    seen: HashSet<Item>,
     undoing: Task<Vec<(String, Stopped)>>,
     /// Lo que no se pudo deshacer la última vez.
     failures: Vec<String>,
@@ -47,6 +53,7 @@ impl Audit {
             due: false,
             reading: Task::default(),
             found: Checked::default(),
+            seen: HashSet::new(),
             undoing: Task::default(),
             failures: Vec::new(),
         }
@@ -127,10 +134,29 @@ impl Audit {
         });
     }
 
+    /// Hay algo que no cumple o no se pudo revisar y todavía no se ha visto.
+    pub fn has_news(&self) -> bool {
+        items(&self.found).any(|item| !self.seen.contains(&item))
+    }
+
+    /// Lo que hay ahora está a la vista.
+    pub fn see(&mut self) {
+        if self.has_news() {
+            self.seen.extend(items(&self.found));
+        }
+    }
+
     /// Trabajaba en ese momento.
     fn was_working_at(&self, time: u64) -> bool {
         was_working(&self.spans, time)
     }
+}
+
+fn items(found: &Checked) -> impl Iterator<Item = Item> {
+    let commits = found.commits.iter();
+    let commits = commits.map(|commit| (commit.place.clone(), Some(commit.hash.clone())));
+    let unread = found.unread.iter().map(|(place, _)| (place.clone(), None));
+    commits.chain(unread)
 }
 
 fn was_working(spans: &[Span], time: u64) -> bool {
