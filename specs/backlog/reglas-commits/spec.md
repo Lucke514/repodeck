@@ -2,7 +2,7 @@
 
 # Spec: Reglas de commits
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -104,6 +104,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 Un cambio externo de las reglas pide aceptarlo (R12) — because, si no, un agente podría relajarlas para que su commit pase. Es lo mismo que ya se hace con los scripts.
 - 2026-12-28 La rama principal del workspace parte sin protección (E5) — because `docs/workspace-en-github.md` indica subir ahí los cambios del workspace.
 - 2026-12-28 Si no se puede revisar, se rechaza (E9) — because dejar pasar en silencio rompería la garantía.
+- 2026-12-28 El usuario aprobó la spec antes del plan, que se presenta después junto con las tareas y el diseño.
 - 2026-12-28 La sección «Reglas», el aviso de la fila, la confirmación y la aceptación de cambios se dibujan en Claude Design y se aprueban antes del código — because lo pide `AGENTS.md`.
 
 ## Open questions
