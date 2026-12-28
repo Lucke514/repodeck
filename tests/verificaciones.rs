@@ -1639,12 +1639,7 @@ fn agente_de_otro_repo_que_cambia_el_que_se_verifica_lo_verifica_al_terminar() {
 
 #[test]
 fn agente_con_un_comando_que_cambia_archivos_y_otros_trabajando_no_repite_sin_fin() {
-    // Cada corrida escribe una línea más, y espera su señal.
-    let api = [check(
-        "api",
-        "echo api >> ../corridos; n=$(wc -l < ../corridos); \
-         while [ ! -e ../seguir-$((n)) ]; do sleep 0.05; done; echo mas >> hecho",
-    )];
+    let api = [check("api", REWRITES)];
     let mut ws = Agents::new(&["api", "web", "lib"], &[("api", &api)]);
     ws.start("Moneda", Some("api"));
     ws.start("Web", Some("web"));
@@ -1668,6 +1663,138 @@ fn agente_con_un_comando_que_cambia_archivos_y_otros_trabajando_no_repite_sin_fi
     ws.end("web", "Web", "termina");
     assert_eq!(ws.settled(0), Summary::None);
     assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+/// Cada corrida cambia un archivo del repo, y espera su señal.
+const REWRITES: &str = "echo api >> ../corridos; n=$(wc -l < ../corridos); \
+                        while [ ! -e ../seguir-$((n)) ]; do sleep 0.05; done; echo mas >> hecho";
+
+/// `Moneda`, en `api`, y `Web`, en `web`, que ya coincidieron con un cambio en `api`: los dos lo
+/// cuentan como suyo y su primera corrida terminó.
+fn crossed() -> Agents {
+    let api = [check("api", REWRITES)];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    ws.work("api", "Moneda");
+    ws.work("web", "Web");
+    ws.write("api/nuevo", "1\n");
+    // Cortado, no pide verificar.
+    ws.end("web", "Web", "falla TGltaXRl");
+    ws.write("seguir-1", "");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    ws
+}
+
+#[test]
+fn agente_que_coincidio_antes_y_trabaja_en_otro_repo_no_quita_el_resultado() {
+    let mut ws = crossed();
+    ws.verification().verify_now(0);
+    ws.until_ran(2);
+    // Empieza a trabajar con la corrida andando.
+    ws.work("web", "Web");
+    ws.write("seguir-2", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    // Sus turnos no suman corridas sin tope.
+    for n in 3..8 {
+        ws.write(&format!("seguir-{n}"), "");
+    }
+    for _ in 0..3 {
+        ws.end("web", "Web", "termina");
+        ws.settled(0);
+        ws.work("web", "Web");
+        ws.settled(0);
+    }
+    assert!(ws.ran().len() <= 3, "{:?}", ws.ran());
+}
+
+#[test]
+fn agente_de_otro_repo_que_ya_trabajaba_al_partir_no_quita_el_resultado() {
+    let mut ws = crossed();
+    ws.work("web", "Web");
+    ws.verification().verify_now(0);
+    ws.until_ran(2);
+    ws.write("seguir-2", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_del_repo_que_ya_trabajaba_al_partir_deja_sin_valor_el_resultado() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Todo", None);
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.work("ws", "Todo");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(1);
+    ws.write("api/otro", "2\n");
+    ws.write("seguir", "");
+    // No se da por bueno: queda sin resultado y corre otra vez cuando los dos terminan.
+    ws.until("que no valga", |it| it.report("api").is_none());
+    assert_eq!(ws.ran(), ["api"]);
+    ws.end("ws", "Todo", "termina");
+    ws.until_ran(2);
+}
+
+#[test]
+fn agente_de_otro_que_se_corta_no_quita_el_verificado() {
+    let api = [check("api", "echo api >> ../corridos; echo mas >> hecho")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    // Su turno ve cambiar `api`: lo que escribe el comando.
+    ws.work("web", "Web");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    ws.end("web", "Web", "falla TGltaXRl");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_con_una_mirada_atrasada_compara_con_la_huella_mas_nueva() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    // Solo la primera mirada que lo pida queda esperando mientras exista `freno`.
+    let repo = ws.root.join("api");
+    let filter = "if mkdir ../mirando 2>/dev/null; then \
+                  while [ -e ../freno ]; do sleep 0.05; done; else touch ../visto; fi; cat";
+    ws.write("api/.gitattributes", "*.lento filter=lento\n");
+    // Último en orden: lo de antes ya se leyó cuando se detiene en él.
+    ws.write("api/z.lento", "1\n");
+    fs::create_dir(ws.root.join("mirando")).unwrap();
+    git(&repo, &["config", "filter.lento.clean", filter]);
+    ws.work("web", "Web");
+    ws.write("api/nuevo", "1\n");
+    ws.write("freno", "");
+    fs::remove_dir(ws.root.join("mirando")).unwrap();
+    // Se corta, y la mirada del final se queda a medio camino.
+    ws.setup.order("web", "falla TGltaXRl");
+    let seen = ws.root.join("mirando");
+    ws.until("que empiece a mirar", |_| seen.exists());
+
+    fs::remove_file(ws.root.join("visto")).unwrap();
+    ws.setup.order("api", "trabaja");
+    ws.row("Moneda", "Trabajando", "api");
+    // Se escribe cuando la mirada inicial ya listó los archivos.
+    let listed = ws.root.join("visto");
+    ws.until("la mirada inicial", |_| listed.exists());
+    ws.write("api/nuevo", "2\n");
+    ws.setup.order("api", "termina");
+    ws.until_ran(1);
+    ws.until("la de Moneda", |it| it.summary(0) == Summary::Passed);
+    fs::remove_file(ws.root.join("freno")).unwrap();
+    ws.until("la atrasada", |it| !it.is_looking());
+    assert_eq!(ws.verification().summary(0), Summary::Passed);
 }
 
 #[test]
