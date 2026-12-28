@@ -8,7 +8,7 @@ use repodeck::core::workspace::Workspace;
 use super::comun::reglas::real_git;
 use super::comun::taller::{Setup, asks, sample, talk};
 use super::comun::{Saved, click, expect, git, start_agent};
-use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, usual};
+use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, themed, usual};
 
 /// El diseño con un agente en `api` que ya conversó.
 fn talking() -> (Setup, super::Design, Screen) {
@@ -243,4 +243,29 @@ fn commits_that_break_the_rules() {
     shot(&mut screen, "ReglasCommits", "Ya se subió");
     click(&mut screen, "Deshacer 1 commit");
     shot(&mut screen, "ReglasDeshacer", "¿Deshacer 1 commit?");
+}
+
+/// El encabezado del agente en la ventana más chica, en español y en inglés: recién abierto y
+/// cuando ya se sabe cuánto contexto usa.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_agent_header_in_the_smallest_window() {
+    let _theme = themed();
+    let setup = Setup::new();
+    let design = design(&setup);
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root), environment);
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    let both = |screen: &mut Screen, name: &str, proof: &str| {
+        for (language, suffix) in [("es", ""), ("en", "EN")] {
+            rust_i18n::set_locale(language);
+            screen.set_size([760.0, 460.0].into());
+            shot(screen, &format!("{name}{suffix}"), proof);
+        }
+        rust_i18n::set_locale("es");
+    };
+    both(&mut screen, "TallerAngostoNuevo", "· claude");
+    setup.order("api", DATA);
+    both(&mut screen, "TallerAngosto", "42%");
 }

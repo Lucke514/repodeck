@@ -5,7 +5,7 @@ mod comun;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     Key, Modifiers,
@@ -626,6 +626,31 @@ fn a_request_written_in_the_conversation_reaches_claude() {
     );
     click(&mut harness, "Conversación");
     expect_part(&mut harness, "· claude");
+}
+
+#[test]
+fn a_request_from_the_conversation_does_not_erase_what_is_typed_in_the_terminal() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    setup.order("api", "escribe a medias");
+    setup.order("api", "escucha");
+    assert!(wait(|| !setup.computer.path("orden-api").exists()));
+    harness.run_steps(5);
+    harness.event(eframe::egui::Event::Text("sigue con web".into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(2) {
+        harness.step();
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    // No le llegó, y sigue en el cuadro para enviarlo después.
+    assert!(!setup.computer.path("oido-api").exists());
+    assert!(!has(&harness, "> sigue con web"));
+    assert!(has(&harness, "sigue con web"));
 }
 
 /// Las reglas de estas pruebas: formato, dos archivos como máximo y la rama principal.
