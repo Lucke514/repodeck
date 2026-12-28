@@ -2915,7 +2915,7 @@ dependencies = [
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
  "objc2-uniform-type-identifiers 0.2.2",
- "objc2-user-notifications",
+ "objc2-user-notifications 0.2.2",
 ]
 
 [[package]]
@@ -2962,6 +2962,18 @@ dependencies = [
  "objc2 0.5.3",
  "objc2-core-location",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-user-notifications"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+dependencies = [
+ "bitflags 2.13.2",
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -3527,12 +3539,16 @@ name = "repodeck"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+ "block2 0.6.2",
  "eframe",
  "egui_kittest",
  "egui_system_font_provider",
  "image",
  "jsonc-parser",
  "libc",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "objc2-user-notifications 0.3.2",
  "polling",
  "rfd",
  "rust-i18n",
@@ -3542,6 +3558,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "tempfile",
+ "zbus",
  "zipsign-api",
 ]
 

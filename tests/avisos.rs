@@ -1,6 +1,9 @@
 //! Los avisos: la bandeja de los que esperan, con un `claude` de mentira.
 
 mod comun;
+#[cfg(target_os = "linux")]
+#[path = "avisos/escritorio.rs"]
+mod escritorio;
 
 use std::fs;
 

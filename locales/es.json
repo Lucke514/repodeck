@@ -1397,6 +1397,18 @@
     "confirm": "Borrar mis datos",
     "failed": "No se pudo borrar todo. Sigue guardado: %{keys}."
   },
+  "notices": {
+    "title": "Avisos del sistema",
+    "on": "Activados",
+    "off": "Desactivados",
+    "when": "Cuando RepoDeck está en segundo plano.",
+    "waiting": "Cuando me esperan",
+    "ended": "Cuando terminan",
+    "open": "Abrir",
+    "body": "%{what}, %{repo} en %{workspace}",
+    "body_whole": "%{what}, en todo %{workspace}",
+    "verified": "Terminó, verificado"
+  },
   "number": {
     "thousands": ".",
     "decimal": ","
