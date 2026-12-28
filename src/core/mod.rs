@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod bridge;
+pub mod checks;
 pub mod claude_settings;
 pub mod config_file;
 pub mod conversations;
@@ -20,6 +21,7 @@ pub mod rules;
 pub mod scripts;
 pub mod sdd;
 pub(crate) mod settings_files;
+pub(crate) mod shared_file;
 pub mod skills;
 pub mod subagents;
 pub mod theme;
