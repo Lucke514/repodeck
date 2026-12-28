@@ -60,6 +60,11 @@ impl Colors {
     pub fn warning_on(&self, color: Color32, selected: bool) -> Color32 {
         if selected { self.strong } else { color }
     }
+
+    /// El fondo de una línea que lleva un signo de ese color.
+    pub fn tinted(&self, sign: Color32) -> Color32 {
+        self.card.lerp_to_gamma(sign, 0.18)
+    }
 }
 
 impl Theme {
@@ -169,6 +174,15 @@ mod tests {
                     4.5,
                 ),
             ];
+            // Las líneas de un comando en la pregunta, sobre el fondo de su signo. Lo escondido
+            // va en color de aviso sobre el de la tarjeta, que se mide abajo.
+            for sign in [c.ok, c.error] {
+                let back = c.tinted(sign);
+                pairs.extend([
+                    ("comando sobre su fondo", c.strong, back, 4.5),
+                    ("signo sobre su fondo", sign, back, 3.0),
+                ]);
+            }
             for back in [c.panel, c.card] {
                 pairs.extend([
                     ("texto", c.text, back, 4.5),

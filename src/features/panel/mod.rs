@@ -524,7 +524,7 @@ impl Panel {
         self.note = None;
         match self.conflict.take() {
             Some(Conflict::Rules { .. }) => self.rules.reload(),
-            Some(Conflict::Checks { .. }) => self.checks.reload(),
+            Some(Conflict::Checks { disk, .. }) => self.checks.keep_file(&disk),
             Some(Conflict::Setting(_)) if self.section == Section::Rules => {
                 self.rules.attribution.load(&self.files);
             }
@@ -973,7 +973,7 @@ fn answers(
     id: &str,
     note: Option<String>,
     reject: Option<String>,
-    accept: String,
+    (accept, is_ready): (String, bool),
     focus_reject: bool,
 ) -> Option<bool> {
     let mut answer = None;
@@ -1004,7 +1004,7 @@ fn answers(
                             answer = Some(false);
                         }
                     }
-                    if style::primary(ui, true, accept).clicked() {
+                    if style::primary(ui, is_ready, accept).clicked() {
                         answer = Some(true);
                     }
                 },

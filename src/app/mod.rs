@@ -20,7 +20,7 @@ use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
 use crate::core::recents::Recents;
 use crate::core::scripts::Reviewed;
-use crate::features::action::{Action, Closing, CommitsAction, NavAction};
+use crate::features::action::{Action, Closing, NavAction};
 use crate::features::home::{Banner, Home};
 use crate::features::publish::creation::Creation;
 use crate::features::repo::picker::UrlForm;
@@ -233,17 +233,17 @@ impl App {
         let content = egui::CentralPanel::default().frame(frame);
         content.show(ui, |ui| {
             match self.bench.detail() {
-                Some((desk, session, from_row, Page::Commits)) => {
-                    let back = if from_row {
-                        Action::Nav(NavAction::Select(session.id))
-                    } else {
-                        Action::Commits(CommitsAction::Close)
-                    };
-                    broken_commits::show(ui, desk, session, back, actions);
-                }
-                Some((desk, session, from_row, Page::Checks(results))) => {
-                    let back = check_results::back(session.id, from_row);
-                    results.show(ui, desk, session, back, actions);
+                Some(detail) => {
+                    let back = check_results::back(detail.session.id, detail.from_row);
+                    match detail.page {
+                        Page::Commits => {
+                            broken_commits::show(ui, detail.desk, detail.session, back, actions);
+                        }
+                        Page::Checks(results) => {
+                            let session = (detail.session, detail.is_sent);
+                            results.show(ui, detail.desk, session, back, actions);
+                        }
+                    }
                 }
                 None => overview::show(ui, &self.bench.desks, actions),
             }

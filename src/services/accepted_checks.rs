@@ -34,6 +34,15 @@ pub enum State {
     },
 }
 
+impl State {
+    /// Las verificaciones declaradas, estén aceptadas o no.
+    pub fn checks(&self) -> &[Check] {
+        match self {
+            Self::Accepted(checks) | Self::Pending { new: checks, .. } => checks,
+        }
+    }
+}
+
 /// Por qué no se sabe qué se puede correr: nada está aceptado.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unknown {
@@ -58,22 +67,28 @@ impl AcceptedChecks {
         self.dir.join(FILE)
     }
 
-    /// Las verificaciones de cada repo que declara alguna. No anota nada.
+    /// Las verificaciones de cada repo que declara alguna o que tiene comandos aceptados que ya no
+    /// declara. No anota nada.
     pub fn read(&self, root: &Path) -> Result<BTreeMap<String, State>, Unknown> {
         let path = root.join(checks::PATH);
         let declared = match fs::read(&path) {
             Ok(bytes) => checks::decode(bytes).1.map_err(Unknown::Broken)?,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => checks::Checks::default(),
             Err(err) => {
                 let err = t!("error.read", path = path.display(), err = err);
                 return Err(Unknown::Failed(err.into_owned()));
             }
         };
         let mut store = self.load().map_err(Unknown::Failed)?;
-        let mut accepted = store.workspaces.remove(&accepted_rules::key(root));
-        let states = declared.repos.into_iter().map(|(repo, checks)| {
-            let known = accepted.as_mut().and_then(|repos| repos.remove(&repo));
-            let known = known.unwrap_or_default();
+        let accepted = store.workspaces.remove(&accepted_rules::key(root));
+        let mut accepted = accepted.unwrap_or_default();
+        let mut declared = declared.repos;
+        // Quitar un comando también se vuelve a pedir.
+        for repo in accepted.keys() {
+            declared.entry(repo.clone()).or_default();
+        }
+        let states = declared.into_iter().map(|(repo, checks)| {
+            let known = accepted.remove(&repo).unwrap_or_default();
             let state = if commands(&checks).eq(&known) {
                 State::Accepted(checks)
             } else {
@@ -95,7 +110,11 @@ impl AcceptedChecks {
             .workspaces
             .entry(accepted_rules::key(root))
             .or_default();
-        repos.insert(repo.to_owned(), commands(shown).cloned().collect());
+        if shown.is_empty() {
+            repos.remove(repo);
+        } else {
+            repos.insert(repo.to_owned(), commands(shown).cloned().collect());
+        }
         config_file::write_json(&self.path(), &store)
     }
 
@@ -110,6 +129,6 @@ impl AcceptedChecks {
 }
 
 /// Lo que corre de cada verificación: el nombre no ejecuta nada.
-fn commands(checks: &[Check]) -> impl Iterator<Item = &String> {
+pub fn commands(checks: &[Check]) -> impl Iterator<Item = &String> {
     checks.iter().map(|check| &check.command)
 }

@@ -37,6 +37,16 @@ struct Detail {
     page: Page,
 }
 
+/// Lo que se ve de esa pantalla.
+pub struct Shown<'a> {
+    pub desk: &'a Desk,
+    pub session: &'a Session,
+    pub from_row: bool,
+    pub page: &'a mut Page,
+    /// Ya se le envió algo que todavía espera a Git.
+    pub is_sent: bool,
+}
+
 pub enum Page {
     /// Sus commits que no cumplen.
     Commits,
@@ -309,11 +319,31 @@ impl Workbench {
     }
 
     /// La pantalla sobre un agente que está a la vista, con su workspace y si se llegó desde él.
-    pub fn detail(&mut self) -> Option<(&Desk, &Session, bool, &mut Page)> {
+    pub fn detail(&mut self) -> Option<Shown<'_>> {
+        let is_sent = self
+            .detail
+            .as_ref()
+            .is_some_and(|detail| self.awaits_git(detail.id));
         let detail = self.detail.as_mut()?;
         let mut desks = self.desks.iter();
         let (desk, session) = desks.find_map(|desk| Some((desk, desk.session(detail.id)?)))?;
-        Some((desk, session, detail.from_row, &mut detail.page))
+        Some(Shown {
+            desk,
+            session,
+            from_row: detail.from_row,
+            page: &mut detail.page,
+            is_sent,
+        })
+    }
+
+    /// Retomar a este agente con lo que falló todavía espera saber qué Git hay.
+    fn awaits_git(&self, id: u64) -> bool {
+        let asked = match &self.dialog {
+            Some(Dialog::Git(gate)) => Some(&**gate),
+            _ => None,
+        };
+        let mut gates = self.checking.iter().chain(asked);
+        gates.any(|gate| matches!(gate.wanted, AgentAction::ResumeWith(to, _) if to == id))
     }
 
     fn show_detail(&mut self, id: u64, from_row: bool, page: Page) -> Option<&mut Session> {
@@ -376,11 +406,12 @@ impl Workbench {
         conversations: &mut Conversations,
         id: u64,
     ) {
+        let is_sent = self.awaits_git(id);
         let mut desks = self.desks.iter_mut();
         let Some(desk) = desks.find(|desk| desk.session(id).is_some()) else {
             return;
         };
-        let Some(text) = check_results::message(desk, id) else {
+        let Some(text) = check_results::message(desk, id, is_sent) else {
             return;
         };
         let Some(agent) = desk.session_mut(id).and_then(Session::agent_mut) else {
@@ -403,7 +434,6 @@ impl Workbench {
                     session.audit.reread();
                 }
             }
-            CommitsAction::Close => self.detail = None,
             CommitsAction::AskUndo(id) => {
                 if let Some(session) = self.session(id) {
                     self.dialog = Some(Dialog::Undo(Undo::of(session)));

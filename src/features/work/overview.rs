@@ -200,9 +200,7 @@ fn row(
             let workspace = style::strong(desk.workspace.name());
             lines(ui, PLACE_WIDTH, 3.0, workspace, session.place());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let mark = check_results::mark(&desk.checks, session);
-                let icon = mark.and_then(|mark| mark.icon);
-                icon.unwrap_or(session.icon()).show(ui);
+                check_results::icon(&desk.checks, session).show(ui);
                 let title = RichText::new(session.title()).size(16.0);
                 let detail = match agent.reason() {
                     Some(reason) if group != Group::Working => {
