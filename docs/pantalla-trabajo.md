@@ -1,7 +1,7 @@
 # Pantalla de trabajo
 
 > Estado: activa
-> Última actualización: 2026-12-26
+> Última actualización: 2026-12-28
 
 ## Qué hace
 
@@ -50,10 +50,15 @@ Además de los agentes, tiene **Configurar** y **Specs** ([más](configurar.md))
 ([más](workspace-en-github.md)), y los repos, con **Refrescar**, **Pull**, clonar los que falten y **Agregar repo**.
 Pulsar un repo abre [su vista](repo.md). Al pie están el idioma y tu perfil.
 
+Con [reglas de commits](reglas-commits.md), la barra también avisa **Las reglas cambiaron** cuando hay un cambio
+por aceptar, y la fila de un agente que terminó dice cuántos commits no cumplen. Pulsar esa fila abre la lista de
+esos commits; **Volver** te lleva al agente.
+
 ### Varios a la vista
 
 - **Todos los agentes**, arriba a la derecha, los junta de todos los workspaces: te esperan, trabajando y
-  terminaron. Desde cada fila puedes ir a él, reiniciarlo, detenerlo, retomarlo o cerrarlo.
+  terminaron. Desde cada fila puedes ir a él, reiniciarlo, detenerlo, retomarlo o cerrarlo. Si tiene commits que
+  no cumplen las reglas, también **Ver commits**.
 - **Ver dos a la vez** pone otro agente al lado, de cualquier workspace. Con la `×` sale de la vista y sigue
   trabajando. Con la ventana angosta no se ofrece.
 
@@ -90,7 +95,9 @@ RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
 - avisos (hooks) al enviar un pedido, al terminar y al pedir permiso o preguntar, a un servidor que solo
   escucha en tu computador. Su clave va en la variable `REPODECK_KEY`, no en los argumentos;
 - una línea de estado que anota el modelo, el esfuerzo y el contexto en una carpeta temporal solo tuya. Si
-  tenías una propia, se sigue ejecutando.
+  tenías una propia, se sigue ejecutando;
+- las variables con que Git revisa las [reglas de commits](reglas-commits.md#cómo-funciona-por-dentro). Las
+  reciben también las terminales y los scripts del workspace.
 
 La conversación se lee del archivo que Claude Code guarda en tu computador (en `~/.claude/projects`).
 
@@ -109,3 +116,4 @@ RepoDeck no guarda lo conversado.
 - **Claude Code hace una pregunta propia**, como si confías en la carpeta: respóndela en la terminal.
 - **Una conversación que Claude Code ya borró** lo dice al retomarla y ofrece quitarla.
 - **Cerrar RepoDeck detiene los agentes.** No siguen en segundo plano.
+- **Con reglas de commits hace falta [Git 2.54](reglas-commits.md#git-254)** para abrir agentes y scripts.
