@@ -71,6 +71,12 @@ impl Guard {
         reading.map_or(true, |reading| reading.state.has_rules())
     }
 
+    /// Las que reciben las terminales del workspace `root`.
+    pub(super) fn variables(&self, root: &Path) -> Vec<(String, String)> {
+        let count = self.config_count.as_deref();
+        variables(&self.program, root, &self.data, count)
+    }
+
     /// Abre en `cwd` una terminal del workspace `root`. Las variables van siempre, haya reglas o
     /// no: así, activarlas rige también en lo que ya está abierto.
     pub fn spawn(
@@ -80,8 +86,7 @@ impl Guard {
         root: &Path,
         cwd: &Path,
     ) -> io::Result<Terminal> {
-        let count = self.config_count.as_deref();
-        for (name, value) in variables(&self.program, root, &self.data, count) {
+        for (name, value) in self.variables(root) {
             command = command.env(&name, &value);
         }
         Terminal::spawn(ctx, command, cwd)

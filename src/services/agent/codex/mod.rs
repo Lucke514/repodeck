@@ -6,6 +6,7 @@ pub(super) mod options;
 use std::io;
 
 use eframe::egui::Context;
+use serde_json::Value;
 
 use crate::core::theme;
 use crate::services::agent::{Catalog, Notice, Options, Place, Start};
@@ -40,7 +41,7 @@ impl Link {
             Start::Resume { id, .. } => Some(id.clone()),
             Start::New(_) | Start::Draft(_) => None,
         };
-        let argv = argv(place, options, start);
+        let argv = argv(place, options, &guard.variables(&place.root), start);
         let argv: Vec<_> = argv.iter().map(String::as_str).collect();
         let command = tools.command(&argv).drawn_for(theme::current());
         let terminal = guard.spawn(ctx, command, &place.root, &place.cwd)?;
@@ -72,7 +73,12 @@ impl Link {
 
 /// Con qué se abre. Lo que la persona escribió va después de `--`, para que no se tome como opción.
 /// Un pedido sin enviar no se pasa: Codex no tiene cómo dejarlo escrito.
-fn argv(place: &Place, options: &Options, start: Start) -> Vec<String> {
+fn argv(
+    place: &Place,
+    options: &Options,
+    variables: &[(String, String)],
+    start: Start,
+) -> Vec<String> {
     let mut argv = vec!["codex".to_owned()];
     if matches!(start, Start::Resume { .. }) {
         argv.push("resume".into());
@@ -81,6 +87,9 @@ fn argv(place: &Place, options: &Options, start: Start) -> Vec<String> {
     argv.push(place.cwd.display().to_string());
     argv.extend(options::arguments(options));
     argv.extend(["-c".into(), TITLE.into()]);
+    for (name, value) in variables {
+        argv.extend(["-c".into(), for_commands(name, value)]);
+    }
     match start {
         Start::New(prompt) if !prompt.trim().is_empty() => {
             argv.extend(["--".into(), prompt.trim().to_owned()]);
@@ -94,6 +103,14 @@ fn argv(place: &Place, options: &Options, start: Start) -> Vec<String> {
         }
     }
     argv
+}
+
+/// Define una variable para los comandos que corre Codex. Las hereda de su terminal, pero la persona
+/// puede tener un filtro que quita las que llevan `KEY` en el nombre, y sin `GIT_CONFIG_KEY_0` todo
+/// Git falla. Van de a una, para conservar las que ella define.
+fn for_commands(name: &str, value: &str) -> String {
+    // Un texto de JSON también lo es de TOML.
+    format!("shell_environment_policy.set.{name}={}", Value::from(value))
 }
 
 /// El comienzo del identificador y lo que le sigue, en un título como `01a2…f7f91... | nombre`.
@@ -180,13 +197,21 @@ mod tests {
     }
 
     #[test]
+    fn a_variable_keeps_quotes_and_line_breaks() {
+        assert_eq!(
+            for_commands("GIT_CONFIG_VALUE_1", "'/l\\a app'\n\"ñ\""),
+            r#"shell_environment_policy.set.GIT_CONFIG_VALUE_1="'/l\\a app'\n\"ñ\"""#
+        );
+    }
+
+    #[test]
     fn what_the_person_writes_is_never_an_option() {
         let place = Place {
             root: "/ws".into(),
             cwd: "/ws/api".into(),
         };
         let options = Options::default();
-        let new = argv(&place, &options, Start::New("--yolo".into()));
+        let new = argv(&place, &options, &[], Start::New("--yolo".into()));
         assert_eq!(new[..4], ["codex", "--no-daemon", "-C", "/ws/api"]);
         assert_eq!(new[new.len() - 2..], ["--", "--yolo"]);
         let start = Start::Resume {
@@ -194,13 +219,13 @@ mod tests {
             title: String::new(),
             prompt: "-h".into(),
         };
-        let resumed = argv(&place, &options, start);
+        let resumed = argv(&place, &options, &[], start);
         assert_eq!(
             resumed[..5],
             ["codex", "resume", "--no-daemon", "-C", "/ws/api"]
         );
         assert_eq!(resumed[resumed.len() - 3..], [ID, "--", "-h"]);
-        let draft = argv(&place, &options, Start::Draft("secreto".into()));
+        let draft = argv(&place, &options, &[], Start::Draft("secreto".into()));
         assert!(!draft.contains(&"secreto".to_owned()));
     }
 }

@@ -23,13 +23,16 @@ resumed= id= prompt= after=
 [ "$1" = resume ] && resumed=si
 for argument; do
     case $after in
-    title) [ $resumed ] && [ "$argument" != -- ] && id=$argument; after= ;;
-    prompt) prompt=$argument; after= ;;
+    value) ;;
+    prompt) prompt=$argument ;;
+    *) case $argument in
+        --) after=prompt; continue ;;
+        --*) ;;
+        -*) after=value; continue ;;
+        *) id=$argument ;;
+        esac ;;
     esac
-    case $argument in
-    tui.terminal_title=*) after=title ;;
-    --) after=prompt ;;
-    esac
+    after=
 done
 if [ -e ROOT/falla ]; then
     echo "ERROR: $(cat ROOT/falla) $id" >&2
