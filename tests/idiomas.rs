@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use eframe::egui::{self, Key, Rect, accesskit::Role, pos2};
+use eframe::egui::{self, Key, Modifiers, Rect, accesskit::Role, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
@@ -153,6 +153,28 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
         expect(&mut harness, hint);
         assert_no_spanish(&harness);
     }
+
+    // La paleta, sin nada escrito, con algo y sin coincidencias.
+    let mods = if cfg!(target_os = "macos") {
+        Modifiers::COMMAND
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    harness.key_press_modifiers(mods, Key::K);
+    harness.run_steps(4);
+    for (typed, label) in [
+        ("", "Recent"),
+        ("alfa", "Pull in alfa"),
+        ("zzz", "Nothing matches “alfazzz”"),
+    ] {
+        harness.event(egui::Event::Text(typed.to_owned()));
+        harness.run_steps(3);
+        let found = harness.query_all_by_label_contains(label).next();
+        assert!(found.is_some(), "falta «{label}»");
+        assert_no_spanish(&harness);
+    }
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
 
     // Un agente nuevo, uno que corre y el aviso al cerrar.
     click(&mut harness, "New agent");
