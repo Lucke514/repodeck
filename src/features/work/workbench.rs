@@ -693,6 +693,8 @@ impl Workbench {
         self.screen = Screen::Home;
         self.aside = None;
         self.card = None;
+        // «Nuevo agente» puede estar esperando detrás de Ajustes, con su pedido.
+        self.dialog = None;
         self.error = None;
         self.checking.clear();
     }
@@ -700,7 +702,7 @@ impl Workbench {
     /// Pone al día cada workspace. Responde si quizás falta un programa.
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) -> bool {
         self.catalogs.poll();
-        self.readiness.poll();
+        self.readiness.poll(ctx, tools);
         let visible = self.visible();
         let mut tool_failed = false;
         for desk in &mut self.desks {

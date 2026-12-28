@@ -18,7 +18,7 @@ use crate::core::i18n;
 use crate::core::provider::Provider;
 use crate::core::recommendation::{Reason, Recommendation, State, recommend};
 use crate::features::action::{Action, AgentAction};
-use crate::services::agent::readiness::{Readiness, Statuses};
+use crate::services::agent::readiness::{Readiness, Statuses, dotted};
 use crate::services::agent::{Catalog, Catalogs, Options, Start, defaults, modes};
 use crate::services::tools::Tools;
 use crate::ui::icons::Icon;
@@ -350,13 +350,9 @@ impl Form {
         }
         if let Some(Readiness::Outdated { found, needed }) = found {
             let (found, needed) = (dotted(found), dotted(needed));
-            warn(ui, t!("new_agent.outdated", found = found, needed = needed));
+            warn(ui, t!("readiness.outdated", found = found, needed = needed));
         }
     }
-}
-
-fn dotted(version: [u32; 3]) -> String {
-    version.map(|part| part.to_string()).join(".")
 }
 
 fn warn(ui: &mut Ui, text: Cow<'_, str>) {
@@ -366,14 +362,14 @@ fn warn(ui: &mut Ui, text: Cow<'_, str>) {
 /// El renglón de un agente en el selector.
 fn status(readiness: Option<Readiness>, recommended: bool) -> Cow<'static, str> {
     match readiness {
-        None => t!("new_agent.state.checking"),
-        Some(Readiness::Missing) => t!("new_agent.state.missing"),
-        Some(Readiness::SignedOut) => t!("new_agent.state.signed_out"),
-        Some(Readiness::Unknown(_)) => t!("new_agent.state.unknown"),
+        None => t!("readiness.state.checking"),
+        Some(Readiness::Missing) => t!("readiness.state.missing"),
+        Some(Readiness::SignedOut) => t!("readiness.state.signed_out"),
+        Some(Readiness::Unknown(_)) => t!("readiness.state.unknown"),
         Some(Readiness::Ready | Readiness::Outdated { .. }) if recommended => {
-            t!("new_agent.state.recommended")
+            t!("new_agent.recommended")
         }
-        Some(Readiness::Ready | Readiness::Outdated { .. }) => t!("new_agent.state.ready"),
+        Some(Readiness::Ready | Readiness::Outdated { .. }) => t!("readiness.state.ready"),
     }
 }
 
@@ -498,8 +494,10 @@ pub fn dialog(
         }
         if open_settings {
             actions.push(Action::OpenSettings(None));
+            // La ventana espera detrás de Ajustes: al volver, el foco parte otra vez en el pedido.
+            form.is_ready = false;
         }
-        start || cancel || open_settings
+        start || cancel
     });
     modal.inner || modal.should_close()
 }

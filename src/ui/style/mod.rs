@@ -25,8 +25,8 @@ pub use inputs::{
     segmented_width, select, small_choices, state_card, switch,
 };
 pub use marks::{
-    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, scroll_keys,
-    waiting, warning, warning_icon, working_icon,
+    avatar, caution_icon, check, check_icon, counter, dot, error_icon, field_name, focus_ring,
+    name, scroll_keys, waiting, warning, warning_icon, working_icon,
 };
 pub use text::{brief, code, heading, line, message, strong, text_width, title, warned};
 

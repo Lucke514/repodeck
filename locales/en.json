@@ -428,10 +428,30 @@
     "how_to": "Get it at %{url}"
   },
   "readiness": {
-    "slow": "It didn't answer in time.",
-    "code": "It ended with code %{code}.",
-    "stopped": "It ended before answering.",
-    "shell": "Couldn't open the shell."
+    "slow": "it didn't respond in time.",
+    "code": "it ended with code %{code}.",
+    "stopped": "it ended before answering.",
+    "shell": "the shell couldn't be opened.",
+    "state": {
+      "checking": "Checking",
+      "ready": "Ready",
+      "missing": "Not installed",
+      "signed_out": "Not signed in",
+      "unknown": "Couldn't check"
+    },
+    "outdated": "You have %{found}. From %{needed} on, we show its state.",
+    "unknown_because": "Couldn't check: %{reason}",
+    "silent": "%{agent} %{found} doesn't report its state. Update to %{needed} to see it here.",
+    "update": "How to update"
+  },
+  "agent_signin": {
+    "agents": "Agents",
+    "sign_in": "Sign in",
+    "recheck": "Check again",
+    "named": "%{action}: %{agent}",
+    "title": "Sign in to %{agent}",
+    "detail": "This is the program's own sign-in. RepoDeck doesn't see or store your account.",
+    "back": "Back to Settings"
   },
   "git_gate": {
     "title_agent": "Update Git to open an agent",
@@ -1338,14 +1358,7 @@
     "usual_mode": "Your default",
     "from_workspace_mode": "%{name}, from the workspace",
     "agent": "Agent",
-    "state": {
-      "checking": "Checking",
-      "ready": "Ready",
-      "recommended": "Recommended",
-      "missing": "Not installed",
-      "signed_out": "Not signed in",
-      "unknown": "Couldn't check"
-    },
+    "recommended": "Recommended",
     "reason": {
       "repo": "It's the last one you used in %{repo}.",
       "workspace": "It's the last one you used in this workspace.",
@@ -1359,7 +1372,6 @@
     "chosen": "You picked %{agent}. We'll keep it if you change repos.",
     "none_ready": "No agent is ready. Sign in to one to get started.",
     "unchecked": "%{agent} didn't respond. You can still open it: if you need to sign in, it will ask in its terminal.",
-    "outdated": "You have %{found}. From %{needed} on, we show its state.",
     "install": {
       "one": "Install %{names} to use it.",
       "other": "Install %{names} to use them."

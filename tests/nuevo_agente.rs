@@ -16,7 +16,7 @@ use repodeck::core::provider::Provider;
 
 use comun::agentes::{arguments, install};
 use comun::taller::Setup;
-use comun::{Saved, choose, click, expect, has, wait};
+use comun::{Saved, choose, click, expect, has, on_screen, wait};
 
 /// Lo que ya se usó: el agente y su carpeta, de lo más antiguo a lo más reciente.
 fn used(root: &Path, folders: &[(Provider, &str)]) -> Saved {
@@ -284,4 +284,27 @@ fn nuevo_agente_avisa_del_claude_md_a_codex_y_antigravity() {
     }
     click(&mut harness, "Claude Code, Recomendado");
     assert!(!has(&harness, &notice("Antigravity")));
+}
+
+#[test]
+fn nuevo_agente_antiguo_dice_en_su_cabecera_que_no_informa_su_estado() {
+    let setup = Setup::new();
+    setup.computer.program(
+        "codex",
+        "case \"$*\" in --version) echo 'codex-cli 0.150.0' ;; 'login status') exit 0 ;; \
+         *) sleep 30 ;; esac",
+    );
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    new_agent(&mut harness);
+    click(&mut harness, "Codex, Listo");
+    harness.get_all_by_label("Empezar").last().unwrap().click();
+    expect(
+        &mut harness,
+        "Codex 0.150.0 no informa su estado. Actualízalo a la 0.180.0 para verlo aquí.",
+    );
+    assert!(has(&harness, "Cómo actualizarlo"));
+    // Su estado no se inventa.
+    let open = harness.query_all_by_label_contains("Codex, abierto");
+    assert!(open.count() > 0, "{:#?}", on_screen(&harness));
 }

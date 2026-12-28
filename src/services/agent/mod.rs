@@ -447,8 +447,8 @@ impl Session {
             Link::Codex(_) => codex::is_outdated(status, &text),
             Link::Antigravity(_) => antigravity::is_outdated(status, &text),
         };
-        if is_outdated && let Some([major, minor, patch]) = readiness::minimum(self.provider) {
-            let version = format!("{major}.{minor}.{patch}");
+        if is_outdated && let Some(needed) = readiness::minimum(self.provider) {
+            let version = readiness::dotted(needed);
             let agent = self.provider.name();
             return Some(t!("agent.outdated", agent = agent, version = version).into_owned());
         }
