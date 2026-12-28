@@ -48,15 +48,40 @@ pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Ar
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
-/// Una sola línea con lo que pide atención al final, después de un punto medio.
-pub fn warned(ui: &Ui, text: &str, warning: &str, width: f32) -> Arc<Galley> {
+/// Una sola línea con lo que pide atención al final, después de un punto medio. Si no cabe todo, se
+/// corta antes `text` que el aviso. Responde también si se cortó algo.
+pub fn warned(
+    ui: &Ui,
+    text: &str,
+    (warning, color): (&str, Color32),
+    width: f32,
+) -> (Arc<Galley>, bool) {
     let font = font_of(ui);
+    let fits = |start: &str| {
+        let whole = format!("{start} · {warning}");
+        line(ui, &whole, font.clone(), color, f32::INFINITY)
+            .size()
+            .x
+            <= width
+    };
+    let mut shown = text.to_owned();
+    if !fits(text) {
+        let mut kept = text.to_owned();
+        loop {
+            shown = format!("{kept}…");
+            if fits(&shown) || kept.pop().is_none() {
+                break;
+            }
+        }
+    }
     let mut job = LayoutJob::default();
     let format = |color| TextFormat::simple(font.clone(), color);
-    job.append(&format!("{text} · "), 0.0, format(colors().text));
-    job.append(warning, 0.0, format(colors().warn));
+    job.append(&format!("{shown} · "), 0.0, format(colors().text));
+    job.append(warning, 0.0, format(color));
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
-    ui.fonts_mut(|fonts| fonts.layout_job(job))
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let is_cut = shown != text || galley.elided;
+    (galley, is_cut)
 }
 
 /// Un mensaje con su título, para los estados de una lista o de una operación.
@@ -65,5 +90,27 @@ pub fn message(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>)
     let detail = detail.into();
     if !detail.is_empty() {
         ui.label(detail);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use eframe::egui;
+
+    use super::*;
+
+    #[test]
+    fn a_warning_is_whole_and_the_rest_is_cut() {
+        egui::__run_test_ui(|ui| {
+            let (text, warning) = ("Sin actividad", "2 commits no cumplen");
+            let (galley, is_cut) = warned(ui, text, (warning, Color32::RED), 240.0);
+            assert!(is_cut);
+            let drawn: String = galley.rows[0]
+                .glyphs
+                .iter()
+                .map(|glyph| glyph.chr)
+                .collect();
+            assert!(drawn.ends_with(warning) && drawn.contains('…'), "{drawn}");
+        });
     }
 }

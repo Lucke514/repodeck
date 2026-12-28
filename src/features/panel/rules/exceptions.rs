@@ -7,7 +7,7 @@ use eframe::egui::{FontId, Frame, Margin, Stroke, Ui};
 use rust_i18n::t;
 
 use super::form::{branches_editor, inset, intro, number_field, plain, types_editor};
-use super::{RulesSection, words};
+use super::{Focus, RulesSection, words};
 use crate::core::rules::{Overrides, ProtectedBranches, RuleSet, Signature};
 use crate::features::work::sidebar;
 use crate::ui::style;
@@ -60,9 +60,15 @@ impl RulesSection {
                 });
             }
             ui.add_space(4.0);
-            if style::secondary(ui, t!("rules.change_exceptions")).clicked() {
+            let change = style::secondary(ui, t!("rules.change_exceptions"));
+            if self.focus == Some(Focus::Change) {
+                self.focus = None;
+                change.request_focus();
+            }
+            if change.clicked() {
                 self.add_new();
                 self.repo = Some(first.clone());
+                self.focus = Some(Focus::Back);
             }
         });
     }
@@ -77,13 +83,19 @@ impl RulesSection {
             ui,
             room,
             |ui| intro(ui, t!("rules.exceptions"), t!("rules.exceptions_intro")),
-            |ui| style::secondary(ui, back).clicked(),
+            |ui| {
+                let button = style::secondary(ui, back);
+                if self.focus == Some(Focus::Back) {
+                    self.focus = None;
+                    button.request_focus();
+                }
+                button.clicked()
+            },
         );
         ui.add_space(12.0);
         let selected = self.repo.clone().filter(|repo| repos.contains(repo));
         let Some(selected) = selected.filter(|_| !pressed) else {
-            self.add_new();
-            self.repo = None;
+            self.leave_exceptions();
             return;
         };
         if ui.available_width() < LIST + GAP + 420.0 {
@@ -142,6 +154,13 @@ impl RulesSection {
             style::rule(ui);
             branches_row(ui, repo, &shared, &mut own, &mut self.new_branch);
         });
+        // Apagada o heredada, lo escrito y sin agregar no va a ninguna parte.
+        if !matches!(own.types, Some(Some(_))) {
+            self.new_type.clear();
+        }
+        if !matches!(own.protected_branches, Some(Some(_))) {
+            self.new_branch.clear();
+        }
         if own == Overrides::default() {
             self.draft.repos.remove(repo);
         } else {

@@ -632,7 +632,7 @@ fn a_request_written_in_the_conversation_reaches_claude() {
 const RULES: &str =
     r#"{"types": ["feat", "fix"], "maxFiles": 2, "protectedBranches": {"main": true}}"#;
 /// Lo que dice la pantalla de los commits.
-const FORMAT: &str = "El mensaje no tiene la forma tipo: descripción.";
+const FORMAT: &str = "El mensaje no tiene la forma tipo: descripción. Tipos: feat, fix.";
 const UNDOABLE: &str = "Sin subir: se puede deshacer.";
 const COVERED: &str = "Tiene otro commit encima: no se puede deshacer desde aquí.";
 /// La fila del agente de todo el workspace, mientras lo está mirando.

@@ -180,7 +180,10 @@ fn row(
                 };
                 let width = ui.available_width();
                 let detail: WidgetText = match broken_commits::summary(session, true) {
-                    Some(warning) => style::warned(ui, &detail, &warning, width).into(),
+                    Some(warning) => {
+                        let warning = (&*warning, colors().warn);
+                        style::warned(ui, &detail, warning, width).0.into()
+                    }
                     None => detail.into(),
                 };
                 lines(ui, width, 0.0, title.color(colors().strong), detail);

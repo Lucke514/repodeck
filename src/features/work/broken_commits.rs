@@ -356,7 +356,11 @@ fn why(broken: &Broken) -> String {
     match broken {
         Broken::EmptyMessage => t!("commits.why.empty"),
         Broken::Signature => t!("commits.why.signature"),
-        Broken::Format { .. } => t!("commits.why.format"),
+        Broken::Format { types, .. } => {
+            let form = if types.len() == 1 { "one" } else { "other" };
+            let key = format!("commits.why.format.{form}");
+            t!(key, types = types.join(", "))
+        }
         Broken::Unsquashed { .. } => t!("commits.why.unsquashed"),
         Broken::TooManyFiles { files, max } => t!("commits.why.files", files = files, max = max),
         Broken::ProtectedBranch { branch } => t!("commits.why.protected", branch = branch),

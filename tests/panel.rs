@@ -869,3 +869,256 @@ fn reglas_externas_avisan_en_la_barra_lateral() {
     });
     assert!(!comun::has(&app, notice));
 }
+
+#[test]
+fn reglas_lo_escrito_en_una_excepcion_no_sale_de_ella() {
+    let text = r#"{"types": ["fix"], "protectedBranches": {"main": true}}"#;
+    let shared = file::parse(text).unwrap().shared;
+    for (row, field, typed) in [(1, "Nuevo tipo", "perf"), (3, "Otra rama", "release")] {
+        for leave in ["Apagar en api", "Usar el del workspace"] {
+            let (dir, mut screen) = with_rules(text);
+            click(&mut screen, "Cambiar excepciones");
+            press(&mut screen, "Cambiar en api", row);
+            retype(&mut screen, field, typed);
+            click(&mut screen, leave);
+            // El pie no está en las excepciones de una ventana baja: se guarda con el teclado.
+            screen.key_press_modifiers(Modifiers::COMMAND, Key::S);
+            screen.run_steps(3);
+            let saved = rules(&dir);
+            assert_eq!(saved.shared, shared, "{field}, {leave}");
+            let api = saved.for_repo("api");
+            if leave == "Apagar en api" {
+                let off = if row == 1 {
+                    api.types.is_none()
+                } else {
+                    api.protected_branches.is_none()
+                };
+                assert!(off, "{field}, {leave}: {api:?}");
+            } else {
+                assert_eq!(api, shared, "{field}, {leave}");
+            }
+            assert!(screen.state_mut().panel.ask_to_close(), "{field}, {leave}");
+        }
+    }
+}
+
+const SETTING_CHANGED: &str = "Este ajuste cambió mientras lo editabas";
+const RULES_CHANGED: &str = "Las reglas cambiaron mientras las editabas";
+
+/// Cambia el máximo y la firma de los PR, sin guardar.
+fn edit_max_and_prs(screen: &mut Screen) {
+    retype(screen, "Máximo de archivos", "99");
+    press(screen, "Ninguna", 0);
+}
+
+/// La firma de los PR que hay en los ajustes compartidos.
+fn pr_signature(dir: &TempDir) -> Option<String> {
+    let text = fs::read_to_string(dir.path().join("mi-workspace/.claude/settings.json"));
+    let value: serde_json::Value = serde_json::from_str(&text.ok()?).unwrap();
+    value["attribution"]["pr"].as_str().map(str::to_owned)
+}
+
+fn write_pr_signature(dir: &TempDir, text: &str) {
+    let settings = dir.path().join("mi-workspace/.claude/settings.json");
+    write(
+        &settings,
+        &format!(r#"{{"attribution": {{"pr": "{text}"}}}}"#),
+    );
+}
+
+#[test]
+fn reglas_dejar_la_mia_fuerza_solo_lo_que_se_mostro() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    let theirs = PROPOSAL.replace("20", "7");
+    edit_max_and_prs(&mut screen);
+    write_rules(&dir, &theirs);
+    write_pr_signature(&dir, "ajena");
+    click(&mut screen, "Guardar");
+    assert!(shows(&screen, RULES_CHANGED));
+
+    // La firma de los PR no se había mostrado: tiene su propio conflicto, y nada se escribe.
+    click(&mut screen, "Dejar la mía");
+    assert!(shows(&screen, SETTING_CHANGED));
+    assert_eq!(read(&dir, file::PATH), theirs);
+    assert_eq!(pr_signature(&dir).as_deref(), Some("ajena"));
+
+    // Lo mostrado volvió a cambiar: se muestra otra vez.
+    write_pr_signature(&dir, "otra");
+    click(&mut screen, "Dejar la mía");
+    assert!(shows(&screen, SETTING_CHANGED));
+    assert_eq!(pr_signature(&dir).as_deref(), Some("otra"));
+
+    click(&mut screen, "Dejar la mía");
+    assert_eq!(rules(&dir).shared.max_files, number(99));
+    assert_eq!(pr_signature(&dir).as_deref(), Some(""));
+}
+
+#[test]
+fn reglas_si_lo_mostrado_vuelve_a_cambiar_no_se_pisa() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    retype(&mut screen, "Máximo de archivos", "99");
+    write_rules(&dir, &PROPOSAL.replace("20", "7"));
+    click(&mut screen, "Guardar");
+    let again = PROPOSAL.replace("20", "8");
+    write_rules(&dir, &again);
+    click(&mut screen, "Dejar la mía");
+    assert!(shows(&screen, "El máximo pasa de 20 a 8 archivos."));
+    assert_eq!(read(&dir, file::PATH), again);
+    click(&mut screen, "Dejar la mía");
+    assert_eq!(rules(&dir).shared.max_files, number(99));
+}
+
+#[test]
+fn reglas_dejar_la_del_archivo_conserva_lo_demas() {
+    // Chocan las reglas: la firma de los PR sigue editada.
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    edit_max_and_prs(&mut screen);
+    write_rules(&dir, &PROPOSAL.replace("20", "7"));
+    click(&mut screen, "Guardar");
+    click(&mut screen, "Dejar la del archivo");
+    click(&mut screen, "Aceptar el cambio");
+    click(&mut screen, "Guardar");
+    assert_eq!(rules(&dir).shared.max_files, number(7));
+    assert_eq!(pr_signature(&dir).as_deref(), Some(""));
+
+    // Choca la atribución: el máximo sigue editado.
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    edit_max_and_prs(&mut screen);
+    write_pr_signature(&dir, "ajena");
+    click(&mut screen, "Guardar");
+    click(&mut screen, "Dejar la del archivo");
+    click(&mut screen, "Guardar");
+    assert_eq!(rules(&dir).shared.max_files, number(99));
+    assert_eq!(pr_signature(&dir).as_deref(), Some("ajena"));
+}
+
+#[test]
+fn reglas_activar_conserva_la_firma_propia() {
+    let dir = workspace();
+    let own = r#"{"attribution": {"commit": "Hecho por el equipo"}}"#;
+    write(&dir.path().join("mi-workspace/.claude/settings.json"), own);
+    let mut screen = open(&dir, Section::Rules);
+    assert!(!shows(&screen, "Quitar la firma de los agentes"));
+    click(&mut screen, "Activar reglas");
+    assert_eq!(read(&dir, ".claude/settings.json"), own);
+    let mut expected = RuleSet::proposed();
+    expected.signature = None;
+    assert_eq!(rules(&dir).shared, expected);
+}
+
+/// Impide escribir el archivo de reglas: ocupa el nombre de la copia con que se reemplaza.
+fn block_rules(dir: &TempDir) -> std::path::PathBuf {
+    let name = format!("rules.json.repodeck-{}", std::process::id());
+    let blocker = rules_file(dir).with_file_name(name);
+    fs::create_dir_all(&blocker).unwrap();
+    blocker
+}
+
+fn settings_text(dir: &TempDir) -> Option<String> {
+    fs::read_to_string(dir.path().join("mi-workspace/.claude/settings.json")).ok()
+}
+
+#[test]
+fn reglas_si_no_se_escriben_la_atribucion_queda_como_estaba() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    let before = settings_text(&dir);
+    edit_max_and_prs(&mut screen);
+    let blocker = block_rules(&dir);
+    click(&mut screen, "Guardar");
+    assert!(shows(&screen, "No pudimos guardar"));
+    assert_eq!(settings_text(&dir), before);
+    fs::remove_dir(blocker).unwrap();
+    click(&mut screen, "Guardar");
+    assert_eq!(rules(&dir).shared.max_files, number(99));
+    assert_eq!(pr_signature(&dir).as_deref(), Some(""));
+
+    // Al activar, lo editado antes de los PR y el enlace no se descarta.
+    let dir = workspace();
+    let mut screen = open(&dir, Section::Rules);
+    let before = settings_text(&dir);
+    click(&mut screen, "No incluir");
+    let blocker = block_rules(&dir);
+    click(&mut screen, "Activar reglas");
+    assert!(shows(&screen, "No pudimos guardar"));
+    assert!(shows(&screen, "Propuesta para empezar"));
+    assert_eq!(settings_text(&dir), before);
+    fs::remove_dir(blocker).unwrap();
+    click(&mut screen, "Guardar");
+    let settings = settings_text(&dir).unwrap();
+    assert!(settings.contains("\"sessionUrl\": false"), "{settings}");
+    assert!(!settings.contains("\"commit\""), "{settings}");
+    assert!(!rules_file(&dir).exists());
+}
+
+#[test]
+fn reglas_la_nota_avisa_si_tambien_cambio_la_atribucion() {
+    let later = "Vale para las sesiones que abras desde ahora.";
+    let (_dir, mut screen) = with_rules(PROPOSAL);
+    retype(&mut screen, "Máximo de archivos", "99");
+    click(&mut screen, "Guardar");
+    assert!(shows(&screen, "Guardado") && !shows(&screen, later));
+    edit_max_and_prs(&mut screen);
+    retype(&mut screen, "Máximo de archivos", "98");
+    click(&mut screen, "Guardar");
+    assert!(shows(&screen, "Guardado") && shows(&screen, later));
+}
+
+#[test]
+fn reglas_sin_la_regla_y_sin_firma_de_claude_se_dice() {
+    let quiet = "Claude Code no firma. Los demás agentes sí pueden.";
+    for settings in [
+        r#"{"attribution": {"commit": ""}}"#,
+        r#"{"includeCoAuthoredBy": false}"#,
+    ] {
+        let dir = workspace();
+        write(
+            &dir.path().join("mi-workspace/.claude/settings.json"),
+            settings,
+        );
+        write_rules(&dir, r#"{"maxFiles": 20}"#);
+        let mut screen = open(&dir, Section::Rules);
+        assert!(shows(&screen, quiet), "{settings}");
+        click(&mut screen, "Quitarla");
+        assert!(!shows(&screen, quiet), "{settings}");
+    }
+}
+
+fn is_focused(screen: &Screen, label: &str) -> bool {
+    screen.get_by_label(label).accesskit_node().is_focused()
+}
+
+#[test]
+fn reglas_el_foco_sigue_a_las_excepciones() {
+    let text = r#"{"types": ["fix", "feat"], "protectedBranches": {"others": ["a", "b"]}}"#;
+    let (_dir, mut screen) = with_rules(text);
+    click(&mut screen, "Quitar fix");
+    assert!(is_focused(&screen, "Nuevo tipo"));
+    click(&mut screen, "Quitar a");
+    assert!(is_focused(&screen, "Otra rama"));
+
+    click(&mut screen, "Cambiar excepciones");
+    assert!(is_focused(&screen, "Volver a las reglas"));
+    screen.key_press(Key::Escape);
+    screen.run_steps(4);
+    assert!(screen.state().request.is_none() && !screen.state().panel.is_leaving());
+    assert!(is_focused(&screen, "Cambiar excepciones"));
+
+    click(&mut screen, "Cambiar excepciones");
+    click(&mut screen, "Volver a las reglas");
+    assert!(is_focused(&screen, "Cambiar excepciones"));
+}
+
+#[test]
+fn reglas_un_nombre_largo_se_corta_y_se_puede_quitar() {
+    let long = "a".repeat(90);
+    let text = format!(r#"{{"types": ["{long}"], "protectedBranches": {{"others": ["{long}"]}}}}"#);
+    let dir = workspace();
+    write_rules(&dir, &text);
+    let width = 488.0;
+    let screen = open_sized(&dir, Section::Rules, [width, 1400.0]);
+    let remove = format!("Quitar {long}");
+    for button in screen.get_all_by_label(&remove) {
+        let rect = button.accesskit_node().bounding_box().unwrap();
+        assert!(rect.x1 <= f64::from(width), "llega a {}", rect.x1);
+    }
+}

@@ -197,23 +197,29 @@ impl Row<'_> {
             colors().strong,
             width,
         );
-        let detail = match self.warning {
-            Some(warning) => style::warned(ui, self.detail, warning, width),
-            None => style::line(
-                ui,
-                self.detail,
-                FontId::proportional(14.0),
-                colors().text,
-                width,
-            ),
+        let (detail, is_cut) = match self.warning {
+            Some(warning) => {
+                let warning = (warning, colors().warning_on(self.on));
+                style::warned(ui, self.detail, warning, width)
+            }
+            None => {
+                let font = FontId::proportional(14.0);
+                let line = style::line(ui, self.detail, font, colors().text, width);
+                let is_cut = line.elided;
+                (line, is_cut)
+            }
         };
         let top = rect.center().y - (title.size().y + detail.size().y) / 2.0;
         ui.painter()
             .galley(pos2(left, top), title.clone(), colors().strong);
         ui.painter()
             .galley(pos2(left, top + title.size().y), detail, colors().text);
-        if title.elided {
-            return response.on_hover_text(self.title);
+        if title.elided || is_cut {
+            let mut full = format!("{}\n{}", self.title, self.detail);
+            if let Some(warning) = self.warning {
+                full = format!("{full} · {warning}");
+            }
+            return response.on_hover_text(full);
         }
         response
     }
