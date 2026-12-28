@@ -134,7 +134,7 @@
 - **Do**: Escribir la página de la función con sus límites, actualizar lo que hoy nombra «Atribución», sumar las capturas y pasar los tableros aprobados a «App hoy».
 - **Acceptance**: La documentación describe lo que la app hace y cada ejemplo funciona. Cada tablero coincide con su captura.
 - **Verify**: correr cada ejemplo y `cargo test --test capturas -- --ignored`
-- **Notes**: Los ejemplos de `docs/reglas-commits.md` se corrieron con el programa en repos reales. Los 11 tableros están en «App hoy», con su versión en inglés (versión 1798467332-7839 del diseño). `ReglasGitAnterior` y `ReglasRechazo` no tienen captura: se compararon con el código. Clean-code: 0 hits · close calls: none
+- **Notes**: Los ejemplos de `docs/reglas-commits.md` se corrieron con el programa en repos reales. Los 11 tableros están en «App hoy», con su versión en inglés (versión 1798470091-a571 del diseño). `ReglasGitAnterior` y `ReglasRechazo` no tienen captura: se compararon con el código. Clean-code: 0 hits · close calls: none
 
 ---
 
