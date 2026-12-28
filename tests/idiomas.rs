@@ -12,9 +12,10 @@ use eframe::egui::{self, Key, Rect, accesskit::Role, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
+use repodeck::services::accepted_rules::AcceptedRules;
 
 use comun::github::Computer;
-use comun::{Saved, app, click, contents, expect, git, has, on_screen, origin};
+use comun::{Saved, app, app_with, click, contents, expect, git, has, on_screen, origin};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 const MIN_SIZE: [f32; 2] = [760.0, 460.0];
@@ -175,7 +176,7 @@ fn the_github_screens_are_translated_and_fit() {
         git(&root, &["init", "-q"]);
         let open = |saved: &Saved, root: Option<&Path>| {
             let root = root.map(Path::to_owned);
-            comun::app_with(saved, root, MIN_SIZE, computer.environment())
+            app_with(saved, root, MIN_SIZE, computer.environment())
         };
         let check = |harness: &mut Harness<'_, App>, keys: &[&str]| {
             harness.run_steps(8);
@@ -502,4 +503,29 @@ fn buttons_fit_at_the_minimum_size() {
             &own(&harness, &["confirm.cancel", "new_agent.start"]),
         );
     }
+}
+
+#[test]
+fn the_rules_keep_the_language_in_view_and_the_git_notice_follows_it() {
+    let _lock = one_at_a_time();
+    let computer = Computer::new();
+    computer.program("git", "echo git version 2.43.0");
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    fs::create_dir_all(root.join(".repodeck")).unwrap();
+    fs::write(root.join(".repodeck/rules.json"), r#"{"maxFiles": 2}"#).unwrap();
+    let accepted = AcceptedRules::new(computer.path("datos"));
+    let saved = Saved::with_language("es");
+    let mut harness = app_with(&saved, Some(root), SIZE, computer.environment());
+    harness.run_steps(3);
+    assert_eq!(accepted.language().unwrap().as_deref(), Some("es"));
+
+    pick(&mut harness, "English");
+    harness.run_steps(3);
+    assert_eq!(accepted.language().unwrap().as_deref(), Some("en"));
+
+    click(&mut harness, "Open a shell in the workspace");
+    expect(&mut harness, "Update Git to use the rules");
+    assert!(has(&harness, "You have version 2.43 and 2.54 is needed"));
+    assert_no_spanish(&harness);
 }

@@ -8,15 +8,21 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use comun::contents;
-use comun::reglas::{Guarded, Hooked, empty, plain};
+use comun::reglas::{Guarded, Hooked, empty, plain, real_git};
 use comun::repos::text;
+use comun::taller::Setup;
+use comun::{Saved, app_with, click, contents, expect, has, on_screen, start_agent, wait};
+use eframe::egui::Key;
+use eframe::egui::accesskit::Role;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use repodeck::app::App;
 use repodeck::core::config_file::SaveError;
 use repodeck::core::rules::Rules;
 use repodeck::core::rules::file;
 use repodeck::core::workspace::Workspace;
 use repodeck::services::accepted_rules::{AcceptedRules, State};
-use repodeck::services::guard;
+use repodeck::services::guard::{self, Guard};
 use repodeck::services::publish;
 
 /// Los dos, en el orden en que tienen que correr.
@@ -189,6 +195,18 @@ fn archivo_las_primeras_reglas_rigen_de_inmediato() {
     assert_eq!(shared.open(), State::InForce(rules(TWENTY)));
     shared.write(FIFTY);
     assert_eq!(shared.read(), pending(TWENTY, FIFTY));
+}
+
+#[test]
+fn archivo_con_los_tipos_en_otro_orden_no_pide_aceptar_y_conserva_el_suyo() {
+    let ws = Guarded::new(Some(r#"{"types": ["feat", "fix"]}"#));
+    ws.accepted().open(&ws.root).unwrap();
+    ws.write_rules(r#"{"types": ["fix", "feat"]}"#);
+    let state = ws.accepted().read(&ws.root).unwrap().state;
+    let State::InForce(rules) = state else {
+        panic!("{state:?}");
+    };
+    assert_eq!(*rules.shared.types.unwrap(), ["fix", "feat"]);
 }
 
 #[test]
@@ -418,7 +436,7 @@ fn commit_sin_formato_no_se_crea_y_dice_por_que() {
         said,
         "RepoDeck no creó el commit: el mensaje no tiene la forma tipo: descripción.\n\n\
          Tu mensaje:  agrega moneda a los pedidos\n\
-         Tipos:       chore, feat, fix\n\
+         Tipos:       feat, fix, chore\n\
          Ejemplo:     feat: agrega el total a los pedidos\n"
     );
     assert_eq!(head(&ws.api), before);
@@ -554,6 +572,24 @@ fn commit_de_un_merge_solo_responde_por_la_rama_y_la_firma() {
     let said = ws.rejected(&ws.api, &["merge", "-q", "--no-ff", "--no-edit", "otra"]);
     assert!(said.contains("la rama main está protegida"), "{said}");
     plain(&ws.api, &["merge", "--abort"]);
+}
+
+#[test]
+fn commit_corregido_de_un_merge_se_acepta() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.api, &["switch", "-q", "-c", "otra", "main"]);
+    unchecked(&ws.api, &["z"], "chore: antes");
+    plain(&ws.api, &["switch", "-q", "trabajo"]);
+    ws.ok(&ws.api, &["merge", "-q", "--no-ff", "--no-edit", "otra"]);
+    // Ya sin `MERGE_HEAD`, con el título que Git le puso.
+    ws.ok(&ws.api, &["commit", "-q", "--amend", "--no-edit"]);
+    ws.rejected(&ws.api, &["commit", "-q", "--amend", "-m", "sin forma"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo"]);
+
+    // Sin un merge debajo, ese título no basta.
+    ws.stage(&ws.api, &["a"]);
+    ws.ok(&ws.api, &["commit", "-qm", "feat: x"]);
+    ws.rejected(&ws.api, &["commit", "-q", "--amend", "-m", "Merge a mano"]);
 }
 
 #[test]
@@ -765,7 +801,7 @@ fn subida_detiene_y_nombra_lo_que_entro_sin_revisar() {
         format!("{picked} sin forma: {why}"),
         format!("{many} feat: tres: lleva 3 archivos y el máximo es 2"),
         format!("{reverted} Revert \"feat: tres\": lleva 3 archivos y el máximo es 2"),
-        "Tipos: chore, feat, fix".to_owned(),
+        "Tipos: feat, fix, chore".to_owned(),
     ] {
         assert!(said.contains(&line), "falta {line:?} en {said}");
     }
@@ -875,4 +911,320 @@ fn subida_con_las_reglas_rotas_sin_aceptadas_se_detiene() {
         said.starts_with("RepoDeck no subió nada: no puede leer"),
         "{said}"
     );
+}
+
+/// Lo que se abre desde la app, con un Git que hace cumplir las reglas o con uno que no.
+const FORMAT: &str = r#"{"types": ["feat"]}"#;
+const AGENT: &str = "Actualiza Git para abrir un agente";
+const SHELL_BUTTON: &str = "Abrir una terminal en el workspace";
+const SHELL_ROW: &str = "Terminal. todo el workspace";
+
+/// El computador de la persona usa el Git de las pruebas.
+fn new_git(setup: &Setup) {
+    let git = real_git();
+    let run = format!("exec '{}' \"$@\"", git.display());
+    setup.computer.program("git", &run);
+}
+
+/// O uno que dice ser anterior.
+fn old_git(setup: &Setup) {
+    setup.computer.program("git", "echo git version 2.43.0");
+}
+
+/// Un workspace con `api`, con estas reglas o sin ellas, antes de abrirlo.
+fn taller(rules: Option<&str>) -> (Setup, PathBuf) {
+    let setup = Setup::new();
+    new_git(&setup);
+    let root = setup.workspace("ws", &["api"]);
+    if let Some(rules) = rules {
+        fs::create_dir_all(root.join(".repodeck")).unwrap();
+        fs::write(root.join(file::PATH), rules).unwrap();
+    }
+    (setup, root)
+}
+
+fn accepted(setup: &Setup) -> AcceptedRules {
+    AcceptedRules::new(setup.computer.path("datos"))
+}
+
+/// Como al activarlas en Configurar.
+fn activate(setup: &Setup, root: &Path) {
+    let accepted = accepted(setup);
+    let shown = accepted.read(root).unwrap();
+    accepted.save(root, &shown, &rules(FORMAT)).unwrap();
+}
+
+fn wait_for_file(harness: &mut Harness<'_, App>, path: &Path) -> String {
+    let written = wait(|| {
+        harness.step();
+        fs::read_to_string(path).is_ok_and(|text| !text.is_empty())
+    });
+    assert!(
+        written,
+        "falta {}: {:#?}",
+        path.display(),
+        on_screen(harness)
+    );
+    fs::read_to_string(path).unwrap()
+}
+
+fn gone(harness: &mut Harness<'_, App>, label: &str) {
+    let gone = wait(|| {
+        harness.step();
+        !has(harness, label)
+    });
+    assert!(gone, "sigue «{label}»");
+}
+
+/// Lo que hace un agente abierto en `api` al intentar un commit sin formato.
+fn agent_commits(setup: &Setup, harness: &mut Harness<'_, App>) -> String {
+    setup.order(
+        "api",
+        "corre git commit --allow-empty -qm 'sin forma'; echo fin",
+    );
+    wait_for_file(harness, &setup.computer.path("salida-api"))
+}
+
+#[test]
+fn terminal_abierta_antes_de_activar_las_reglas_tambien_las_cumple() {
+    let (setup, root) = taller(None);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    click(&mut harness, SHELL_BUTTON);
+    expect(&mut harness, SHELL_ROW);
+    harness.run_steps(5);
+    activate(&setup, &root);
+    let head = head(&root.join("api"));
+
+    let said = agent_commits(&setup, &mut harness);
+    assert!(said.contains("tipo: descripción"), "{said}");
+
+    // La terminal quedó a la vista, con el teclado.
+    click(&mut harness, SHELL_ROW);
+    let commit = format!(
+        "'{}' -C api commit --allow-empty -qm 'sin forma' 2> salida; echo fin >> salida; mv salida listo",
+        real_git().display()
+    );
+    harness.event(eframe::egui::Event::Text(commit));
+    harness.key_press(Key::Enter);
+    let said = wait_for_file(&mut harness, &root.join("listo"));
+    assert!(said.contains("tipo: descripción"), "{said}");
+    assert_eq!(self::head(&root.join("api")), head);
+}
+
+#[test]
+fn terminal_de_un_script_cumple_y_el_repo_queda_sin_cambios() {
+    let (setup, root) = taller(Some(FORMAT));
+    let script = "git -C api commit --allow-empty -qm 'sin forma' 2> salida; echo fin >> salida; mv salida listo\n";
+    fs::write(root.join("repos.sh"), script).unwrap();
+    let repo = root.join("api");
+    let state = || {
+        let config = fs::read_to_string(repo.join(".git/config")).unwrap();
+        let hooks = contents(&repo.join(".git/hooks"));
+        (
+            config,
+            hooks,
+            head(&repo),
+            text(&repo, &["status", "--porcelain"]),
+        )
+    };
+    let before = state();
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Pull");
+    let said = wait_for_file(&mut harness, &root.join("listo"));
+    assert!(said.contains("tipo: descripción"), "{said}");
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn terminal_conserva_lo_que_la_persona_pasa_por_variables() {
+    let (setup, root) = taller(Some(FORMAT));
+    setup
+        .computer
+        .shell("export GIT_CONFIG_KEY_0=core.abbrev GIT_CONFIG_VALUE_0=12; ");
+    let mut environment = setup.computer.environment();
+    let data = setup.computer.path("datos");
+    let program = env!("CARGO_BIN_EXE_repodeck");
+    environment.guard = Guard::new(program, data, Some("1".into()));
+    let saved = Saved::with_language("es");
+    let mut harness = app_with(&saved, Some(root), [1280.0, 800.0], environment);
+    start_agent(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    setup.order(
+        "api",
+        "corre git config core.abbrev; git commit --allow-empty -qm 'sin forma'",
+    );
+    let said = wait_for_file(&mut harness, &setup.computer.path("salida-api"));
+    assert!(said.starts_with("12\n"), "{said}");
+    assert!(said.contains("tipo: descripción"), "{said}");
+}
+
+#[test]
+fn terminal_de_iniciar_sesion_no_recibe_las_reglas() {
+    let (setup, root) = taller(Some(FORMAT));
+    let seen = setup.computer.path("env-sesion");
+    setup.computer.shell(&format!(
+        "case \"$*\" in *'auth login'*) env > '{}';; esac; ",
+        seen.display()
+    ));
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Agregar repo");
+    click(&mut harness, "Conectar con GitHub");
+    let variables = wait_for_file(&mut harness, &seen);
+    // Lo que la persona ya tuviera en su entorno sí llega.
+    for name in ["hook.repodeck", guard::ROOT_VAR, guard::DATA_VAR] {
+        assert!(!variables.contains(name), "{name}");
+    }
+}
+
+#[test]
+fn terminal_con_git_anterior_no_abre_un_agente_hasta_que_alcanza() {
+    let (setup, root) = taller(Some(FORMAT));
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", Some("api"));
+    expect(&mut harness, AGENT);
+    for text in [
+        "Las reglas de este workspace lo necesitan. Tampoco se pueden correr scripts.",
+        "Tienes la versión 2.43 y hace falta la 2.54",
+        "Puedes actualizar desde una terminal. Ahí las reglas no rigen.",
+    ] {
+        assert!(has(&harness, text), "{text}: {:#?}", on_screen(&harness));
+    }
+    let (system, other) = if cfg!(target_os = "macos") {
+        ("brew install git", "Depende de tu distribución.")
+    } else {
+        ("Depende de tu distribución.", "brew install git")
+    };
+    assert!(has(&harness, system) && !has(&harness, other));
+
+    // Sigue sin alcanzar.
+    click(&mut harness, "Volver a revisar");
+    harness.run_steps(5);
+    assert!(has(&harness, AGENT));
+    assert!(!setup.computer.path("opened").exists());
+
+    new_git(&setup);
+    click(&mut harness, "Volver a revisar");
+    let arguments = setup.arguments(&mut harness, "api", 1);
+    assert!(arguments.contains(&"hola".to_owned()), "{arguments:?}");
+    gone(&mut harness, AGENT);
+}
+
+#[test]
+fn terminal_con_git_anterior_se_abre_despues_del_aviso() {
+    let (setup, root) = taller(Some(FORMAT));
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    let title = "Actualiza Git para correr el script";
+    click(&mut harness, "Pull");
+    expect(&mut harness, title);
+    harness.key_press(Key::Escape);
+    gone(&mut harness, title);
+    assert!(!has(&harness, "repos.sh pull. todo el workspace"));
+
+    let title = "Actualiza Git para usar las reglas";
+    click(&mut harness, SHELL_BUTTON);
+    expect(&mut harness, title);
+    assert!(!has(&harness, SHELL_ROW));
+    harness.run_steps(3);
+    // El teclado parte en «Abrir una terminal».
+    harness.key_press(Key::Enter);
+    expect(&mut harness, SHELL_ROW);
+    gone(&mut harness, title);
+}
+
+#[test]
+fn terminal_y_script_pedidos_seguidos_se_abren_los_dos() {
+    let (setup, root) = taller(Some(FORMAT));
+    fs::write(root.join("repos.sh"), "echo fin > listo\n").unwrap();
+    // Los dos se piden antes de saber la versión.
+    let slow = format!("sleep 1; exec '{}' \"$@\"", real_git().display());
+    setup.computer.program("git", &slow);
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Pull");
+    click(&mut harness, SHELL_BUTTON);
+    expect(&mut harness, SHELL_ROW);
+    wait_for_file(&mut harness, &root.join("listo"));
+}
+
+#[test]
+fn terminal_con_git_anterior_y_sin_reglas_todo_sigue_igual() {
+    let (setup, root) = taller(None);
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    assert!(!has(&harness, AGENT));
+}
+
+#[test]
+fn terminal_con_una_version_ilegible_o_reglas_rotas_tambien_avisa() {
+    let (setup, root) = taller(Some("{,"));
+    setup.computer.program("git", "exit 1");
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "", None);
+    expect(&mut harness, AGENT);
+    let said = "No se pudo leer tu versión y hace falta la 2.54";
+    assert!(has(&harness, said), "{:#?}", on_screen(&harness));
+    click(&mut harness, "Cerrar");
+    gone(&mut harness, AGENT);
+}
+
+#[test]
+fn terminal_con_git_anterior_no_reinicia_un_agente() {
+    let (setup, root) = taller(Some(FORMAT));
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", None);
+    setup.arguments(&mut harness, "ws", 1);
+    old_git(&setup);
+    click(&mut harness, "Reiniciar");
+    harness.run_steps(3);
+    harness
+        .get_all_by_label("Reiniciar")
+        .last()
+        .unwrap()
+        .click();
+    expect(&mut harness, AGENT);
+}
+
+#[test]
+fn terminal_del_asistente_tambien_espera_un_git_que_alcance() {
+    let (setup, root) = taller(Some(FORMAT));
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Configurar");
+    click(&mut harness, "Skills");
+    click(&mut harness, "Crear con Claude");
+    let field = "¿Qué quieres enseñarle a Claude?";
+    let role = Role::MultilineTextInput;
+    expect(&mut harness, field);
+    harness.get_by_role_and_label(role, field).focus();
+    harness.run_steps(2);
+    let input = harness.get_by_role_and_label(role, field);
+    input.type_text("una skill");
+    harness.run_steps(2);
+    click(&mut harness, "Conversar con Claude");
+    expect(&mut harness, AGENT);
+    assert!(!setup.computer.path("opened").exists());
+
+    new_git(&setup);
+    click(&mut harness, "Volver a revisar");
+    let variables = wait_for_file(&mut harness, &setup.computer.path("env-ws"));
+    assert!(variables.contains(guard::ROOT_VAR), "{variables}");
+}
+
+#[test]
+fn terminal_anota_las_reglas_y_el_idioma_al_abrir() {
+    let (setup, root) = taller(None);
+    let mut harness = setup.open(&root);
+    harness.run_steps(3);
+    let accepted = accepted(&setup);
+    assert_eq!(accepted.language().unwrap().as_deref(), Some("es"));
+    // Lo que llega después de abrirlo es un cambio externo.
+    fs::create_dir_all(root.join(".repodeck")).unwrap();
+    fs::write(root.join(file::PATH), FORMAT).unwrap();
+    let state = accepted.read(&root).unwrap().state;
+    assert!(matches!(state, State::Pending { .. }), "{state:?}");
 }

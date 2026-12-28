@@ -15,6 +15,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
 use repodeck::core::profile::Profile;
 use repodeck::services::accepted_rules::AcceptedRules;
+use repodeck::services::guard::Guard;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
@@ -171,6 +172,7 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     accepted.set_language("es").unwrap();
     let mut environment = computer.environment();
     environment.data_file = Some(dir.path().join("datos/app.ron"));
+    environment.guard = Guard::new("repodeck", dir.path().join("datos"), None);
     let mut harness = open(&saved, environment);
     click(&mut harness, "Ajustes de Ana");
     click(&mut harness, DELETE);

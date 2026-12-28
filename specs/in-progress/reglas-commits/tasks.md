@@ -61,14 +61,14 @@
 
 ## T6 — Las terminales del workspace reciben las reglas
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R8, R9, R13, E9
-- **Files**: `src/services/guard.rs`, `src/app/mod.rs`, `src/ui/preferences.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/draft_session.rs`, `src/features/work/workbench.rs`, `tests/reglas.rs`
+- **Files**: `src/services/guard.rs`, `src/app/mod.rs`, `src/ui/preferences.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/draft_session.rs`, `src/features/work/workbench.rs`, `src/features/work/git_gate.rs`, `src/features/panel/mod.rs`, `tests/reglas.rs`
 - **Do**: Anotar las reglas al abrir un workspace y el idioma al elegirlo, pasar las variables en los cinco lugares y comprobar la versión de Git antes de abrir un agente o un script.
 - **Acceptance**: Lo abierto antes de activar las reglas también las cumple. La terminal de inicio de sesión en GitHub no las recibe. Los ajustes que la persona ya pasaba por `GIT_CONFIG_COUNT` se conservan. El repo queda sin cambios.
 - **Verify**: `cargo test --test reglas terminal_`
-- **Notes**: —
+- **Notes**: `Guard::spawn` es la única forma de abrir una terminal de un workspace, y `tests/arquitectura.rs` lo exige. También `src/features/work/git_gate.rs` (aviso de R13) y la espera del asistente en `src/features/panel/`. Límite: al cerrar el aviso se pierde el pedido escrito. Clean-code: 0 hits · close calls: none
 
 ## T7 — La sección «Reglas»
 

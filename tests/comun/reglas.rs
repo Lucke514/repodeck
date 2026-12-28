@@ -30,6 +30,14 @@ pub fn require_git() {
     );
 }
 
+/// El Git con que corren las pruebas, por su ruta: un shell de la persona puede preferir otro.
+pub fn real_git() -> PathBuf {
+    require_git();
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut found = std::env::split_paths(&path).map(|dir| dir.join("git"));
+    found.find(|git| git.is_file()).unwrap()
+}
+
 /// Un repo con un commit y su remoto, con hooks propios que anotan que corrieron.
 pub struct Hooked {
     pub dir: tempfile::TempDir,
