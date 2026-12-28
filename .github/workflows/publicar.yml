@@ -125,7 +125,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo build --locked --example signing
+      - run: cargo build --locked -p signing
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -135,7 +135,7 @@ jobs:
       - name: Firmar
         env:
           REPODECK_SIGNING_KEY: ${{ secrets.REPODECK_SIGNING_KEY }}
-        run: target/debug/examples/signing sign dist/*.tar.gz
+        run: target/debug/signing sign dist/*.tar.gz
       # Un borrador no se ve: la versión aparece recién cuando tiene todos sus archivos.
       - name: Preparar el borrador
         run: |

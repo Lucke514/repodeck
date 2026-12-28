@@ -1,10 +1,11 @@
 //! La llave con que se firma cada versión de RepoDeck.
 //!
-//!     cargo run --example signing -- new-key <archivo>
-//!     REPODECK_SIGNING_KEY=… cargo run --example signing -- sign <archivo.tar.gz>…
+//!     cargo run -p signing -- new-key <archivo>
+//!     REPODECK_SIGNING_KEY=… cargo run -p signing -- sign <archivo.tar.gz>…
 //!
-//! `new-key` guarda la llave privada en el archivo y la pública en `release-key.pub`. La privada no
-//! se sube al repo ni se comparte. `sign` lo usa la publicación en GitHub Actions.
+//! Se corre desde la raíz del repo. `new-key` guarda la llave privada en el archivo y la pública en
+//! `release-key.pub`. La privada no se sube al repo ni se comparte. `sign` lo usa la publicación en
+//! GitHub Actions.
 
 use std::error::Error;
 use std::fs::{self, File};

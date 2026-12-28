@@ -46,7 +46,7 @@ dueña del repo. Corre todo en la raíz de tu copia de RepoDeck.
 **1. Crear la llave que firma.** La privada queda en tu carpeta personal; la pública, en `release-key.pub`.
 
 ```bash
-cargo run --example signing -- new-key ~/repodeck-llave.txt
+cargo run -p signing -- new-key ~/repodeck-llave.txt
 ```
 
 Respalda `~/repodeck-llave.txt` en tu gestor de contraseñas. No lo subas ni se lo pases a nadie. Si se pierde, quienes ya
