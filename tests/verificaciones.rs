@@ -17,6 +17,7 @@ use std::time::{Duration, SystemTime};
 
 use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
+use comun::reglas::real_git;
 use comun::taller::Setup;
 use comun::{app_with, click, expect, git, has, on_screen, origin, start_agent, wait};
 use eframe::egui::{self, Context};
@@ -25,8 +26,10 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::checks::{self, Check, Checks, Mistake};
 use repodeck::core::profile::Profile;
+use repodeck::core::rules::file as rules;
 use repodeck::features::verification::{Summary, Verification};
 use repodeck::services::accepted_checks::{AcceptedChecks, State, Unknown};
+use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::check_run::{self, CheckRun, End};
 use repodeck::services::fingerprint;
 use repodeck::services::guard;
@@ -201,7 +204,12 @@ fn identify(repo: &Path) {
 }
 
 fn huella(repo: &Path) -> String {
-    fingerprint::read(repo, LIMIT).unwrap()
+    read(repo, LIMIT).unwrap()
+}
+
+/// La huella, con una terminal que no tiene nada de más.
+fn read(repo: &Path, limit: Duration) -> Option<String> {
+    fingerprint::read(repo, limit, &comun::github::nobody().tools())
 }
 
 /// Cada archivo y enlace bajo `dir`, con lo que tiene.
@@ -356,7 +364,7 @@ fn huella_suma_la_de_cada_repo_que_hay_dentro() {
     let dir = temp();
     let repo = repo(dir.path());
     let alone = huella(&repo);
-    // Uno sin commits, otro dentro de él y un worktree del mismo repo.
+    // Uno sin commits y otro dentro de él.
     let nested = repo.join("dentro :(x)");
     fs::create_dir(&nested).unwrap();
     git(&nested, &["init", "-q"]);
@@ -364,12 +372,9 @@ fn huella_suma_la_de_cada_repo_que_hay_dentro() {
     assert_ne!(empty, alone);
     let deeper = nested.join("mas");
     origin(&deeper);
-    let worktree = repo.join(".claude/worktrees/otra");
-    let path = worktree.to_str().unwrap();
-    git(&repo, &["worktree", "add", "-q", "-b", "otra", path]);
     let mut seen = vec![alone, empty, huella(&repo)];
     assert_eq!(huella(&repo), seen[2], "sin cambios es la misma");
-    for folder in [&nested, &deeper, &worktree] {
+    for folder in [&nested, &deeper] {
         write(&folder.join("nuevo"), "1\n");
         let now = huella(&repo);
         assert!(!seen.contains(&now), "{}", folder.display());
@@ -404,12 +409,77 @@ fn huella_suma_la_de_cada_repo_que_hay_dentro() {
 
     // Si la de uno no se puede saber, tampoco la del que lo contiene.
     write(&deeper.join(".git/config"), "[roto");
-    assert_eq!(fingerprint::read(&repo, LIMIT), None);
+    assert_eq!(read(&repo, LIMIT), None);
 
-    assert_eq!(fingerprint::read(dir.path(), LIMIT), None, "no es un repo");
+    assert_eq!(read(dir.path(), LIMIT), None, "no es un repo");
     let folder = repo.join("sin-clonar");
     fs::create_dir(&folder).unwrap();
-    assert_eq!(fingerprint::read(&folder, LIMIT), None, "no está clonado");
+    assert_eq!(read(&folder, LIMIT), None, "no está clonado");
+}
+
+#[test]
+fn huella_no_cuenta_un_worktree_del_mismo_repo_que_este_dentro() {
+    let dir = temp();
+    let repo = repo(dir.path());
+    let before = huella(&repo);
+    // Los comandos corren en la carpeta principal: lo de otro worktree no lo prueban.
+    for (branch, folder) in [("suelto", "suelto"), ("anotado", "anotado")] {
+        let path = repo.join(".claude/worktrees").join(folder);
+        let path = path.to_str().unwrap();
+        git(&repo, &["worktree", "add", "-q", "-b", branch, path]);
+    }
+    write(&repo.join(".claude/worktrees/suelto/nuevo"), "1\n");
+    assert_eq!(huella(&repo), before);
+    git(&repo, &["add", ".claude/worktrees/anotado"]);
+    write(&repo.join(".claude/worktrees/anotado/nuevo"), "1\n");
+    assert_eq!(huella(&repo), before, "anotado");
+}
+
+#[test]
+fn huella_se_sabe_con_un_archivo_fuera_del_sparse_checkout() {
+    let dir = temp();
+    let repo = repo(dir.path());
+    write(&repo.join("dentro/a"), "a\n");
+    write(&repo.join("fuera/b"), "b\n");
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "dos carpetas"]);
+    git(&repo, &["sparse-checkout", "set", "dentro"]);
+    let before = huella(&repo);
+    write(&repo.join("fuera/nuevo"), "1\n");
+    let changed = huella(&repo);
+    assert_ne!(changed, before);
+    git(&repo, &["add", "--sparse", "fuera/nuevo"]);
+    git(&repo, &["commit", "-qm", "nuevo"]);
+    assert_eq!(huella(&repo), changed, "con commit");
+}
+
+#[test]
+fn huella_se_sabe_con_los_finales_de_linea_que_git_cambiaria() {
+    let dir = temp();
+    let repo = repo(dir.path());
+    git(&repo, &["config", "core.autocrlf", "true"]);
+    git(&repo, &["config", "core.safecrlf", "true"]);
+    let before = huella(&repo);
+    write(&repo.join("unix"), "1\n");
+    assert_ne!(huella(&repo), before);
+}
+
+#[test]
+fn huella_encuentra_el_programa_de_un_filtro_como_la_terminal_de_la_persona() {
+    let dir = temp();
+    let repo = repo(dir.path());
+    // Uno cuya terminal suma al PATH la carpeta del programa.
+    let computer = Computer::new();
+    let extra = computer.path("extra");
+    fs::create_dir(&extra).unwrap();
+    computer.program("../extra/filtro-propio", "cat");
+    computer.shell(&format!("PATH=$PATH:{}; ", extra.display()));
+    git(&repo, &["config", "filter.propio.clean", "filtro-propio"]);
+    git(&repo, &["config", "filter.propio.required", "true"]);
+    write(&repo.join(".gitattributes"), "*.p filter=propio\n");
+    write(&repo.join("a.p"), "1\n");
+    assert!(fingerprint::read(&repo, LIMIT, &computer.tools()).is_some());
+    assert_eq!(read(&repo, LIMIT), None, "con una terminal que no lo tiene");
 }
 
 #[test]
@@ -427,10 +497,10 @@ fn huella_no_se_sabe_con_algo_ilegible() {
     if fs::read(&file).is_ok() {
         return;
     }
-    assert_eq!(fingerprint::read(&repo, LIMIT), None, "un archivo");
+    assert_eq!(read(&repo, LIMIT), None, "un archivo");
     mode(&file, 0o644);
     mode(&folder, 0o000);
-    let found = fingerprint::read(&repo, LIMIT);
+    let found = read(&repo, LIMIT);
     mode(&folder, 0o755);
     assert_eq!(found, None, "una carpeta");
 }
@@ -446,6 +516,11 @@ fn huella_no_corre_hooks_ni_vigilantes() {
     fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
     git(&repo, &["config", "hook.propio.event", "post-index-change"]);
     git(&repo, &["config", "hook.propio.command", &program]);
+    git(
+        &repo,
+        &["config", "hook.con=igual.event", "post-index-change"],
+    );
+    git(&repo, &["config", "hook.con=igual.command", &program]);
     git(&repo, &["config", "core.fsmonitor", &program]);
     git(&repo, &["config", "core.splitIndex", "true"]);
     write(&repo.join("a"), "1\n");
@@ -470,7 +545,7 @@ fn huella_cortada_por_tiempo_no_deja_la_carpeta_temporal() {
     git(&repo, &["config", "filter.lento.clean", &filter]);
     write(&repo.join(".gitattributes"), "*.txt filter=lento\n");
     write(&repo.join("a.txt"), "1\n");
-    let found = fingerprint::read(&repo, Duration::from_secs(5));
+    let found = read(&repo, Duration::from_secs(5));
     fs::remove_file(gate).unwrap();
     assert_eq!(found, None);
     let objects = PathBuf::from(fs::read_to_string(seen).unwrap());
@@ -586,6 +661,65 @@ fn all_dead(pids: &[i32]) -> bool {
 
 /// Deja un hijo en segundo plano, con la salida abierta, y anota los dos procesos.
 const LEAVES_A_CHILD: &str = "sleep 600 & echo $! > pids; echo $$ >> pids; echo listo";
+
+#[test]
+fn comando_no_queda_corriendo_si_repodeck_muere_sin_cerrar() {
+    const NAME: &str = "comando_no_queda_corriendo_si_repodeck_muere_sin_cerrar";
+    const PIDS: &str = "REPODECK_PRUEBA_PIDS";
+    // El hijo hace de RepoDeck: parte el comando y espera que lo maten.
+    if let Ok(file) = std::env::var(PIDS) {
+        let command = format!("sleep 60 & echo $! > '{file}'; echo $$ >> '{file}'; wait");
+        let runner = Runner::new();
+        let _run = runner.start(&command, LIMIT);
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
+    let dir = temp();
+    let file = dir.path().join("pids");
+    let mut app = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NAME])
+        .env(PIDS, &file)
+        // Muerto así no borra sus carpetas temporales: quedan dentro de esta.
+        .env("TMPDIR", dir.path())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(wait(|| lines(&file).len() == 2), "no partió");
+    let running = pids(&file);
+    // SIGKILL: no alcanza a correr nada suyo.
+    app.kill().unwrap();
+    app.wait().unwrap();
+    assert!(all_dead(&running));
+    assert!(all_dead(&[-running[1]]), "queda alguien en el grupo");
+}
+
+#[test]
+fn comando_al_terminar_no_deja_su_vigilante() {
+    let runner = Runner::new();
+    let (end, said) = runner.run("echo $$");
+    assert_eq!(end, End::Exited(0));
+    let group: i32 = said.trim().parse().unwrap();
+    assert!(all_dead(&[-group]));
+}
+
+#[test]
+fn comando_al_soltarlo_no_espera_lo_que_tiene_la_salida_abierta() {
+    let runner = Runner::new();
+    // Con `set -m`, el hijo queda en otro grupo: no se corta y retiene la salida.
+    let run = runner.start(
+        "bash -c 'set -m; sleep 5 & echo $! > pid'; echo listo; sleep 600",
+        LIMIT,
+    );
+    assert!(wait(|| run.log().text.contains("listo")));
+    let text = fs::read_to_string(runner.dir.path().join("pid")).unwrap();
+    let escaped: i32 = text.trim().parse().unwrap();
+    let start = std::time::Instant::now();
+    drop(run);
+    let took = start.elapsed();
+    // SAFETY: es el `sleep` que dejó este comando, y todavía no termina.
+    unsafe { libc::kill(escaped, libc::SIGKILL) };
+    assert!(took < Duration::from_millis(100), "{took:?}");
+}
 
 #[test]
 fn comando_corre_en_su_carpeta_con_el_path_del_shell() {
@@ -1428,26 +1562,204 @@ fn agente_al_cerrar_no_quedan_procesos() {
         let running = ws.pids();
         (ws, running)
     };
-    // El segundo es el que encabeza el grupo: tiene que haberse recogido ya, sin esperarlo.
-    let gone = |pid: i32| {
-        // SAFETY: la señal 0 solo pregunta si existe.
-        unsafe { libc::kill(pid, 0) != 0 }
-    };
-
     let (mut ws, running) = start();
     click(&mut ws.harness, "Cerrar ws");
     ws.harness.run_steps(3);
-    assert!(gone(running[1]), "al cerrar el workspace");
-    assert!(all_dead(&running));
+    assert!(all_dead(&running), "al cerrar el workspace");
 
     let (ws, running) = start();
     drop(ws.harness);
-    assert!(gone(running[1]), "al cerrar la app");
-    assert!(all_dead(&running));
+    assert!(all_dead(&running), "al cerrar la app");
 
     // Cerrar el agente libera lo que solo él esperaba.
     let (mut ws, running) = start();
     ws.setup.order("api", "sale 0");
     close_ended(&mut ws.harness);
     assert!(all_dead(&running));
+}
+
+#[test]
+fn agente_de_otro_repo_que_cambia_el_que_se_verifica_tambien_deja_sin_valor_el_resultado() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(1);
+    ws.work("web", "Web");
+    ws.write("api/nuevo", "2\n");
+    ws.write("seguir", "");
+    ws.until("el descarte", |it| it.report("api").is_none());
+    assert_eq!(ws.verification().summary(0), Summary::Verifying);
+    assert_eq!(ws.ran(), ["api"], "espera a quien trabajó mientras corría");
+
+    ws.end("web", "Web", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_que_vuelve_y_se_corta_deja_pedida_la_verificacion_que_otro_espera() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Todo", None);
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "falla TGltaXRl");
+    ws.work("ws", "Todo");
+    ws.write("api/nuevo", "2\n");
+    ws.end("ws", "Todo", "termina");
+    ws.until_ran(1);
+
+    ws.work("api", "Moneda");
+    ws.end("api", "Moneda", "falla TGltaXRl");
+    ws.until_ran(2);
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(1), Summary::Passed);
+}
+
+#[test]
+fn agente_un_repo_que_sale_del_workspace_deja_la_cola() {
+    let [api, web, lib] = [[held("api")], [held("web")], [held("lib")]];
+    let declared: [(&str, &[Check]); 3] = [("api", &api), ("web", &web), ("lib", &lib)];
+    let mut ws = Agents::new(&["api", "web", "lib"], &declared);
+    ws.start("Todo", None);
+    ws.work("ws", "Todo");
+    for repo in ["api", "web", "lib"] {
+        ws.write(&format!("{repo}/nuevo"), "1\n");
+    }
+    ws.end("ws", "Todo", "termina");
+    ws.until_ran(2);
+    // El que espera su lugar es el que sale.
+    let ran = ws.ran();
+    let waiting = ["api", "web", "lib"]
+        .into_iter()
+        .find(|repo| !ran.iter().any(|name| name == repo))
+        .unwrap();
+    let kept: String = ["api", "web", "lib"]
+        .into_iter()
+        .filter(|repo| *repo != waiting)
+        .map(|repo| format!("{repo} u\n"))
+        .collect();
+    ws.write("workspace.repos", &kept);
+    click(&mut ws.harness, "Refrescar");
+    ws.until("que salga de la cola", |it| !it.is_coming(waiting));
+    assert!(ws.verification().repos_of(0).all(|repo| repo != waiting));
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran().len(), 2);
+}
+
+#[test]
+fn agente_un_cambio_ajeno_entre_turnos_deja_viejo_el_resultado_sin_correr_nada() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    ws.write("api/nuevo", "ajeno\n");
+    ws.work("web", "Web");
+    assert_eq!(ws.verification().summary(0), Summary::None);
+    assert!(!ws.verification().is_current("api"));
+    ws.end("web", "Web", "falla TGltaXRl");
+    assert_eq!(ws.settled(0), Summary::None);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_con_los_comandos_cambiados_antes_de_partir_no_corre_los_anteriores() {
+    let [api, web, lib] = [[held("api")], [held("web")], [held("lib")]];
+    let declared: [(&str, &[Check]); 3] = [("api", &api), ("web", &web), ("lib", &lib)];
+    let mut ws = Agents::new(&["api", "web", "lib"], &declared);
+    ws.start("Todo", None);
+    ws.work("ws", "Todo");
+    for repo in ["api", "web", "lib"] {
+        ws.write(&format!("{repo}/nuevo"), "1\n");
+    }
+    ws.end("ws", "Todo", "termina");
+    ws.until_ran(2);
+    let ran = ws.ran();
+    let waiting = ["api", "web", "lib"]
+        .into_iter()
+        .find(|repo| !ran.iter().any(|name| name == repo))
+        .unwrap();
+    // Por fuera y sin refrescar, mientras espera su lugar.
+    let other = [counted("otro")];
+    let text = fs::read_to_string(ws.root.join(checks::PATH)).unwrap();
+    let new = checks::edited(Some(&text), &repos(&[(waiting, &other)])).unwrap();
+    ws.write(checks::PATH, &new);
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Unaccepted);
+    assert_eq!(ws.ran().len(), 2, "{:?}", ws.ran());
+}
+
+#[test]
+fn agente_no_corre_lo_de_un_repo_fuera_del_workspace_ni_sin_clonar() {
+    let [api, out, gone] = [[counted("api")], [counted("fuera")], [counted("falta")]];
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    write(&root.join("workspace.repos"), "api u\nfalta u\n");
+    origin(&root.join("fuera"));
+    let declared: [(&str, &[Check]); 3] = [("api", &api), ("fuera", &out), ("falta", &gone)];
+    declare(&setup, &root, &declared);
+    let file = fs::read_to_string(root.join(checks::PATH)).unwrap();
+    let harness = setup.open(&root);
+    let mut ws = Agents {
+        setup,
+        root,
+        harness,
+    };
+    ws.start("Todo", None);
+    ws.work("ws", "Todo");
+    ws.write("api/nuevo", "1\n");
+    ws.write("fuera/nuevo", "1\n");
+    ws.write("falta/nuevo", "1\n");
+    ws.end("ws", "Todo", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+    assert_eq!(ws.verification().repos_of(0).collect::<Vec<_>>(), ["api"]);
+    assert_eq!(
+        fs::read_to_string(ws.root.join(checks::PATH)).unwrap(),
+        file
+    );
+}
+
+#[test]
+fn agente_sin_poder_calcular_la_huella_verifica_cada_vez() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    // Uno dentro con la configuración rota: su huella no se sabe.
+    origin(&ws.root.join("api/dentro"));
+    ws.write("api/dentro/.git/config", "[roto");
+    ws.start("Moneda", Some("api"));
+    for times in [1, 2] {
+        ws.work("api", "Moneda");
+        ws.end("api", "Moneda", "termina");
+        assert_eq!(ws.settled(0), Summary::Passed);
+        assert_eq!(ws.ran().len(), times);
+    }
+}
+
+#[test]
+fn agente_con_un_comando_que_se_pasa_del_tiempo_falla_y_no_deja_procesos() {
+    let api = [check("Pruebas", HANGS)];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.verification().set_limit(Duration::from_secs(1));
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    let running = ws.pids();
+    assert_eq!(ws.settled(0), failed("Pruebas", "api"));
+    assert!(all_dead(&running));
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(&mut ws.harness, "Falló: pasó de 10 minutos y se detuvo.");
 }

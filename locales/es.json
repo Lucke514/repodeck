@@ -802,11 +802,12 @@
     "reject": "No aceptar",
     "accept": "Aceptar estos comandos",
     "reject_note": "Si no aceptas, no corre nada de %{repos} y los archivos quedan igual.",
+    "reject_note_short": "Sin aceptar, no corre nada de %{repos}.",
     "list_changed": "La lista cambió. Revísala antes de aceptar.",
     "to_accept_list": "Comandos por aceptar en la lista",
     "count": {
-      "one": "Es %{count} comando.",
-      "other": "Son %{count} comandos."
+      "one": "%{count} comando por revisar",
+      "other": "%{count} comandos por revisar"
     },
     "before": "Antes",
     "after": "Ahora",
@@ -861,7 +862,6 @@
       "waiting": "En espera",
       "not_run": "Sin correr",
       "running": "Corriendo · %{took}",
-      "stopped": "Detenida · %{took}",
       "passed": "Pasó · %{took}",
       "failed": "Falló · %{took}"
     },
@@ -873,12 +873,11 @@
       "typed": "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviarle el fallo.",
       "sent": "Ya se le envió. Espera a que el agente lo reciba.",
       "unknown": "El agente no informa su estado: no se sabe si está libre.",
-      "stale": "El repo cambió después de este resultado. Verifica de nuevo para enviarlo.",
-      "hint": "El agente recibe el final de la salida y parte a trabajar."
+      "stale": "El repo cambió después de este resultado. Verifica de nuevo para enviarlo."
     },
     "sending": {
-      "one": "Se le enviará %{count} fallo.",
-      "other": "Se le enviarán %{count} fallos."
+      "one": "Se le enviará %{count} fallo con el final de su salida.",
+      "other": "Se le enviarán %{count} fallos con el final de sus salidas."
     },
     "verify": {
       "working": "El agente está trabajando. Podrás verificar cuando termine.",

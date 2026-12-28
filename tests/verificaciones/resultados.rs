@@ -405,7 +405,10 @@ fn resultados_junto_a_enviar_se_dice_cuantos_fallos_van() {
     let mut ws = changed(&[failing(), check("Tipos", "exit 2")]);
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");
-    expect(&mut ws.harness, "Se le enviarán 2 fallos.");
+    expect(
+        &mut ws.harness,
+        "Se le enviarán 2 fallos con el final de sus salidas.",
+    );
 }
 
 #[test]
@@ -464,4 +467,85 @@ fn resultados_mientras_se_compara_un_turno_no_se_muestra_el_anterior() {
         !texts.iter().any(|text| text.contains("Verificado")),
         "{texts:#?}"
     );
+}
+
+#[test]
+fn resultados_junto_a_enviar_con_un_fallo_va_en_singular() {
+    let mut ws = changed(&[failing()]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(
+        &mut ws.harness,
+        "Se le enviará 1 fallo con el final de su salida.",
+    );
+}
+
+/// Activa las reglas del workspace, con un Git que espera mientras exista `freno` antes de decir su
+/// versión, y que dice una anterior mientras exista `viejo`.
+fn rules_that_ask_git(ws: &Agents) {
+    let (hold, old) = (
+        ws.setup.computer.path("freno"),
+        ws.setup.computer.path("viejo"),
+    );
+    let run = format!(
+        "[ \"$1\" = --version ] || exec '{}' \"$@\"\n\
+         while [ -e '{}' ]; do sleep 0.05; done\n\
+         if [ -e '{}' ]; then echo git version 2.43.0; else echo git version 2.54.0; fi",
+        real_git().display(),
+        hold.display(),
+        old.display()
+    );
+    ws.setup.computer.program("git", &run);
+    ws.write(rules::PATH, r#"{"types": ["feat"]}"#);
+    let accepted = AcceptedRules::new(ws.setup.computer.path("datos"));
+    let shown = accepted.read(&ws.root).unwrap();
+    let new = rules::parse(r#"{"types": ["feat"]}"#).unwrap();
+    accepted.save(&ws.root, &shown, &new).unwrap();
+}
+
+/// Un agente cerrado, con un fallo por enviarle, en la pantalla de resultados.
+fn closed_with_rules() -> Agents {
+    let mut ws = changed(&[failing()]);
+    ws.setup.order("api", "sale 0");
+    expect(&mut ws.harness, "Moneda. Se cerró · Falla Pruebas");
+    rules_that_ask_git(&ws);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    ws
+}
+
+#[test]
+fn resultados_mientras_se_espera_saber_que_git_hay_no_se_envia_otra_vez() {
+    let mut ws = closed_with_rules();
+    let hold = ws.setup.computer.path("freno");
+    fs::write(&hold, "").unwrap();
+    click(&mut ws.harness, SEND);
+    click(&mut ws.harness, SEE);
+    expect(
+        &mut ws.harness,
+        "Ya se le envió. Espera a que el agente lo reciba.",
+    );
+    assert!(disabled(&ws.harness, SEND));
+    fs::remove_file(hold).unwrap();
+    ws.setup.arguments(&mut ws.harness, "api", 2);
+    ws.harness.run_steps(20);
+    let opened = fs::read_to_string(ws.setup.computer.path("opened")).unwrap();
+    assert_eq!(opened.lines().count(), 2, "{opened}");
+}
+
+#[test]
+fn resultados_un_envio_que_git_no_dejo_pasar_se_puede_reintentar() {
+    let mut ws = closed_with_rules();
+    let old = ws.setup.computer.path("viejo");
+    fs::write(&old, "").unwrap();
+    click(&mut ws.harness, SEND);
+    expect(&mut ws.harness, "Actualiza Git para abrir un agente");
+    click(&mut ws.harness, "Cerrar");
+    click(&mut ws.harness, SEE);
+    assert!(!disabled(&ws.harness, SEND));
+    fs::remove_file(old).unwrap();
+    click(&mut ws.harness, SEND);
+    let arguments = ws.setup.arguments(&mut ws.harness, "api", 2);
+    let all = arguments.join("\n");
+    assert!(all.contains("Terminó con código 3"), "{all}");
 }

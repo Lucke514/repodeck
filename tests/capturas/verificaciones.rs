@@ -222,6 +222,19 @@ fn checks_configured_and_to_accept() {
         "VerifAceptar",
         ["Cambió fuera de Configurar", "Changed outside Configure"],
     );
+    // En la ventana chica, lo que se ve al bajar por la lista.
+    screen.set_size(NARROW.into());
+    screen.run_steps(3);
+    screen
+        .get_by_label("Comandos por aceptar en la lista")
+        .focus();
+    screen.run_steps(3);
+    screen.key_press(egui::Key::PageDown);
+    shot(
+        &mut screen,
+        "VerifAceptar-760-lista",
+        "comandos por revisar",
+    );
 }
 
 #[test]
