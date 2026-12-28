@@ -38,6 +38,13 @@ pub struct Typed {
     pub is_cut: bool,
 }
 
+impl Typed {
+    /// No hay nada escrito. Recortada, hay algo fuera de la vista.
+    pub fn is_empty(&self) -> bool {
+        self.text.is_empty() && !self.is_cut
+    }
+}
+
 /// La línea donde se escribe, entre sus dos rayas, con lo que tenga. Nada, si no está a la vista.
 /// Con `!` al comienzo, un texto pegado o varias líneas, no está vacía.
 pub fn input(solid_text: &str) -> Option<Typed> {
@@ -84,13 +91,15 @@ mod tests {
 
     #[test]
     fn only_an_input_known_to_be_empty_is_free() {
-        let is_free = |screen: &str| input(screen).is_some_and(|it| it.text.is_empty());
+        let is_free = |screen: &str| input(screen).is_some_and(|it| it.is_empty());
         assert!(is_free("● listo\n────\n❯\u{a0}   \n────\n  atajos"));
         for busy in [
             "────\n❯ a medias\n────",
             "────\n❯\n  segunda línea\n────",
             "────\n! ls\n────",
             "────\n❯ [Pasted text #1 +9 lines]\n────",
+            // Recortada, aunque lo que se ve esté en blanco.
+            "─── ↑ 3 more ───\n\n────",
             // Lo dicho antes no es la línea donde se escribe.
             "❯ responde\n● listo",
             "",

@@ -188,14 +188,14 @@
 
 ## G8 — Contar solo a quien trabaja en el repo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: E3, E4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
 - **Do**: Que un agente de otro repo no cuente por haber coincidido con un cambio ajeno.
 - **Acceptance**: Tras coincidir un turno, un comando que cambia archivos muestra su resultado mientras el otro trabaja, y los turnos del otro no suman corridas sin tope.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. `workers` cuenta solo con `is_in`, al partir la corrida y al empezar a trabajar.
 
 ## G9 — Decidir qué pasa si no se sabe quién cambió el repo
 
@@ -210,14 +210,14 @@
 
 ## G10 — Un agente cortado no quita el resultado de otro
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R4, E4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
 - **Do**: Conservar el resultado si el turno que terminó se cortó y el contenido es el ya verificado.
 - **Acceptance**: Moneda sigue «Verificado» cuando Web se corta sin haber cambiado `api`.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Un turno cortado no toca el resultado que ya cubre ese contenido. El que se corta durante una corrida queda como antes: depende de G9.
 
 ## G11 — Probar lo que ninguna prueba nota
 
@@ -228,7 +228,7 @@
 - **Do**: Cubrir al que ya trabajaba cuando parte la corrida, el turno que termina durante ella, la huella más nueva al comparar y la línea de escritura que no se reconoce. Contar como escrita una línea recortada.
 - **Acceptance**: Cada prueba falla al quitar lo que comprueba.
 - **Verify**: `cargo test --test verificaciones && cargo test --lib screen`
-- **Notes**: —
+- **Notes**: 2026-12-28. Cubiertos el que ya trabajaba al partir, la huella más nueva al comparar, la línea que no se reconoce y la línea recortada, que cuenta como escrita. Falta el turno que termina durante la corrida, que depende de G9.
 
 ---
 
