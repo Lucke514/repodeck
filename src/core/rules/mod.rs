@@ -2,6 +2,8 @@
 
 pub mod check;
 pub mod file;
+pub mod history;
+pub mod log;
 pub mod signature;
 
 use std::collections::{BTreeMap, BTreeSet};
