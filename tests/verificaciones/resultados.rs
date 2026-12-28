@@ -373,6 +373,13 @@ fn resultados_no_se_envia_sobre_lo_que_hay_escrito_en_la_terminal() {
 }
 
 #[test]
+fn resultados_no_se_envia_sin_reconocer_la_linea_donde_se_escribe() {
+    let mut ws = with_typed("tapa otra cosa");
+    expect(&mut ws.harness, TYPED);
+    assert!(disabled(&ws.harness, SEND));
+}
+
+#[test]
 fn resultados_el_texto_gris_de_ejemplo_no_cuenta_como_escrito() {
     let mut ws = with_typed("ejemplo how do I log an error?");
     ws.harness.run_steps(5);

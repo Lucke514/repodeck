@@ -89,8 +89,8 @@ verificaciones. Lo que tú cambies mientras el agente trabaja también cuenta.
 - Si el contenido es igual al de la última verificación, no corren de nuevo y vale ese resultado.
 - Si el agente vuelve a trabajar, por lo general se detienen las de los repos que cambió, y corren cuando termina.
   Una detenida no cuenta como fallo, y lo que habías pedido con **Verificar ahora** también se corre.
-- Si el contenido cambió durante la verificación mientras trabajaba un agente en el repo, en todo el workspace o
-  que ya lo había cambiado, el resultado no vale y se verifica de nuevo cuando termine.
+- Si el contenido cambió durante la verificación mientras trabajaba un agente en el repo o en todo el workspace,
+  el resultado no vale y se verifica de nuevo cuando termine.
 - Si solo trabajaban otros, el resultado vale. Si después uno de ellos resulta haber terminado con el repo
   distinto de como empezó, se verifica una vez más. Si mientras corre esa segunda vez vuelve a pasar, el
   resultado deja de darse por bueno sin correr de nuevo: usa **Verificar ahora**.
