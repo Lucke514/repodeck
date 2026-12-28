@@ -1,7 +1,7 @@
 # Versiones y actualización
 
 > Estado: vigente
-> Última actualización: 2026-12-27
+> Última actualización: 2026-12-28
 
 ## Qué hace
 
@@ -19,8 +19,11 @@ El botón aparece arriba en el inicio, al pie de la barra lateral y en Ajustes, 
 4. Espera a que la revisión termine bien y fusiona en `main`. El workflow **Publicar** arma los paquetes, los firma y
    publica.
 
+Para macOS, cada procesador se compila en su propia máquina, a la vez, y otra une los dos programas y arma el paquete.
+El programa que firma está aparte, en `tools/signing`, para no compilar la app al publicar.
+
 Las pruebas no se repiten si `main` quedó idéntico a lo que ya probó el PR. Si fusionas antes de que terminen, si `main`
-avanzó o si subes directo a `main`, se corren al publicar y piden otra máquina macOS.
+avanzó o si subes directo a `main`, se corren al publicar y piden una máquina macOS más.
 
 Cuando a GitHub le faltan máquinas macOS, abandona el trabajo a los 15 minutos y lo marca como cancelado, con el aviso
 «The job was not acquired by Runner». Usa **Re-run failed jobs**: repite solo lo que faltó.
@@ -46,7 +49,7 @@ dueña del repo. Corre todo en la raíz de tu copia de RepoDeck.
 **1. Crear la llave que firma.** La privada queda en tu carpeta personal; la pública, en `release-key.pub`.
 
 ```bash
-cargo run --example signing -- new-key ~/repodeck-llave.txt
+cargo run -p signing -- new-key ~/repodeck-llave.txt
 ```
 
 Respalda `~/repodeck-llave.txt` en tu gestor de contraseñas. No lo subas ni se lo pases a nadie. Si se pierde, quienes ya

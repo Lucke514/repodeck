@@ -27,8 +27,8 @@ const ORGANIZE: &str = "/spec-driven organize";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Close,
-    /// Abrir Claude en la raíz con este pedido escrito, sin enviarlo.
-    Claude(String),
+    /// Abrir un agente en la raíz con este pedido escrito, sin enviarlo.
+    Agent(String),
     /// Abrir un archivo en el programa que la persona usa para editarlo.
     Edit(PathBuf),
     /// Ir a la sección de SDD del panel.
@@ -134,7 +134,7 @@ impl SpecsView {
             }
             if new.clicked() {
                 *request = Some(match self.sdd.on {
-                    true => Request::Claude(format!("/{} ", self.sdd.skill)),
+                    true => Request::Agent(format!("/{} ", self.sdd.skill)),
                     false => Request::Sdd,
                 });
             }
@@ -231,7 +231,7 @@ impl SpecsView {
             if self.sdd.skill == DEFAULT {
                 style::trailing(ui, |ui| {
                     if style::primary(ui, true, t!("specs.open_claude")).clicked() {
-                        *request = Some(Request::Claude(ORGANIZE.to_owned()));
+                        *request = Some(Request::Agent(ORGANIZE.to_owned()));
                     }
                     if style::secondary(ui, t!("specs.copy")).clicked() {
                         ui.ctx().copy_text(ORGANIZE.to_owned());
@@ -307,7 +307,7 @@ impl SpecsView {
                 }
                 if style::primary(ui, true, &*next).clicked() {
                     let ask = t!("specs.continue_prompt", folder = folder.display());
-                    *request = Some(Request::Claude(ask.into_owned()));
+                    *request = Some(Request::Agent(ask.into_owned()));
                 }
             });
         });

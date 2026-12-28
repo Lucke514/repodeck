@@ -32,7 +32,7 @@ const NARROWEST: f32 = 300.0;
 pub enum Request {
     Open(PathBuf),
     /// Abrirlo y empezar un agente.
-    Claude(PathBuf),
+    Agent(PathBuf),
     Forget(PathBuf),
     /// Decir dónde quedó una carpeta que no está.
     Find(PathBuf),

@@ -5,7 +5,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use crate::core::claude_settings;
-use crate::core::transcript::{Block, Transcript};
+use crate::core::transcript::Block;
+use crate::core::transcript::claude::Transcript;
 
 /// Lo más que se lee de una vez, para no detener la ventana.
 const STEP: u64 = 4 << 20;

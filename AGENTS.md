@@ -29,6 +29,13 @@ Un cambio visual o de UX parte ahí y después pasa al código:
    `src/ui/terminal/view.rs`, según `docs/arquitectura.md`.
 3. Si el código termina distinto, deja «App hoy» igual a lo que quedó en la app.
 
+Para comparar, esto guarda en `target/capturas/` una imagen de cada pantalla, con el nombre de su
+tablero:
+
+```bash
+cargo test --test capturas -- --ignored
+```
+
 Si no puedes abrir el diseño, dilo antes de tocar la interfaz.
 
 ## Commits

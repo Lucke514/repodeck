@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// Cada capa y lo que no puede usar.
-const RULES: [(&str, &[&str]); 4] = [
+const RULES: [(&str, &[&str]); 5] = [
     (
         "core",
         &[
@@ -16,8 +16,9 @@ const RULES: [(&str, &[&str]); 4] = [
         ],
     ),
     ("services", &["crate::features", "crate::app"]),
-    ("ui", &["crate::features", "crate::app"]),
-    ("features", &["crate::app"]),
+    ("ui", &["crate::features", "crate::app", "ClaudeLaunch"]),
+    ("features", &["crate::app", "ClaudeLaunch"]),
+    ("app", &["ClaudeLaunch"]),
 ];
 
 /// Los identificadores y los `::` del código, sin los comentarios de línea.

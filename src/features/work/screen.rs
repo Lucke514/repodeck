@@ -119,7 +119,7 @@ pub fn show(
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
         View::Specs(view) => match view.show(ui) {
             Some(specs::Request::Close) => desk.show_last(),
-            Some(specs::Request::Claude(prompt)) => actions.push(desk.ask(prompt)),
+            Some(specs::Request::Agent(prompt)) => actions.push(desk.ask(prompt)),
             Some(specs::Request::Edit(path)) => {
                 actions.push(Action::View(ViewAction::EditFile(path)));
             }
@@ -166,7 +166,7 @@ fn others(bench: &Workbench, id: u64) -> Vec<agent::Other> {
         .iter()
         .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)));
     sessions
-        .filter(|(_, session)| session.id != id && session.claude().is_some())
+        .filter(|(_, session)| session.id != id && session.agent().is_some())
         .map(|(desk, session)| agent::Other {
             id: session.id,
             title: session.title(),

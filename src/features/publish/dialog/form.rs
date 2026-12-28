@@ -50,7 +50,7 @@ impl Publish {
             if !in_history.is_empty() && style::secondary(ui, t!("publish.ask_claude")).clicked() {
                 let names = in_history.join(", ");
                 let prompt = t!("publish.claude_prompt", names = names).into_owned();
-                request = Some(Request::AskClaude(prompt));
+                request = Some(Request::AskAgent(prompt));
             }
         });
         if start {

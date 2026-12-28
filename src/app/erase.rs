@@ -25,8 +25,8 @@ const WRITE_TIME: Duration = Duration::from_millis(500);
 const REWRITE_KEY: &str = "rewrite";
 
 impl App {
-    /// Deja la app como recién instalada. Los workspaces, sus repos, las conversaciones de Claude
-    /// Code y la sesión de `gh` no se tocan.
+    /// Deja la app como recién instalada. Los workspaces, sus repos, las conversaciones de los
+    /// agentes y la sesión de `gh` no se tocan.
     pub(super) fn erase(&mut self, ctx: &Context) {
         self.bench.clear();
         self.overlay = None;

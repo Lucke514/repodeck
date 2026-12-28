@@ -15,13 +15,13 @@ use std::time::Duration;
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::core::agents;
 use crate::core::claude_settings;
 use crate::core::config_file;
 use crate::core::diff::{self, Piece};
 use crate::core::scripts;
 use crate::core::skills::{self, File, Review};
-use crate::services::launch;
+use crate::core::subagents;
+use crate::services::agent::claude::launch;
 
 const TURNS: &str = "turnos";
 /// Donde Claude explica cada sugerencia, por el nombre de su archivo.
@@ -169,7 +169,7 @@ impl Draft {
     /// Dónde va en el workspace un subagente o un script.
     fn target(&self, name: &str) -> PathBuf {
         let folder = match self.goal {
-            Goal::Agent => agents::FOLDER,
+            Goal::Agent => subagents::FOLDER,
             _ => scripts::FOLDER,
         };
         self.root.join(folder).join(name)
@@ -456,7 +456,7 @@ impl Draft {
             return match self.goal {
                 Goal::Agent => {
                     let stem = name.strip_suffix(".md").unwrap_or(name);
-                    agents::add(&self.root, stem, text).map(|()| path)
+                    subagents::add(&self.root, stem, text).map(|()| path)
                 }
                 _ => scripts::create(&self.root, name, text),
             };

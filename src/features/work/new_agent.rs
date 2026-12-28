@@ -2,23 +2,21 @@
 //! un workspace sin agentes, junto a las últimas conversaciones.
 
 use std::borrow::Cow;
-use std::path::Path;
 
 use eframe::egui::{
     self, Align, Context, Id, Key, Layout, Modifiers, Response, RichText, TextEdit, Ui,
     accesskit::Role,
 };
 use rust_i18n::t;
-use serde_json::Value;
 
 use super::{Desk, settings};
-use crate::core::claude_settings;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::core::git::RepoState;
 use crate::core::i18n;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction};
-use crate::services::claude::{Effort, MODELS, Mode, Options, Start};
+use crate::services::agent::{Options, Start, defaults, efforts, models, modes};
 use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
 
@@ -26,6 +24,8 @@ use crate::ui::theme::colors;
 #[derive(Debug, Default)]
 pub struct Form {
     prompt: String,
+    /// Con qué agente se empieza.
+    provider: Provider,
     repo: Option<String>,
     options: Options,
     /// Lo que rige si no se elige otra cosa.
@@ -36,9 +36,11 @@ pub struct Form {
 
 impl Form {
     pub fn new(desk: &Desk, repo: Option<String>) -> Self {
+        let provider = Provider::default();
         Self {
+            provider,
             repo,
-            defaults: defaults(&desk.workspace.root),
+            defaults: defaults(provider, &desk.workspace.root),
             ..Self::default()
         }
     }
@@ -52,7 +54,8 @@ impl Form {
     }
 
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
-        actions.push(Action::Agent(AgentAction::StartClaude {
+        actions.push(Action::Agent(AgentAction::StartAgent {
+            provider: self.provider,
             place: desk.place(self.repo.as_deref()),
             options: std::mem::take(&mut self.options),
             start: Start::New(std::mem::take(&mut self.prompt)),
@@ -118,7 +121,9 @@ impl Form {
             mode,
         } = self.options.clone().or(self.defaults.clone());
         let known = [
-            model.as_deref().map(settings::model),
+            model
+                .as_deref()
+                .map(|id| settings::model(self.provider, id)),
             effort.map(|effort| {
                 let effort = settings::effort(effort).to_lowercase();
                 t!("agent.effort", effort = effort).into_owned()
@@ -144,27 +149,42 @@ impl Form {
     }
 
     fn models(&mut self, ui: &mut Ui) {
-        let default = usual(self.defaults.model.as_deref().map(settings::model));
-        let options = MODELS.map(|alias| (alias.to_owned(), settings::model(alias)));
+        let default = usual(self.default_model());
+        let options: Vec<_> = models(self.provider)
+            .iter()
+            .map(|alias| ((*alias).to_owned(), settings::model(self.provider, alias)))
+            .collect();
         pick(ui, &mut self.options.model, &options, &default);
     }
 
     fn efforts(&mut self, ui: &mut Ui) {
         let default = usual(self.defaults.effort.map(settings::effort));
-        let options = Effort::ALL.map(|effort| (effort, settings::effort(effort)));
+        let options: Vec<_> = efforts(self.provider)
+            .iter()
+            .map(|effort| (*effort, settings::effort(*effort)))
+            .collect();
         pick(ui, &mut self.options.effort, &options, &default);
     }
 
     fn modes(&mut self, ui: &mut Ui) {
         let default = self.usual_mode();
-        let options = Mode::ALL.map(|mode| (mode, settings::mode(mode)));
+        let options: Vec<_> = modes(self.provider)
+            .iter()
+            .map(|mode| (*mode, settings::mode(*mode)))
+            .collect();
         pick(ui, &mut self.options.mode, &options, &default);
     }
 
+    /// El modelo que define el workspace, con su nombre.
+    fn default_model(&self) -> Option<String> {
+        let id = self.defaults.model.as_deref()?;
+        Some(settings::model(self.provider, id))
+    }
+
     fn model_name(&self) -> String {
-        let default = || usual(self.defaults.model.as_deref().map(settings::model)).into_owned();
+        let default = || usual(self.default_model()).into_owned();
         let chosen = self.options.model.as_deref();
-        chosen.map_or_else(default, settings::model)
+        chosen.map_or_else(default, |id| settings::model(self.provider, id))
     }
 
     fn effort_name(&self) -> String {
@@ -183,23 +203,6 @@ impl Form {
             None => t!("new_agent.usual_mode"),
         }
     }
-}
-
-/// Lo que el workspace define para todos.
-fn defaults(root: &Path) -> Options {
-    let mut found = Options::default();
-    for file in ["settings.local.json", "settings.json"] {
-        let path = root.join(".claude").join(file);
-        let settings = Value::from(claude_settings::read_object(&path).unwrap_or_default());
-        found = found.or(Options {
-            model: settings["model"].as_str().map(str::to_owned),
-            effort: settings["effortLevel"].as_str().and_then(Effort::from_code),
-            mode: settings["permissions"]["defaultMode"]
-                .as_str()
-                .and_then(Mode::from_code),
-        });
-    }
-    found
 }
 
 /// Lo que rige sin elegir nada: lo del workspace o lo de la persona.
@@ -382,7 +385,8 @@ pub fn conversation_row(
     ui.push_id(&conversation.id, |ui| {
         style::trailing(ui, |ui| {
             if style::secondary(ui, t!("agent.resume")).clicked() {
-                actions.push(Action::Agent(AgentAction::StartClaude {
+                actions.push(Action::Agent(AgentAction::StartAgent {
+                    provider: conversation.provider,
                     place: desk.place(repo.as_deref()),
                     options: Options::default(),
                     start: Start::Resume {

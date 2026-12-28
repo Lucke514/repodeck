@@ -13,10 +13,9 @@ use super::READ_EVERY;
 use super::chat::Reply;
 use crate::core::diff::{self, Change, Line};
 use crate::core::skills::Review;
-use crate::services::claude::Dialogue;
 use crate::services::draft::{Content, Draft, Goal, Suggestion};
-use crate::services::draft_session::{new_id, open_claude};
-use crate::services::launch;
+use crate::services::draft_session::{Dialogue, new_id, open_claude};
+use crate::services::storage;
 use crate::services::terminal::{State, Terminal};
 
 /// La conversación en curso, con su borrador.
@@ -67,7 +66,7 @@ impl Talk {
         ctx: &Context,
         cx: &Cx<'_>,
     ) -> Result<Self, String> {
-        let data = launch::data_dir().unwrap_or_else(std::env::temp_dir);
+        let data = storage::data_dir().unwrap_or_else(std::env::temp_dir);
         let draft = Draft::new(cx.root, &data, goal, existing)?;
         let id = new_id();
         let mut dialogue = Dialogue::new(ctx);

@@ -37,7 +37,8 @@ pub fn git_settings(signed: bool) {
         unsafe {
             std::env::set_var("GIT_CONFIG_GLOBAL", path);
             std::env::set_var("GIT_CONFIG_NOSYSTEM", "1");
-            std::env::set_var("HOME", dir.path());
+            // Sin enlaces: en macOS `/var` lo es, y las rutas no se acortarían a `~`.
+            std::env::set_var("HOME", dir.path().canonicalize().unwrap());
             std::env::remove_var("XDG_DATA_HOME");
             std::env::remove_var("CLAUDE_CONFIG_DIR");
             for name in ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL"] {
@@ -71,12 +72,7 @@ impl Computer {
         fs::write(computer.path("repos"), "").unwrap();
         fs::write(computer.path("orgs"), "acme\nequipo-datos\n").unwrap();
         // Como el de una persona: suma su carpeta al PATH y saluda.
-        computer.program(
-            "../bash",
-            &format!(
-                "PATH={root}/bin:/usr/bin:/bin; export PATH; echo buenas; shift 2; exec /bin/sh \"$@\""
-            ),
-        );
+        computer.shell("echo buenas; ");
         computer.program(
             "claude",
             &format!("echo \"claude $PWD $*\" | tee -a {root}/calls"),
@@ -88,6 +84,20 @@ impl Computer {
             &format!("echo \"curl $*\" >> {root}/calls; cat {root}/photo 2>/dev/null || exit 22"),
         );
         computer
+    }
+
+    /// El shell de la persona, que hace `greeting` antes de lo que le pidan.
+    fn shell(&self, greeting: &str) {
+        let bin = self.path("bin").display().to_string();
+        let text = format!(
+            "PATH={bin}:/usr/bin:/bin; export PATH; {greeting}shift 2; exec /bin/sh \"$@\""
+        );
+        self.program("../bash", &text);
+    }
+
+    /// Sin el saludo, que en una captura sobra.
+    pub fn quiet(&self) {
+        self.shell("");
     }
 
     /// Con la sesión iniciada y git ya con acceso.

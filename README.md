@@ -61,7 +61,7 @@ Para compilarla necesitas también [rustup](https://rustup.rs), que instala solo
 sh dev.sh [workspace]           # levanta la app y la recarga al guardar
 cargo run --release             # versión optimizada
 cargo test
-cargo clippy --all-targets
+cargo clippy --workspace --all-targets
 cargo test --test claude_real -- --ignored   # con Claude Code instalado; no usa tu cuenta
 cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee tu cuenta
 ```

@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use crate::core::bridge;
 use crate::core::claude_settings::{self, Settings};
 use crate::core::theme;
+use crate::services::storage;
 
 /// Lo que una sesión recibe de RepoDeck y del workspace. En la raíz solo el tema: Claude Code lee
 /// ahí los archivos por su cuenta.
@@ -56,7 +57,7 @@ fn from_workspace(launch: &mut Launch, root: &Path, cwd: &Path) {
         }
         Err(err) => launch.warning = Some(err),
     }
-    if let Some(data) = data_dir() {
+    if let Some(data) = storage::data_dir() {
         match bridge::prepare(root, cwd, &data, personal.as_deref()) {
             Ok(bridge) => {
                 launch.settings.extend(bridge.settings);
@@ -65,9 +66,4 @@ fn from_workspace(launch: &mut Launch, root: &Path, cwd: &Path) {
             Err(err) => launch.warning = Some(err),
         }
     }
-}
-
-/// Donde RepoDeck guarda lo suyo en este computador.
-pub fn data_dir() -> Option<PathBuf> {
-    eframe::storage_dir("repodeck")
 }

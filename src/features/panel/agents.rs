@@ -8,8 +8,8 @@ use rust_i18n::t;
 use super::review::{self, Editor};
 use super::skills::confirm_removal;
 use super::{Cx, Note, Request};
-use crate::core::agents::{self, Agent, Card};
 use crate::core::claude_settings;
+use crate::core::subagents::{self, Agent, Card};
 use crate::services::draft::Goal;
 use crate::ui::markdown;
 use crate::ui::style;
@@ -102,7 +102,7 @@ impl Preset {
 
 impl Agents {
     pub fn refresh(&mut self, root: &Path) {
-        self.list = agents::list(root);
+        self.list = subagents::list(root);
         let exists = |file: &PathBuf| self.list.iter().any(|agent| agent.file == *file);
         if !self.open.as_ref().is_none_or(exists) {
             self.open = None;
@@ -136,7 +136,7 @@ impl Agents {
         let text = crate::core::config_file::read(path)?.unwrap_or_default();
         let file = path.file_name().map(PathBuf::from).unwrap_or_default();
         self.dialog = Some(Dialog::Load {
-            agent: agents::parse(file, &text),
+            agent: subagents::parse(file, &text),
             text,
             error: None,
         });
@@ -185,7 +185,7 @@ impl Agents {
         if style::way(ui, t!("agents.write")).clicked() {
             let agent = Agent {
                 tools: Some(READ.map(str::to_owned).into()),
-                body: agents::body(&Card::default()),
+                body: subagents::body(&Card::default()),
                 ..Agent::default()
             };
             self.edit(agent, None);
@@ -225,14 +225,14 @@ impl Agents {
                 self.dialog = Some(Dialog::Remove {
                     file: agent.file.clone(),
                     name: agent.name.clone(),
-                    is_lost: agents::is_unrecoverable(cx.root, &agent.file),
+                    is_lost: subagents::is_unrecoverable(cx.root, &agent.file),
                 });
             }
         });
     }
 
     fn edit_file(&mut self, cx: &mut Cx<'_>, agent: &Agent) {
-        match Editor::open(cx.root.join(agents::FOLDER).join(&agent.file)) {
+        match Editor::open(cx.root.join(subagents::FOLDER).join(&agent.file)) {
             Ok(editor) => self.edit(agent.clone(), Some(editor)),
             Err(err) => *cx.note = Some(Note::error(t!("panel.cannot_read_file"), err)),
         }
@@ -297,7 +297,7 @@ impl Agents {
                 }),
                 answer => {
                     if answer == Some(true) {
-                        cx.saved(agents::remove(cx.root, &file).map(|()| None));
+                        cx.saved(subagents::remove(cx.root, &file).map(|()| None));
                         self.refresh(cx.root);
                     }
                     None
@@ -325,7 +325,7 @@ impl Agents {
                     Some(true) => save = true,
                     Some(false) => {
                         let file = form.agent.file.clone();
-                        form.agent = agents::parse(file, &editor.text);
+                        form.agent = subagents::parse(file, &editor.text);
                         form.tools = form.agent.tools.clone().unwrap_or_default().join(", ");
                         form.error = None;
                     }
@@ -375,7 +375,7 @@ impl Agents {
             }
             let label = t!("panel.name");
             style::labeled_field(ui, "nombre", label, &mut agent.name, "");
-            marks(ui, &agents::marks(&text));
+            marks(ui, &subagents::marks(&text));
             let height = (ui.ctx().content_rect().height() - 420.0).max(120.0);
             style::file_view(ui, "subagente", &text, height);
             if let Some(error) = &error {
@@ -393,7 +393,7 @@ impl Agents {
             });
         });
         if go {
-            match agents::add(cx.root, &agent.name, &text) {
+            match subagents::add(cx.root, &agent.name, &text) {
                 Ok(()) => {
                     self.refresh(cx.root);
                     *cx.note = Some(Note::saved(t!("agents.applies_later")));
@@ -417,11 +417,11 @@ impl Form {
     fn save(&mut self, root: &Path) -> bool {
         self.agent.name = self.agent.name.trim().to_owned();
         self.agent.problem = None;
-        let saved = agents::check_name(&self.agent.name).and_then(|()| match &mut self.editor {
-            None => agents::create(root, &self.agent).map(|()| true),
+        let saved = subagents::check_name(&self.agent.name).and_then(|()| match &mut self.editor {
+            None => subagents::create(root, &self.agent).map(|()| true),
             Some(editor) => {
                 // Parte de lo que hay en disco: los campos que no conoce se conservan.
-                editor.text = agents::text(&self.agent, editor.file.text());
+                editor.text = subagents::text(&self.agent, editor.file.text());
                 Ok(editor.save())
             }
         });
@@ -491,11 +491,11 @@ impl Form {
 
 /// En qué otros lugares hay uno con el mismo nombre.
 fn twins(cx: &Cx<'_>, name: &str) -> (bool, Vec<String>) {
-    let mine = claude_settings::personal_dir().is_some_and(|dir| agents::also_in(name, &dir));
+    let mine = claude_settings::personal_dir().is_some_and(|dir| subagents::also_in(name, &dir));
     let repos = cx
         .repos
         .iter()
-        .filter(|repo| agents::also_in(name, &cx.root.join(repo).join(".claude")))
+        .filter(|repo| subagents::also_in(name, &cx.root.join(repo).join(".claude")))
         .cloned()
         .collect();
     (mine, repos)
@@ -557,7 +557,7 @@ pub fn details(ui: &mut Ui, agent: &Agent, is_settled: bool) {
     };
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let card = agents::card(&agent.body);
+        let card = subagents::card(&agent.body);
         if let Some(card) = &card {
             part(ui, t!("agents.role").into_owned(), &written(&card.role));
         }
@@ -582,9 +582,9 @@ pub fn details(ui: &mut Ui, agent: &Agent, is_settled: bool) {
         });
     });
     ui.add_space(12.0);
-    marks(ui, &agents::marks(&agents::text(agent, "")));
+    marks(ui, &subagents::marks(&subagents::text(agent, "")));
     ui.add_space(8.0);
-    if agents::card(&agent.body).is_none() && !agent.body.is_empty() {
+    if subagents::card(&agent.body).is_none() && !agent.body.is_empty() {
         ui.label(style::strong(t!("agents.instructions")));
         style::file_view(ui, "instrucciones", &agent.body, 320.0);
     } else if !agent.body.is_empty() {
@@ -624,8 +624,8 @@ fn chip(ui: &mut Ui, text: &str) {
 }
 
 /// Qué podrá hacer, más allá de leer.
-pub fn marks(ui: &mut Ui, marks: &agents::Marks) {
-    if *marks == agents::Marks::default() {
+pub fn marks(ui: &mut Ui, marks: &subagents::Marks) {
+    if *marks == subagents::Marks::default() {
         review::mark(ui, colors().ok, t!("agents.only_looks"), "");
         return;
     }
