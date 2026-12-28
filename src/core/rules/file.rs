@@ -7,10 +7,13 @@ use std::num::NonZeroU32;
 use jsonc_parser::ast::{ObjectProp, Value as Node};
 use jsonc_parser::common::Ranged;
 use jsonc_parser::cst::{CstObject, CstRootNode};
+use jsonc_parser::errors::ParseErrorKind;
 use jsonc_parser::{CollectOptions, ParseOptions, parse_to_ast};
 use serde_json::{Map, Value, json};
 
-use super::{Overrides, ProtectedBranches, RuleSet, Rules, Signature, Types};
+use super::{
+    Overrides, ProtectedBranches, RuleSet, Rules, Signature, Types, is_branch_name, is_type_name,
+};
 use crate::core::claude_settings::{find, input};
 
 /// Dónde está, desde la raíz del workspace.
@@ -76,6 +79,12 @@ pub fn parse(text: &str) -> Result<Rules, Mistake> {
     Ok(rules.normalized())
 }
 
+/// Si el error de un archivo mal escrito es que falta una coma.
+pub fn misses_comma(text: &str) -> bool {
+    let parsed = parse_to_ast(text, &CollectOptions::default(), &options());
+    parsed.is_err_and(|err| matches!(err.kind(), ParseErrorKind::ExpectedComma))
+}
+
 struct Reader<'a> {
     text: &'a str,
 }
@@ -122,7 +131,7 @@ impl Reader<'_> {
     }
 
     fn types(&self, node: &Node) -> Result<Types, Mistake> {
-        let types: Types = self.names(node, &['(', ')', '!', ':'])?;
+        let types: Types = self.names(node, is_type_name)?;
         // Sin tipos, ningún mensaje podría pasar.
         if types.is_empty() {
             return Err(self.mistake(node));
@@ -130,8 +139,8 @@ impl Reader<'_> {
         Ok(types)
     }
 
-    /// Una lista de textos sin espacios ni los signos prohibidos.
-    fn names<T>(&self, node: &Node, forbidden: &[char]) -> Result<T, Mistake>
+    /// Una lista de nombres válidos.
+    fn names<T>(&self, node: &Node, is_valid: fn(&str) -> bool) -> Result<T, Mistake>
     where
         T: FromIterator<String>,
     {
@@ -139,14 +148,7 @@ impl Reader<'_> {
             return Err(self.mistake(node));
         };
         let name = |item: &Node| match item {
-            Node::StringLit(text)
-                if !text.value.is_empty()
-                    && !text
-                        .value
-                        .contains(|c: char| c.is_whitespace() || forbidden.contains(&c)) =>
-            {
-                Ok(text.value.to_string())
-            }
+            Node::StringLit(text) if is_valid(&text.value) => Ok(text.value.to_string()),
             other => Err(self.mistake(other)),
         };
         list.elements.iter().map(name).collect()
@@ -170,7 +172,7 @@ impl Reader<'_> {
             match prop.name.as_str() {
                 "main" => branches.main = on()?,
                 "workspace" if !repo => branches.workspace = on()?,
-                "others" => branches.others = self.names(&prop.value, &[])?,
+                "others" => branches.others = self.names(&prop.value, is_branch_name)?,
                 _ => return Err(self.mistake(&prop.name)),
             }
         }

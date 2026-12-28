@@ -101,6 +101,35 @@ pub struct ProtectedBranches {
     pub others: BTreeSet<String>,
 }
 
+/// Los tipos de la propuesta con que se empieza.
+const PROPOSED_TYPES: [&str; 6] = ["feat", "fix", "docs", "refactor", "test", "chore"];
+const PROPOSED_MAX_FILES: u32 = 20;
+
+/// Si puede ser un tipo de mensaje: sin espacios ni los signos que lo separan de lo demás.
+pub fn is_type_name(name: &str) -> bool {
+    is_branch_name(name) && !name.contains(['(', ')', '!', ':'])
+}
+
+/// Si puede ser el nombre de una rama protegida.
+pub fn is_branch_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(char::is_whitespace)
+}
+
+impl RuleSet {
+    /// Lo que se ofrece activar a un workspace sin reglas.
+    pub fn proposed() -> Self {
+        Self {
+            signature: Some(Signature::Remove),
+            types: Some(PROPOSED_TYPES.map(str::to_owned).into_iter().collect()),
+            max_files: NonZeroU32::new(PROPOSED_MAX_FILES),
+            protected_branches: Some(ProtectedBranches {
+                main: true,
+                ..ProtectedBranches::default()
+            }),
+        }
+    }
+}
+
 impl Rules {
     /// Las que rigen en ese repo. Las del repo del workspace son las compartidas.
     pub fn for_repo(&self, name: &str) -> RuleSet {
@@ -117,7 +146,7 @@ impl Rules {
     }
 
     /// Deja una sola forma de decir cada cosa, para comparar por lo que significan.
-    fn normalized(mut self) -> Self {
+    pub fn normalized(mut self) -> Self {
         let empty = |branches: &ProtectedBranches| *branches == ProtectedBranches::default();
         if self.shared.protected_branches.as_ref().is_some_and(empty) {
             self.shared.protected_branches = None;

@@ -67,8 +67,22 @@ impl State {
 pub struct Reading {
     pub state: State,
     file: Option<String>,
+    accepted: Option<String>,
 }
 
+impl Reading {
+    /// Lo que dice el archivo. `None` si no existe.
+    pub fn file(&self) -> Option<&str> {
+        self.file.as_deref()
+    }
+
+    /// Lo que decía cuando se aceptó. `None` si no había archivo o nada aceptado.
+    pub fn accepted_file(&self) -> Option<&str> {
+        self.accepted.as_deref()
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct AcceptedRules {
     dir: PathBuf,
 }
@@ -89,7 +103,9 @@ impl AcceptedRules {
         let file = config_file::read(&root.join(file::PATH))?;
         let current = file.as_deref().map(file::parse).transpose();
         let current = current.map(Option::unwrap_or_default);
-        let state = match (store.workspaces.get(&key(root)), current) {
+        let known = store.workspaces.get(&key(root));
+        let accepted = known.cloned().flatten();
+        let state = match (known, current) {
             // La primera vez, las reglas rigen de inmediato.
             (None, Ok(_)) if file.is_none() => State::Absent,
             (None, Ok(rules)) => State::InForce(rules),
@@ -113,7 +129,11 @@ impl AcceptedRules {
                 }
             }
         };
-        Ok(Reading { state, file })
+        Ok(Reading {
+            state,
+            file,
+            accepted,
+        })
     }
 
     /// Lo mismo al abrir el workspace en la app, que anota lo que rige: desde ahí, un cambio hay
