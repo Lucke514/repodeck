@@ -270,7 +270,7 @@ impl Session {
         if !self.terminal.is_running() {
             return false;
         }
-        let Some(typed) = self.input().filter(|typed| !typed.text.is_empty()) else {
+        let Some(typed) = self.input().filter(|typed| !typed.is_empty()) else {
             return false;
         };
         let Some(draft) = self.draft.as_deref().filter(|_| !self.talked) else {
@@ -279,7 +279,8 @@ impl Session {
         // La terminal parte las líneas donde no caben.
         let joined = |text: &str| text.split_whitespace().collect::<String>();
         let (seen, draft) = (joined(&typed.text), joined(draft));
-        let is_same = seen == draft || (typed.is_cut && draft.contains(&seen));
+        let is_part = typed.is_cut && !seen.is_empty() && draft.contains(&seen);
+        let is_same = seen == draft || is_part;
         !is_same
     }
 
