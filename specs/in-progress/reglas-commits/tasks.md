@@ -39,25 +39,25 @@
 
 ## T4 — `repodeck hook` al hacer un commit
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R4, R5, R6, R7, E1, E2, E9, E11
 - **Files**: `src/services/git_hook.rs`, `src/main.rs`, `locales/es.json`, `locales/en.json`, `tests/reglas.rs`
 - **Do**: Atender `pre-commit`, `pre-merge-commit` y `commit-msg`, con la salida en los dos idiomas.
 - **Acceptance**: Con repos reales: un commit con firma queda limpio; uno sin formato, con archivos de más o en una rama protegida no se crea y dice por qué. Vale en un worktree y en un submódulo.
 - **Verify**: `cargo test --test reglas commit_`
-- **Notes**: —
+- **Notes**: `src/services/git_hook.rs`, `src/main.rs` y la parte de `src/services/guard.rs` que arma las variables. Clean-code: 0 hits · close calls: none
 
 ## T5 — `repodeck hook` al subir
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R8, E2, E3, E4
 - **Files**: `src/services/git_hook.rs`, `locales/es.json`, `locales/en.json`, `tests/reglas.rs`
 - **Do**: Revisar en `pre-push` los commits que el remoto no tiene y las ramas de destino.
 - **Acceptance**: Lo que entró con `--no-verify`, `cherry-pick`, `rebase` o `revert` se detiene y se nombra. Subir a una rama protegida o borrarla se detiene. Un commit que ya estaba en el remoto no se revisa.
 - **Verify**: `cargo test --test reglas subida_`
-- **Notes**: —
+- **Notes**: `src/services/git_hook.rs`; nombra 10 commits y cuenta el resto. Clean-code: 0 hits · close calls: none
 
 ## T6 — Las terminales del workspace reciben las reglas
 

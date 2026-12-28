@@ -1149,5 +1149,33 @@
   "number": {
     "thousands": ".",
     "decimal": ","
+  },
+  "hook": {
+    "commit": "RepoDeck no creó el commit: %{why}",
+    "push": "RepoDeck no subió nada: %{why}",
+    "format": "el mensaje no tiene la forma tipo: descripción.\n\nTu mensaje:  %{subject}\nTipos:       %{types}\nEjemplo:     %{kind}: agrega el total a los pedidos",
+    "too_many": "lleva %{files} archivos y el máximo es %{max}.\nDivídelo en commits más pequeños.",
+    "protected": "la rama %{branch} está protegida.\nPasa el trabajo a otra rama con git switch -c <nombre> y haz el commit ahí.",
+    "empty": "sin la firma del agente, el mensaje queda vacío.\nEscribe un mensaje que diga qué cambia.",
+    "unreadable": "no puede leer las reglas.\n%{file} tiene un error en la línea %{line}. Corrígelo y vuelve a intentarlo.",
+    "cannot_check": "no pudo revisar las reglas.\nVuelve a abrir la terminal desde RepoDeck. Detalle: %{err}",
+    "moved": "no puede revisar las reglas porque la app ya no está donde estaba.\nVuelve a abrir la terminal desde RepoDeck.",
+    "unknown_event": "este hook no se conoce",
+    "no_answer": "Git no respondió a tiempo",
+    "not_followed": "no se cumplen las reglas.",
+    "protected_destination": "La rama %{branch} está protegida: sube a otra rama y abre un pull request.",
+    "protected_deletion": "La rama %{branch} está protegida: no se puede borrar.",
+    "commit_line": "  %{hash} %{subject}: %{why}",
+    "more": {
+      "one": "  y %{count} commit más",
+      "other": "  y %{count} commits más"
+    },
+    "line_format": "el mensaje no tiene la forma tipo: descripción",
+    "line_types": "Tipos: %{types}",
+    "line_too_many": "lleva %{files} archivos y el máximo es %{max}",
+    "line_signature": "lleva la firma de un agente",
+    "line_unsquashed": "todavía no se junta con su commit",
+    "line_empty": "sin la firma del agente, el mensaje queda vacío",
+    "fix": "Corrige esos commits y vuelve a subir."
   }
 }
