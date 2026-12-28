@@ -1269,6 +1269,61 @@
     "thousands": ",",
     "decimal": "."
   },
+  "commits": {
+    "title": {
+      "one": "%{count} commit breaks the rules",
+      "other": "%{count} commits break the rules"
+    },
+    "row": {
+      "one": "%{count} commit breaks rules",
+      "other": "%{count} commits break rules"
+    },
+    "clean": "All commits follow the rules",
+    "unread_in": "couldn't check %{repos}",
+    "unread_title": "Couldn't check %{repos}",
+    "unread": "Couldn't check %{repo}: %{err}",
+    "broken_rules": "the rules have an error on line %{line}",
+    "no_reflog": "Git keeps no log for this repo (core.logAllRefUpdates).",
+    "see": "See commits",
+    "back": "Back",
+    "ended": "finished %{when}",
+    "why": {
+      "format": "The message isn't in the form type: description.",
+      "files": "It changes %{files} files and the maximum is %{max}.",
+      "signature": "It carries an agent's signature.",
+      "unsquashed": "It's a fixup!, squash! or amend! that hasn't been squashed yet.",
+      "empty": "It has no message.",
+      "protected": "It was made on the %{branch} branch, which is protected."
+    },
+    "fate": {
+      "undoable": "Not pushed: it can be undone.",
+      "pushed": "Already pushed: it can't be undone from here.",
+      "covered": "Another commit is on top of it: it can't be undone from here.",
+      "merge": "It merges two branches: it can't be undone from here.",
+      "first": "It's the repo's first commit: it can't be undone from here.",
+      "shared": "It's on more than one branch: it can't be undone from here.",
+      "closed": "Its branch isn't checked out: switch to it to undo this."
+    },
+    "together": "“%{title}” was working in %{repo} at the same time: it may belong to either of them.",
+    "undo": {
+      "one": "Undo %{count} commit",
+      "other": "Undo %{count} commits"
+    },
+    "ask": {
+      "one": "Undo %{count} commit?",
+      "other": "Undo %{count} commits?"
+    },
+    "ask_detail": {
+      "one": "It leaves the history. Its changes are kept, ready for a new commit.",
+      "other": "They leave the history. Their changes are kept, ready for a new commit."
+    },
+    "failed": {
+      "moved": "Nothing was undone in %{repo}: the branch changed since it was shown.",
+      "unfinished": "Nothing was undone in %{repo}: there's an unfinished merge, rebase, cherry-pick or revert.",
+      "busy": "Nothing was undone in %{repo}: an agent is working there.",
+      "git": "Nothing was undone in %{repo}: %{err}"
+    }
+  },
   "hook": {
     "commit": "RepoDeck did not create the commit: %{why}",
     "push": "RepoDeck did not push anything: %{why}",

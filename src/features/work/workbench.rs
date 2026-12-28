@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
+use super::broken_commits::Undo;
 use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
@@ -15,7 +16,7 @@ use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
 use crate::core::workspace::Workspace;
-use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
+use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
 use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
 use crate::services::accepted_rules::AcceptedRules;
@@ -39,6 +40,8 @@ pub struct Workbench {
     pub card: Option<Card>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
+    /// El agente cuyos commits se ven, en lugar de la lista de todos.
+    commits: Option<(u64, bool)>,
 }
 
 impl Workbench {
@@ -264,6 +267,7 @@ impl Workbench {
     /// Moverse entre workspaces y agentes. Los cierres llegan por `close_session` y
     /// `close_workspace`, porque algunos son de toda la app.
     pub fn navigate(&mut self, action: NavAction) {
+        self.commits = None;
         match action {
             NavAction::Home => self.screen = Screen::Home,
             NavAction::Show(index) if index < self.desks.len() => {
@@ -277,6 +281,44 @@ impl Workbench {
             NavAction::EnterSidebar => {
                 if let Some(desk) = self.desk() {
                     desk.enter_sidebar = true;
+                }
+            }
+        }
+    }
+
+    /// El agente cuyos commits se ven, con su workspace y si se llegó desde su fila.
+    pub fn commits(&self) -> Option<(&Desk, &Session, bool)> {
+        let (id, from_row) = self.commits?;
+        let mut desks = self.desks.iter();
+        desks.find_map(|desk| Some((desk, desk.session(id)?, from_row)))
+    }
+
+    pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
+        match action {
+            CommitsAction::Show { id, from_row } => {
+                let found = self
+                    .desks
+                    .iter()
+                    .position(|desk| desk.session(id).is_some());
+                if let Some(index) = found {
+                    self.screen = Screen::Overview(Some(index));
+                    self.commits = Some((id, from_row));
+                    // Desde que terminó pudo haberse subido algo.
+                    if let Some(session) = self.session(id) {
+                        session.audit.reread();
+                    }
+                }
+            }
+            CommitsAction::Close => self.commits = None,
+            CommitsAction::AskUndo(id) => {
+                if let Some(session) = self.session(id) {
+                    self.dialog = Some(Dialog::Undo(Undo::of(session)));
+                }
+            }
+            CommitsAction::Undo(id, cuts) => {
+                let mut desks = self.desks.iter_mut();
+                if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
+                    desk.undo_commits(ctx, id, cuts);
                 }
             }
         }

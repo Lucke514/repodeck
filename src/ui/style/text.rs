@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::text::{LayoutJob, TextWrapping};
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{Color32, FontId, Galley, Response, RichText, Ui};
 
 use super::font_of;
@@ -44,6 +44,17 @@ pub fn brief(ui: &mut Ui, text: &str, rows: usize) {
 /// Una sola línea de texto, cortada con «…» si no cabe.
 pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+    job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Una sola línea con lo que pide atención al final, después de un punto medio.
+pub fn warned(ui: &Ui, text: &str, warning: &str, width: f32) -> Arc<Galley> {
+    let font = font_of(ui);
+    let mut job = LayoutJob::default();
+    let format = |color| TextFormat::simple(font.clone(), color);
+    job.append(&format!("{text} · "), 0.0, format(colors().text));
+    job.append(warning, 0.0, format(colors().warn));
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }

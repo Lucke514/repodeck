@@ -117,6 +117,7 @@ impl RulesSection {
                     icon: None,
                     title: repo,
                     detail: &detail,
+                    warning: None,
                     on: repo == selected,
                     height: 58.0,
                 };

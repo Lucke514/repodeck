@@ -2,6 +2,7 @@
 
 use eframe::egui::Context;
 
+use super::broken_commits::Undo;
 use super::closing::{self, Restart};
 use super::git_gate::{self, Gate};
 use super::new_agent::{self, Form};
@@ -29,6 +30,7 @@ pub enum Dialog {
     SignIn(SignIn),
     /// El Git que hay no hace cumplir las reglas del workspace.
     Git(Box<Gate>),
+    Undo(Undo),
 }
 
 /// Dibuja la ventana que esté abierta. Devuelve lo que la persona confirmó cerrar.
@@ -102,6 +104,7 @@ pub fn show(
             }
             None => true,
         },
+        Dialog::Undo(undo) => bench.session(undo.id).is_some() && undo.dialog(ctx, actions),
         Dialog::Closing(target) => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);

@@ -20,13 +20,15 @@ use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
 use crate::core::recents::Recents;
 use crate::core::scripts::Reviewed;
-use crate::features::action::{Action, Closing, NavAction};
+use crate::features::action::{Action, Closing, CommitsAction, NavAction};
 use crate::features::home::{Banner, Home};
 use crate::features::publish::creation::Creation;
 use crate::features::repo::picker::UrlForm;
 use crate::features::welcome::{self, Welcome};
 use crate::features::work::dialog::{self, Dialog};
-use crate::features::work::{REFRESH_EVERY, Workbench, closing, overview, screen, tabs};
+use crate::features::work::{
+    REFRESH_EVERY, Workbench, broken_commits, closing, overview, screen, tabs,
+};
 pub use crate::services::environment::Environment;
 use crate::services::github::{self, Connection, Failure};
 use crate::services::publish::{Identity, Trouble};
@@ -220,7 +222,17 @@ impl App {
     fn show_overview(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let frame = egui::Frame::new().fill(colors().panel);
         let content = egui::CentralPanel::default().frame(frame);
-        content.show(ui, |ui| overview::show(ui, &self.bench.desks, actions));
+        content.show(ui, |ui| match self.bench.commits() {
+            Some((desk, session, from_row)) => {
+                let back = if from_row {
+                    Action::Nav(NavAction::Select(session.id))
+                } else {
+                    Action::Commits(CommitsAction::Close)
+                };
+                broken_commits::show(ui, desk, session, back, actions);
+            }
+            None => overview::show(ui, &self.bench.desks, actions),
+        });
     }
 
     fn show_desk(
