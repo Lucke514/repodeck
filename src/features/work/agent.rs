@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
-use crate::services::agent::{Activity, Session as AgentSession, catalog};
+use crate::services::agent::{Activity, Catalogs, Session as AgentSession};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -34,7 +34,14 @@ pub fn keyboard(id: u64) -> Id {
     Id::unique(("terminal", id))
 }
 
-pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mut Vec<Action>) {
+pub fn show(
+    ui: &mut Ui,
+    desk: &mut Desk,
+    id: u64,
+    catalogs: &Catalogs,
+    look: &Look<'_>,
+    actions: &mut Vec<Action>,
+) {
     let Some(session) = desk.session(id) else {
         return;
     };
@@ -49,11 +56,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
         return;
     };
     let icon = check_results::icon(&desk.checks, session);
-    header(ui, (session, icon), &place, look, actions);
+    header(ui, (session, icon), (&place, catalogs), look, actions);
     check_results::banner(ui, &desk.checks, session, actions);
     ended(ui, session, actions);
     conversation::demand(ui, session, look.is_half);
-    if session.agent().is_some() && !session.chat.shows_terminal(look.is_half) {
+    let has_conversation = session.agent().is_some_and(AgentSession::has_conversation);
+    if has_conversation && !session.chat.shows_terminal(look.is_half) {
         let scene = conversation::Scene {
             keyboard: keyboard(id),
             interactive: look.interactive,
@@ -73,7 +81,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
 fn header(
     ui: &mut Ui,
     (session, icon): (&mut Session, Icon),
-    place: &str,
+    (place, catalogs): (&str, &Catalogs),
     look: &Look<'_>,
     actions: &mut Vec<Action>,
 ) {
@@ -105,7 +113,7 @@ fn header(
         });
         let (id, chat) = (session.id, &mut session.chat);
         if let super::Work::Agent(agent) = &session.work {
-            facts(ui, id, agent, chat, look.is_half, actions);
+            facts(ui, (id, agent), catalogs, chat, look.is_half, actions);
         }
     });
 }
@@ -157,8 +165,8 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
 /// El modelo, el esfuerzo, los permisos y el contexto usado.
 fn facts(
     ui: &mut Ui,
-    id: u64,
-    agent: &AgentSession,
+    (id, agent): (u64, &AgentSession),
+    catalogs: &Catalogs,
     chat: &mut conversation::Chat,
     is_half: bool,
     actions: &mut Vec<Action>,
@@ -170,7 +178,7 @@ fn facts(
         Some(model) => model.name.clone(),
         None => current.model.as_deref().map_or_else(unknown, |id| {
             let provider = agent.provider();
-            settings::model(provider, &catalog(provider), id)
+            settings::model(provider, catalogs.of(provider), id)
         }),
     };
     let running = agent.terminal.is_running();
@@ -212,9 +220,11 @@ fn facts(
         if let Some(used) = used {
             context(ui, used);
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            conversation::views(ui, chat);
-        });
+        if agent.has_conversation() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                conversation::views(ui, chat);
+            });
+        }
     };
     let gap = ui.spacing().item_spacing.x;
     let widths = settings
@@ -222,7 +232,10 @@ fn facts(
         .map(|(name, value)| style::selector_widths(ui, name, value));
     let whole: f32 = widths.iter().map(|[whole, _]| whole + gap).sum();
     let context = used.map_or(0.0, |used| context_width(ui, used) + gap);
-    let tail = context + conversation::views_width(ui);
+    let views = agent
+        .has_conversation()
+        .then(|| conversation::views_width(ui));
+    let tail = context + views.unwrap_or_default();
     let room = ui.available_width();
     if whole + tail <= room {
         line(ui, |ui| {

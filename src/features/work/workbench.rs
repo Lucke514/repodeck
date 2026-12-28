@@ -23,7 +23,7 @@ use crate::features::action::{
 };
 use crate::features::panel::{Panel, Section};
 use crate::features::specs::SpecsView;
-use crate::services::agent::{Options, Place, Session as AgentSession, Start};
+use crate::services::agent::{Catalogs, Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
 use crate::services::terminal::Command;
@@ -67,6 +67,8 @@ pub struct Workbench {
     pub dialog: Option<Dialog>,
     /// La tarjeta del perfil, si está abierta.
     pub card: Option<Card>,
+    /// Los modelos de cada agente.
+    pub catalogs: Catalogs,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
     /// Lo que se ve de un agente en lugar de la lista de todos.
@@ -593,6 +595,8 @@ impl Workbench {
             AgentAction::AskSettings(id) => {
                 if let Some(agent) = self.agent_mut(id) {
                     let options = agent.pending().cloned().unwrap_or(agent.current());
+                    let provider = agent.provider();
+                    self.catalogs.load(ctx, tools, provider);
                     self.dialog = Some(Dialog::Settings { id, options });
                 }
             }
@@ -701,6 +705,7 @@ impl Workbench {
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) -> bool {
+        self.catalogs.poll();
         let visible = self.visible();
         let mut tool_failed = false;
         for desk in &mut self.desks {

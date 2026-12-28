@@ -271,7 +271,10 @@ pub fn select(
 pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) -> Response {
     let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
     response.widget_info(|| {
-        let label = format!("{text}. {detail}");
+        let label = match detail {
+            "" => text.to_owned(),
+            _ => format!("{text}. {detail}"),
+        };
         WidgetInfo::selected(Role::RadioButton, true, on, label)
     });
     let (background, border) = if on {

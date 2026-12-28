@@ -1179,6 +1179,7 @@
     }
   },
   "agent": {
+    "codex_outdated": "This version of Codex doesn't accept an option RepoDeck needs. Install %{version} or a newer one.",
     "place": "%{place}, branch %{branch}",
     "stop": "Stop",
     "restart": "Restart",
@@ -1270,6 +1271,11 @@
       "accept_edits": "Edits without asking. It still asks about commands.",
       "plan": "Only reads, and proposes a plan before changing anything.",
       "auto": "Works on its own, and another model reviews each action before it runs."
+    },
+    "mode_detail_codex": {
+      "ask": "Only reads. It asks for permission to change files or do anything else.",
+      "accept_edits": "Edits and runs commands inside the folder without asking. It asks for permission to leave it.",
+      "auto": "Works inside the folder, and Codex reviews each permission request on its own."
     },
     "when_done": "Applies when Claude finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
     "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",

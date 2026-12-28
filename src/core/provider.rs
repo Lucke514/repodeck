@@ -6,14 +6,16 @@ use serde::{Deserialize, Serialize};
 pub enum Provider {
     #[default]
     Claude,
+    Codex,
 }
 
 impl Provider {
-    pub const ALL: [Self; 1] = [Self::Claude];
+    pub const ALL: [Self; 2] = [Self::Claude, Self::Codex];
 
     pub const fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
         }
     }
 
@@ -21,6 +23,7 @@ impl Provider {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Claude => "claude",
+            Self::Codex => "codex",
         }
     }
 
