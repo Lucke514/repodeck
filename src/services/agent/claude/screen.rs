@@ -29,15 +29,6 @@ pub fn has_input(text: &str) -> bool {
         .any(|pair| pair[0].starts_with('─') && pair[1].starts_with('❯'))
 }
 
-/// La línea donde se escribe está a la vista y vacía: una sola línea, sin nada después de `❯`,
-/// entre dos rayas. Con `!` al comienzo, un texto pegado o varias líneas no lo está.
-pub fn is_input_empty(solid_text: &str) -> bool {
-    let lines: Vec<_> = solid_text.lines().map(str::trim).collect();
-    let mut boxes = lines.windows(3).rev();
-    let input = boxes.find(|three| three[0].starts_with('─') && three[1].starts_with('❯'));
-    input.is_some_and(|three| three[1] == "❯" && three[2].starts_with('─'))
-}
-
 /// Lo que hay a medio escribir.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Typed {
@@ -47,8 +38,9 @@ pub struct Typed {
     pub is_cut: bool,
 }
 
-/// Lo que hay en la línea donde se escribe. Nada, si no está a la vista o está vacía.
-pub fn typed(solid_text: &str) -> Option<Typed> {
+/// La línea donde se escribe, entre sus dos rayas, con lo que tenga. Nada, si no está a la vista.
+/// Con `!` al comienzo, un texto pegado o varias líneas, no está vacía.
+pub fn input(solid_text: &str) -> Option<Typed> {
     let lines: Vec<_> = solid_text.lines().map(str::trim).collect();
     let rules: Vec<_> = (0..lines.len())
         .filter(|at| lines[*at].starts_with('─'))
@@ -59,15 +51,14 @@ pub fn typed(solid_text: &str) -> Option<Typed> {
         text: inside.trim().to_owned(),
         is_cut,
     };
-    let input = rules.windows(2).rev().find_map(|pair| {
+    rules.windows(2).rev().find_map(|pair| {
         let inside = lines[pair[0] + 1..pair[1]].join("\n");
         let is_cut = hides(pair[0]) || hides(pair[1]);
         match inside.strip_prefix('❯') {
             Some(rest) => Some(text(rest, is_cut)),
             None => (is_cut || inside.starts_with('!')).then(|| text(&inside, is_cut)),
         }
-    });
-    input.filter(|typed| !typed.text.is_empty())
+    })
 }
 
 #[cfg(test)]
@@ -93,7 +84,8 @@ mod tests {
 
     #[test]
     fn only_an_input_known_to_be_empty_is_free() {
-        assert!(is_input_empty("● listo\n────\n❯\u{a0}   \n────\n  atajos"));
+        let is_free = |screen: &str| input(screen).is_some_and(|it| it.text.is_empty());
+        assert!(is_free("● listo\n────\n❯\u{a0}   \n────\n  atajos"));
         for busy in [
             "────\n❯ a medias\n────",
             "────\n❯\n  segunda línea\n────",
@@ -103,7 +95,7 @@ mod tests {
             "❯ responde\n● listo",
             "",
         ] {
-            assert!(!is_input_empty(busy), "{busy}");
+            assert!(!is_free(busy), "{busy}");
         }
     }
 
@@ -122,13 +114,13 @@ mod tests {
                 "─── ↑ 1 more ───\n  dos\n  tres\n────",
                 Some(("dos\ntres", true)),
             ),
-            ("────\n❯\u{a0}  \n────", None),
+            ("────\n❯\u{a0}  \n────", Some(("", false))),
             // Sin la línea a la vista no se sabe, y una lista no lo es.
             ("❯ responde\n● listo", None),
             ("────\n¿Confías?\n❯ 1. Sí\n  2. No", None),
             ("", None),
         ] {
-            let typed = typed(screen);
+            let typed = input(screen);
             let typed = typed.as_ref().map(|it| (&*it.text, it.is_cut));
             assert_eq!(typed, expected, "{screen}");
         }

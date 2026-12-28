@@ -136,7 +136,7 @@ impl Tools {
     /// Como `run`, para una pregunta corta: el límite de silencio vale además para todo lo que
     /// tarda, y uno que sigue escribiendo también se corta.
     pub(crate) fn run_brief(&self, argv: &[&str]) -> Result<Output, Failure> {
-        self.follow(argv, Some(Instant::now() + self.silence), |_| true)
+        self.run_until(argv, Instant::now() + self.silence)
     }
 
     /// Abre el shell de la persona, que corre `script` con `argv`: en su propia sesión, sin entrada,
@@ -171,6 +171,11 @@ impl Tools {
         spawn(command, prepare)
     }
 
+    /// Como `run`, pero sin pasar de `deadline`.
+    pub fn run_until(&self, argv: &[&str], deadline: Instant) -> Result<Output, Failure> {
+        self.read_lines(argv, Some(deadline), |_| true)
+    }
+
     /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
     /// `false`, lo corta.
     pub fn stream(
@@ -178,10 +183,10 @@ impl Tools {
         argv: &[&str],
         on_line: impl FnMut(&str) -> bool,
     ) -> Result<Output, Failure> {
-        self.follow(argv, None, on_line)
+        self.read_lines(argv, None, on_line)
     }
 
-    fn follow(
+    fn read_lines(
         &self,
         argv: &[&str],
         deadline: Option<Instant>,
