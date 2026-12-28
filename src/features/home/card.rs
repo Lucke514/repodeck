@@ -365,10 +365,10 @@ fn repos(ui: &mut Ui, names: &[String], state: &State) {
     let plain = TextFormat::simple(body, colors().muted);
     let mut job = LayoutJob::default();
     if total.files == 0 {
-        job.append(&t!("home.no_changes"), 0.0, plain.clone());
+        job.append(&t!("home.no_changes"), 0.0, plain);
     } else if total.added + total.removed == 0 {
         let text = i18n::count("home.files_changed", total.files);
-        job.append(&text, 0.0, plain.clone());
+        job.append(&text, 0.0, plain);
     } else {
         lines(&mut job, total);
         let mut text = format!(" {}", i18n::count("home.lines_in", total.files));

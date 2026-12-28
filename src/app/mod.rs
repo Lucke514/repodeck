@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Context, TextureHandle, Ui};
 use rust_i18n::t;
 
+use crate::core::account::Account;
 use crate::core::conversations::Conversations;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
@@ -158,7 +159,7 @@ impl App {
                     let account = self.connection.account();
                     let identity = Identity {
                         name: self.profile.name.clone(),
-                        email: account.map(|a| a.private_email()).unwrap_or_default(),
+                        email: account.map(Account::private_email).unwrap_or_default(),
                     };
                     self.creation.ask_signature(root, created, identity);
                 }

@@ -362,7 +362,7 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
     let ctx = eframe::egui::Context::default();
     let place = claude::Place {
         root: ws.clone(),
-        cwd: ws.clone(),
+        cwd: ws,
     };
     let options = claude::Options {
         mode: Some(claude::Mode::Plan),

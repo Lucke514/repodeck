@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use jsonc_parser::ParseOptions;
-use jsonc_parser::cst::{CstInputValue, CstObject, CstObjectProp, CstRootNode};
+use jsonc_parser::cst::{CstArray, CstInputValue, CstObject, CstObjectProp, CstRootNode};
 use rust_i18n::t;
 use serde_json::Value;
 
@@ -112,7 +112,7 @@ fn edited(text: &str, edits: &[Edit]) -> Option<String> {
                             find(&parent, key)?.object_value()
                         })
                         .and_then(|parent| find(&parent, key)?.array_value());
-                    for item in list.iter().flat_map(|list| list.elements()) {
+                    for item in list.iter().flat_map(CstArray::elements) {
                         if item.to_serde_value() == Some(text.as_str().into()) {
                             item.remove();
                         }

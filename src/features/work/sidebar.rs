@@ -155,7 +155,7 @@ impl Row<'_> {
         let mut left = rect.left() + 10.0;
         if let Some(icon) = self.icon {
             let icon_rect =
-                egui::Rect::from_center_size(pos2(left + 8.0, rect.center().y), vec2(16.0, 16.0));
+                Rect::from_center_size(pos2(left + 8.0, rect.center().y), vec2(16.0, 16.0));
             icon.paint_state(ui.painter(), icon_rect);
             left += 26.0;
         }
@@ -186,7 +186,7 @@ impl Row<'_> {
     }
 }
 
-fn fill(ui: &Ui, rect: egui::Rect, on: bool, response: &Response) {
+fn fill(ui: &Ui, rect: Rect, on: bool, response: &Response) {
     let color = if on {
         colors().selected
     } else if response.hovered() {
@@ -267,7 +267,7 @@ fn menu_row(ui: &mut Ui, icon: Icon, text: &str, color: Color32, note: &str, on:
     fill(ui, rect, on, &response);
     let middle = rect.center().y;
     let at = pos2(rect.left() + 18.0, middle);
-    let icon_rect = egui::Rect::from_center_size(at, vec2(16.0, 16.0));
+    let icon_rect = Rect::from_center_size(at, vec2(16.0, 16.0));
     icon.paint(ui.painter(), icon_rect, colors().text);
     ui.painter().text(
         pos2(rect.left() + 36.0, middle),
