@@ -1,9 +1,12 @@
-//! Los avisos: la bandeja de los que esperan, con un `claude` de mentira.
+//! Los avisos: la bandeja de los que esperan, las notificaciones y cuándo se piden, con un `claude`
+//! y un sistema de mentira.
 
 mod comun;
 #[cfg(target_os = "linux")]
 #[path = "avisos/escritorio.rs"]
 mod escritorio;
+#[path = "avisos/sistema.rs"]
+mod sistema;
 
 use std::fs;
 
@@ -304,4 +307,21 @@ fn a_long_list_scrolls_in_the_smallest_window() {
     assert!(is_focused(&harness, last));
     assert!(rect(&harness, last).bottom() < all.top());
     assert_eq!(rect(&harness, SEE_ALL), all);
+}
+
+#[test]
+fn any_change_of_screen_closes_the_tray_also_with_a_shortcut() {
+    let setup = Setup::new();
+    let mut harness = two_waiting(&setup);
+    // Al workspace siguiente y, ahí, a su primer agente.
+    for (modifiers, key, shown) in [
+        (Modifiers::CTRL, Key::Tab, "api, rama main"),
+        (mods(), Key::Num1, "api, rama main"),
+    ] {
+        open(&mut harness, 2);
+        harness.key_press_modifiers(modifiers, key);
+        harness.run_steps(4);
+        assert!(!is_open(&harness), "{key:?}: {:#?}", on_screen(&harness));
+        expect(&mut harness, shown);
+    }
 }

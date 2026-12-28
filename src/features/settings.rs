@@ -1,6 +1,8 @@
 //! Ajustes y «Borrar mis datos de este computador». Trabaja sobre una copia de lo guardado, y
 //! devuelve lo que pidió la persona.
 
+mod notices;
+
 use eframe::egui::{
     self, Align, Button, Color32, Context, Id, Layout, RichText, ScrollArea, Stroke, TextureHandle,
     Ui, vec2,
@@ -130,6 +132,8 @@ impl Settings {
         }
         ui.add_space(6.0);
         self.preferences.theme_picker(ui);
+        ui.add_space(6.0);
+        notices::show(ui, &mut self.preferences);
         ui.add_space(6.0);
         if let Some(press) = update_view::version_row(ui, shown.updater) {
             request = Some(Request::Update(press));

@@ -20,7 +20,7 @@ use repodeck::services::guard::Guard;
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
 /// Todo lo que la app guarda de la persona.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 11] = [
     "recents",
     "opened",
     "language",
@@ -30,6 +30,8 @@ const KEYS: [&str; 9] = [
     "welcomed",
     "reviewed_scripts",
     "conversations",
+    "notices_waiting",
+    "notices_ended",
 ];
 
 /// El idioma y el tema son uno para todo el programa: estas pruebas corren de a una.
@@ -168,6 +170,9 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     let root = workspace(dir.path(), "uno", &["api"]);
     let before = contents(&root);
     let mut saved = person(std::slice::from_ref(&root));
+    for key in ["notices_waiting", "notices_ended"] {
+        eframe::set_value(&mut saved, key, &false);
+    }
     let accepted = AcceptedRules::new(dir.path().join("datos"));
     accepted.set_language("es").unwrap();
     let mut environment = computer.environment();
@@ -257,4 +262,78 @@ fn what_could_not_be_deleted_is_said() {
             .count()
             > 0
     }));
+}
+
+/// Cómo está marcado el interruptor o una casilla.
+fn is_on(harness: &Harness<'_, App>, role: Role, label: &str) -> bool {
+    let node = harness.get_by_role_and_label(role, label);
+    node.accesskit_node().toggled() == Some(egui::accesskit::Toggled::True)
+}
+
+/// El interruptor y las dos casillas.
+fn notices(harness: &Harness<'_, App>) -> [bool; 3] {
+    [
+        is_on(harness, Role::Switch, "Avisos del sistema"),
+        is_on(harness, Role::CheckBox, "Cuando me esperan"),
+        is_on(harness, Role::CheckBox, "Cuando terminan"),
+    ]
+}
+
+/// Con el teclado: el control toma el foco y se pulsa.
+fn press_on(harness: &mut Harness<'_, App>, role: Role, label: &str, key: Key) {
+    harness.get_by_role_and_label(role, label).focus();
+    harness.run_steps(2);
+    harness.key_press(key);
+    harness.run_steps(3);
+}
+
+#[test]
+fn the_notices_start_on_and_what_is_chosen_holds_from_saving() {
+    let _lock = one_at_a_time();
+    let computer = Computer::new();
+    let mut saved = person(&[]);
+    let mut harness = open(&saved, computer.environment());
+    let settings = "Ajustes de Ana";
+    click(&mut harness, settings);
+    expect(&mut harness, "Cuando RepoDeck está en segundo plano.");
+    expect(&mut harness, "Activados");
+    assert_eq!(notices(&harness), [true, true, true]);
+
+    // Cancelar no cambia nada.
+    press_on(&mut harness, Role::CheckBox, "Cuando terminan", Key::Space);
+    assert_eq!(notices(&harness), [true, true, false]);
+    click(&mut harness, "Cancelar");
+    save(&mut harness, &mut saved);
+    for key in ["notices_waiting", "notices_ended"] {
+        assert_eq!(eframe::Storage::get_string(&saved, key), None, "{key}");
+    }
+
+    click(&mut harness, settings);
+    assert_eq!(notices(&harness), [true, true, true]);
+    press_on(&mut harness, Role::CheckBox, "Cuando terminan", Key::Enter);
+    click(&mut harness, "Guardar");
+    save(&mut harness, &mut saved);
+    // Se conserva al cerrar la app.
+    let mut harness = open(&saved, computer.environment());
+    click(&mut harness, settings);
+    assert_eq!(notices(&harness), [true, true, false]);
+
+    // El interruptor apaga los dos, y los vuelve a encender.
+    press_on(&mut harness, Role::Switch, "Avisos del sistema", Key::Space);
+    expect(&mut harness, "Desactivados");
+    assert_eq!(notices(&harness), [false, false, false]);
+    press_on(&mut harness, Role::Switch, "Avisos del sistema", Key::Space);
+    assert_eq!(notices(&harness), [true, true, true]);
+    press_on(
+        &mut harness,
+        Role::CheckBox,
+        "Cuando me esperan",
+        Key::Space,
+    );
+    assert_eq!(notices(&harness), [true, false, true]);
+    click(&mut harness, "Guardar");
+    save(&mut harness, &mut saved);
+    let kept = |key| eframe::get_value::<bool>(&saved, key);
+    assert_eq!(kept("notices_waiting"), Some(false));
+    assert_eq!(kept("notices_ended"), Some(true));
 }

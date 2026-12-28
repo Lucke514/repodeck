@@ -106,7 +106,7 @@ impl Workbench {
     }
 
     /// En qué workspace está la sesión.
-    pub(super) fn desk_of(&self, id: u64) -> Option<usize> {
+    pub fn desk_of(&self, id: u64) -> Option<usize> {
         let mut desks = self.desks.iter();
         desks.position(|desk| desk.session(id).is_some())
     }
@@ -244,6 +244,14 @@ impl Workbench {
         let desk = self.front().and_then(|front| self.desks.get(front));
         let shown = desk.and_then(Desk::shown);
         shown.map(|session| session.id).into_iter().collect()
+    }
+
+    /// Los agentes que la persona está viendo, también en sus resultados.
+    pub(super) fn seen_now(&self) -> Vec<u64> {
+        let detail = self.detail.as_ref().filter(|_| self.screen.is_overview());
+        let mut seen = self.visible();
+        seen.extend(detail.map(|detail| detail.id));
+        seen
     }
 
     /// Los agentes y el repo que están a la vista.

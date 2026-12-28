@@ -17,14 +17,14 @@
 
 ## T2 — Mostrar, reemplazar y retirar notificaciones
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R1, R4, R5, E1, E2
 - **Files**: `src/services/notices.rs`, `src/services/notices/linux.rs`, `src/services/notices/macos.rs`, `src/services/environment.rs`, `Cargo.toml`
 - **Do**: El servicio por sistema, con las dependencias aprobadas.
 - **Acceptance**: En Linux, contra un servicio de mentira en un bus propio, se muestra, reemplaza, retira y se sabe cuál se pulsó.
 - **Verify**: `cargo test --test avisos`
-- **Notes**: —
+- **Notes**: `src/services/notices.rs` y `notices/{linux,macos}.rs`. Linux se prueba contra un servicio de mentira en un `dbus-daemon` propio. macOS solo se compiló (`aarch64-apple-darwin`, en un crate aparte): sin probar en un Mac (T3). El `ActivationToken` no se usa: egui y winit no permiten aplicarlo a una ventana ya abierta. El estado de E1 y E2 queda en `support()`, sin mostrarse.
 
 ## T3 — Probar en un Mac con el paquete real
 
@@ -39,14 +39,14 @@
 
 ## T4 — Decidir qué avisar
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R1, R2, R3, R5, E3, E4, E5, E6
 - **Files**: `src/features/work/notices.rs`, `src/app/mod.rs`, `locales/es.json`, `locales/en.json`, `tests/avisos.rs`
 - **Do**: La regla y su conexión con la app.
 - **Acceptance**: Cada `Given` tiene su prueba, con un servicio de mentira que anota lo que recibe.
 - **Verify**: `cargo test --test avisos`
-- **Notes**: —
+- **Notes**: La regla está en `src/features/work/notices.rs`, con sus pruebas en `notices/tests.rs`, y se conecta en `src/app/notices.rs`.
 
 ## T5 — Los avisos en Ajustes
 
@@ -57,7 +57,7 @@
 - **Do**: La sección de A3 y A4.
 - **Acceptance**: Lo elegido rige al guardar, sobrevive al cierre y se borra con los datos.
 - **Verify**: `cargo test --test ajustes --test avisos --test temas`
-- **Notes**: —
+- **Notes**: Hecha la sección de A3, que cumple el criterio. Falta A4 (E1 y E2), que no está aprobado.
 
 ## T6 — Documentar y comparar con el diseño
 
