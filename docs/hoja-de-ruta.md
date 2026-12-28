@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 > Estado: plan
-> Última actualización: 2026-12-27
+> Última actualización: 2026-12-28
 
 Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que ya funciona está en el
 [README](../README.md#qué-hace-hoy) y en [CHANGELOG.md](../CHANGELOG.md).
@@ -10,9 +10,9 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 
 | Etapa | Objetivo | Estado |
 |---|---|---|
-| 0 | La versión 0.1.0 publicada | Pendiente |
-| 1 | Base: normas del repo, código neutral al agente y diseño al día | En curso |
-| 2 | Reglas del equipo garantizadas | Pendiente |
+| 0 | La versión 0.1.0 publicada | Lista |
+| 1 | Base: normas del repo, código neutral al agente y diseño al día | Lista |
+| 2 | Reglas del equipo garantizadas | En curso |
 | 3 | Codex y Antigravity, con recomendación de cuál usar | Pendiente |
 | 4 | Interfaz: aspecto, paleta, revisión y avisos | Pendiente |
 
@@ -32,10 +32,10 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 
 Las reglas del equipo van en un archivo compartido del workspace.
 
-- En los commits: formato del mensaje, máximo de archivos, ramas protegidas y firma de los agentes.
-- Aviso y opción de deshacer cuando un commit de la sesión no cumple.
-- Verificaciones de cada repo, por ejemplo sus pruebas, antes de dar un agente por listo.
-- Las reglas valdrán para lo que se abra desde RepoDeck.
+- Programado, todavía sin publicar: las [reglas de commits](reglas-commits.md), con el aviso y la opción de
+  deshacer cuando un commit de la sesión no cumple.
+- Pendiente: verificaciones de cada repo, por ejemplo sus pruebas, antes de dar un agente por listo.
+- Las reglas valen para lo que se abre desde RepoDeck.
 
 ## Etapa 3: Codex y Antigravity
 

@@ -105,7 +105,8 @@
     },
     "no_repos": "No repos yet. Add the first one below.",
     "configure": "Configure",
-    "in_progress": "%{count} in progress"
+    "in_progress": "%{count} in progress",
+    "rules_changed": "The rules changed"
   },
   "add_repo": {
     "title": "Add repo",
@@ -424,6 +425,18 @@
     "shell": "Couldn't use your shell: %{err}",
     "how_to": "Get it at %{url}"
   },
+  "git_gate": {
+    "title_agent": "Update Git to open an agent",
+    "title_script": "Update Git to run the script",
+    "title_terminal": "Update Git to use the rules",
+    "detail": "This workspace's rules need it.",
+    "detail_agent": "This workspace's rules need it. Scripts can't run either.",
+    "version": "You have version %{found} and %{needed} is needed",
+    "unknown_version": "Your version couldn't be read, and %{needed} is needed",
+    "linux": "It depends on your distribution.",
+    "terminal_note": "You can update from a terminal. The rules don't apply there.",
+    "open_terminal": "Open a terminal"
+  },
   "github": {
     "connect": "Connect GitHub",
     "retry": "Try again",
@@ -650,6 +663,114 @@
     "settings_untouched": "We don't save over it, so nothing in it is lost. Instructions, skills and scripts keep working.",
     "open_file": "Open the file",
     "read_again": "Read it again"
+  },
+  "rules": {
+    "title": "Rules",
+    "intro": "RepoDeck checks the commits and pushes made from here.",
+    "shared_intro": "They apply to anyone who opens this workspace in RepoDeck.",
+    "proposal": "A proposal to start with",
+    "proposal_signature": "Remove agent signatures",
+    "proposal_max": "At most %{max} files per commit",
+    "proposal_branches": "Protect the main branch of each repo",
+    "activate": "Turn rules on",
+    "signature_in_commits": "Agent signature in commits",
+    "remove_it": "Remove it",
+    "for_every_agent": "Applies to Claude Code, Codex and Antigravity.",
+    "only_claude_quiet": "Claude Code doesn't sign. Other agents still can.",
+    "message_form": "Messages shaped as %{form}",
+    "form": "type: description",
+    "new_type": "New type",
+    "remove": "Remove %{name}",
+    "max_files": "Maximum files per commit",
+    "max_label": "Maximum files",
+    "protected_branches": "Protected branches",
+    "main_of_each": "The main one of each repo",
+    "main_of_workspace": "The main one of this workspace",
+    "other_branch": "Another branch",
+    "session_url_hint": "Only in cloud sessions or with Remote Control. In commits it is removed with the signature.",
+    "exceptions": "Exceptions per repo",
+    "change_exceptions": "Change exceptions",
+    "exceptions_intro": "What you do not change here follows the workspace rules.",
+    "back": "Back to the rules",
+    "exception_count": {
+      "one": "%{count} exception",
+      "other": "%{count} exceptions"
+    },
+    "same_as_workspace": "Same as the workspace",
+    "inherits": "Same as the workspace: %{value}",
+    "signature": "Agent signature",
+    "removed": "removed",
+    "kept": "not removed",
+    "removed_in": "Removed in %{repo}",
+    "kept_in": "Not removed in %{repo}",
+    "format": "Message format",
+    "any_message": "free",
+    "workspace_accepts": "The workspace accepts %{types}",
+    "workspace_any_message": "The workspace asks for no format",
+    "max": "Maximum files",
+    "max_in": "Maximum files in %{repo}",
+    "no_max": "no maximum",
+    "workspace_allows": "The workspace allows %{max}",
+    "workspace_no_max": "The workspace has no maximum",
+    "none": "none",
+    "main_here": "The main one",
+    "workspace_protects": "The workspace protects %{branches}",
+    "workspace_protects_none": "The workspace protects no branches",
+    "change_in": "Change in %{repo}",
+    "off_in": "Turn off in %{repo}",
+    "is_off_in": "Off in %{repo}",
+    "use_workspace": "Use the workspace one",
+    "the_main": "the main one",
+    "the_workspaces": "the workspace's main one",
+    "and": "%{first} and %{last}",
+    "own_removes": "Removes the signature",
+    "own_keeps": "Keeps the signature",
+    "own_types": "Types %{types}",
+    "own_any_message": "No message format",
+    "own_max": {
+      "one": "At most %{count} file",
+      "other": "At most %{count} files"
+    },
+    "own_no_max": "No file maximum",
+    "own_protects": "Protects %{branches}",
+    "own_protects_none": "No protected branches",
+    "changed_outside": "The rules changed outside Configure",
+    "previous_in_force": "The previous ones stay in force until you accept.",
+    "nothing_until_accepted": "No commits or pushes can be made until you accept.",
+    "file_deleted": "The file was deleted.",
+    "signature_on": "Agent signatures are now removed.",
+    "signature_off": "Agent signatures are no longer removed.",
+    "types_changed": "The types change from %{old} to %{new}.",
+    "types_on": "Messages now need a type: %{types}.",
+    "types_off": "Messages no longer need a type.",
+    "max_changed": {
+      "one": "The maximum goes from %{old} to %{count} file.",
+      "other": "The maximum goes from %{old} to %{count} files."
+    },
+    "max_on": {
+      "one": "The maximum is now %{count} file.",
+      "other": "The maximum is now %{count} files."
+    },
+    "max_off": "There is no longer a maximum number of files.",
+    "main_on": "The main branch of each repo is now protected.",
+    "main_off": "The main branch of each repo is no longer protected.",
+    "workspace_on": "The main branch of this workspace is now protected.",
+    "workspace_off": "The main branch of this workspace is no longer protected.",
+    "branch_on": "Branch %{branch} is now protected.",
+    "branch_off": "Branch %{branch} is no longer protected.",
+    "in_repo": "In %{repo}: %{what}.",
+    "in_repo_back": "In %{repo}, %{rule} follows the workspace again.",
+    "of_signature": "the signature",
+    "of_types": "the message format",
+    "of_max": "the file maximum",
+    "of_branches": "branch protection",
+    "reject_note": "If you reject, the file goes back to how it was.",
+    "reject": "Reject",
+    "accept": "Accept the change",
+    "cannot_read": "We could not read the rules",
+    "still_in_force": "The last rules you accepted stay in force. We save nothing over them.",
+    "nothing_in_force": "Until it is fixed, no commits can be made. We save nothing over it.",
+    "changed_while_editing": "The rules changed while you were editing them"
   },
   "sdd": {
     "title": "Write the spec before the code (SDD)",
@@ -1149,5 +1270,93 @@
   "number": {
     "thousands": ",",
     "decimal": "."
+  },
+  "commits": {
+    "title": {
+      "one": "%{count} commit breaks the rules",
+      "other": "%{count} commits break the rules"
+    },
+    "row": {
+      "one": "%{count} commit breaks rules",
+      "other": "%{count} commits break rules"
+    },
+    "clean": "All commits follow the rules",
+    "unread_in": "couldn't check %{repos}",
+    "unread_title": "Couldn't check %{repos}",
+    "unread": "Couldn't check %{repo}: %{err}",
+    "broken_rules": "the rules have an error on line %{line}",
+    "no_reflog": "Git keeps no log for this repo (core.logAllRefUpdates).",
+    "see": "See commits",
+    "back": "Back",
+    "ended": "finished %{when}",
+    "why": {
+      "format": {
+        "one": "The message isn't in the form type: description. Type: %{types}.",
+        "other": "The message isn't in the form type: description. Types: %{types}."
+      },
+      "files": "It changes %{files} files and the maximum is %{max}.",
+      "signature": "It carries an agent's signature.",
+      "unsquashed": "It's a fixup!, squash! or amend! that hasn't been squashed yet.",
+      "empty": "It has no message.",
+      "protected": "It was made on the %{branch} branch, which is protected."
+    },
+    "fate": {
+      "undoable": "Not pushed: it can be undone.",
+      "pushed": "Already pushed: it can't be undone from here.",
+      "unknown": "It is unknown whether it was pushed: it can't be undone from here.",
+      "covered": "Another commit is on top of it: it can't be undone from here.",
+      "merge": "It merges two branches: it can't be undone from here.",
+      "first": "It's the repo's first commit: it can't be undone from here.",
+      "shared": "It's on more than one branch: it can't be undone from here.",
+      "closed": "Its branch isn't checked out: switch to it to undo this."
+    },
+    "together": "“%{title}” was working in %{repo} at the same time: it may belong to either of them.",
+    "undo": {
+      "one": "Undo %{count} commit",
+      "other": "Undo %{count} commits"
+    },
+    "ask": {
+      "one": "Undo %{count} commit?",
+      "other": "Undo %{count} commits?"
+    },
+    "ask_detail": {
+      "one": "It leaves the history. Its changes are kept, ready for a new commit.",
+      "other": "They leave the history. Their changes are kept, ready for a new commit."
+    },
+    "failed": {
+      "moved": "Nothing was undone in %{repo}: the branch changed since it was shown.",
+      "unfinished": "Nothing was undone in %{repo}: there's an unfinished merge, rebase, cherry-pick or revert.",
+      "busy": "Nothing was undone in %{repo}: an agent is working there.",
+      "git": "Nothing was undone in %{repo}: %{err}"
+    }
+  },
+  "hook": {
+    "commit": "RepoDeck did not create the commit: %{why}",
+    "push": "RepoDeck did not push anything: %{why}",
+    "format": "the message is not written as type: description.\n\nYour message:  %{subject}\nTypes:         %{types}\nExample:       %{kind}: add the total to orders",
+    "too_many": "it has %{files} files and the maximum is %{max}.\nSplit it into smaller commits.",
+    "protected": "the branch %{branch} is protected.\nMove your work to another branch with git switch -c <name> and commit there.",
+    "empty": "without the agent's signature, the message is empty.\nWrite a message that says what changes.",
+    "unreadable": "it cannot read the rules.\n%{file} has an error on line %{line}. Fix it and try again.",
+    "unaccepted": "the rules need to be accepted in RepoDeck.",
+    "cannot_check": "it could not check the rules.\nReopen the terminal from RepoDeck. Detail: %{err}",
+    "moved": "it cannot check the rules because the app is no longer where it was.\nReopen the terminal from RepoDeck.",
+    "unknown_event": "this hook is not known",
+    "no_answer": "Git did not answer in time",
+    "not_followed": "the rules are not met.",
+    "protected_destination": "The branch %{branch} is protected: push to another branch and open a pull request.",
+    "protected_deletion": "The branch %{branch} is protected: it cannot be deleted.",
+    "commit_line": "  %{hash} %{subject}: %{why}",
+    "more": {
+      "one": "  and %{count} more commit",
+      "other": "  and %{count} more commits"
+    },
+    "line_format": "the message is not written as type: description",
+    "line_types": "Types: %{types}",
+    "line_too_many": "it has %{files} files and the maximum is %{max}",
+    "line_signature": "it has an agent's signature",
+    "line_unsquashed": "it is not squashed into its commit yet",
+    "line_empty": "without the agent's signature, the message is empty",
+    "fix": "Fix those commits and push again."
   }
 }

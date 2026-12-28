@@ -13,7 +13,7 @@ use std::time::Duration;
 use eframe::egui::{self, Align, Context, Frame, Layout, Margin, Ui};
 use rust_i18n::t;
 
-use super::{Cx, Note, Section};
+use super::{Cx, Held, Note, Section};
 use crate::services::draft::Goal;
 use crate::ui::style;
 
@@ -132,8 +132,8 @@ impl Studio {
                         });
                     });
                 });
-            if sent {
-                let prompt = self.ask.text().to_owned();
+            let asked = sent.then(|| Held::Start(self.ask.text().to_owned()));
+            if let Some(Held::Start(prompt)) = cx.assist(asked) {
                 self.talk(&prompt, ui.ctx(), cx);
             }
         }

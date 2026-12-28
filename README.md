@@ -15,8 +15,10 @@ historial; el workspace los ignora en git.
   carpeta y seis temas de color. Más en [Bienvenida, inicio y Ajustes](docs/inicio.md).
 - Muestra la rama, los commits por subir o traer y los cambios locales de cada repo. En la
   [vista de un repo](docs/repo.md) ves qué código cambió, haces pull y retomas conversaciones.
-- Configura lo que Claude recibe en cada workspace (atribución, permisos, instrucciones, skills, subagentes, scripts y
+- Configura lo que Claude recibe en cada workspace (firma, permisos, instrucciones, skills, subagentes, scripts y
   SDD) y muestra sus specs. Más en [Configurar un workspace](docs/configurar.md).
+- Hace cumplir las reglas del equipo en los commits y las subidas que se hacen desde la app. Más en
+  [Reglas de commits](docs/reglas-commits.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
@@ -29,7 +31,8 @@ historial; el workspace los ignora en git.
 
 Baja el archivo de tu sistema desde [Releases](https://github.com/Lucke514/repodeck/releases). Necesitas `git`,
 [Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu
-shell, además de una cuenta de GitHub.
+shell, además de una cuenta de GitHub. Solo si activas [reglas de commits](docs/reglas-commits.md#git-254), Git tiene
+que ser 2.54 o más nuevo.
 
 La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede empezar.
 Tu nombre y tu foto quedan solo en tu computador.
@@ -83,6 +86,7 @@ mi-workspace/
   repos.sh          clone, pull y status, también sin la app
   CLAUDE.md         instrucciones compartidas para Claude
   .claude/          ajustes compartidos de Claude Code, en settings.json
+  .repodeck/        reglas de commits, en rules.json, si las activas
   specs/            especificaciones por estado: backlog, in-progress y archive
   api/  web/ ...    los repos, ignorados por el .gitignore
 ```

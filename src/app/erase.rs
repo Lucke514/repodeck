@@ -45,6 +45,8 @@ impl App {
         self.preferences.apply(ctx);
         self.home = Home::default();
         self.welcome = Some(Welcome::start(ctx, &self.environment.tools));
+        // Si no se puede, se avisa al mirar qué quedó.
+        let _ = self.environment.guard.accepted().erase();
         self.erasing = true;
         ctx.request_repaint();
     }
@@ -71,7 +73,11 @@ impl App {
         let Some(file) = &self.environment.data_file else {
             return;
         };
-        let left = keys_left(file);
+        let mut left: Vec<_> = keys_left(file).into_iter().map(str::to_owned).collect();
+        let accepted = self.environment.guard.accepted().path();
+        if accepted.exists() {
+            left.push(accepted.display().to_string());
+        }
         if let Some(welcome) = &mut self.welcome
             && !left.is_empty()
         {

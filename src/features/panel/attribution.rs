@@ -7,6 +7,7 @@ use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
 use crate::core::claude_settings::{Edit, EditError};
+use crate::core::rules::Signature;
 use crate::core::settings_files::{self as files, Files, Scope};
 use crate::ui::style;
 
@@ -24,7 +25,7 @@ struct Part {
     own: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Attribution {
     /// Lo que había en el archivo cuando se empezó a editar.
     seen: Object,
@@ -111,29 +112,70 @@ impl Attribution {
         !self.edits().is_empty()
     }
 
-    pub fn save(&self, root: &Path, force: bool) -> Result<(), EditError> {
+    pub fn save(&self, root: &Path) -> Result<(), EditError> {
         files::save(
             root,
             [(Scope::Shared, self.edits()), (Scope::Mine, Vec::new())],
-            force,
+            false,
         )
         .map(|_| ())
     }
 
+    /// La persona deja la suya sobre `shown`, lo que se le mostró del primer ajuste en conflicto:
+    /// al guardar le gana solo a eso, y si volvió a cambiar se muestra otra vez.
+    pub fn keep_mine(&mut self, root: &Path, shown: Option<&Value>) {
+        let disk = Files::read(root);
+        for edit in self.edits() {
+            let Edit::Set { path, was, now } = edit else {
+                continue;
+            };
+            let found = disk.get(Scope::Shared, &path).cloned();
+            if found != was && found != now {
+                if found.as_ref() == shown {
+                    see(&mut self.seen, &path, found);
+                }
+                return;
+            }
+        }
+    }
+
+    /// La sección de un workspace sin reglas.
     pub fn show(&mut self, ui: &mut Ui) {
         style::heading(ui, t!("panel.attribution"));
         ui.add_space(8.0);
-        for (index, title) in [t!("panel.commits"), t!("panel.prs")]
-            .into_iter()
-            .enumerate()
-        {
-            let part = &mut self.parts[index];
-            ui.push_id(index, |ui| signature(ui, &title, part));
-            ui.add_space(12.0);
-        }
-        let hint = t!("panel.session_url_hint");
+        ui.push_id(0, |ui| {
+            signature(ui, &t!("panel.commits"), &mut self.parts[0], None);
+        });
+        ui.add_space(12.0);
+        self.rest(ui, &t!("panel.session_url_hint"));
+    }
+
+    /// La firma de los commits con reglas: un solo control para la regla y la atribución.
+    pub fn commit_rule(&mut self, ui: &mut Ui, rule: &mut Option<Signature>) {
+        let title = t!("rules.signature_in_commits");
+        ui.push_id(0, |ui| {
+            signature(ui, &title, &mut self.parts[0], Some(rule))
+        });
+    }
+
+    /// Quita la de Claude Code de los commits, como la regla que quita las de los agentes.
+    pub fn hide_in_commits(&mut self) {
+        self.parts[0].value = Some("".into());
+    }
+
+    /// Si la de los commits es un texto de la persona.
+    pub fn signs_with_own_text(&self) -> bool {
+        matches!(&self.parts[0].value, Some(Value::String(text)) if !text.is_empty())
+    }
+
+    /// Los pull requests y el enlace a la sesión.
+    pub fn rest(&mut self, ui: &mut Ui, hint: &str) {
+        ui.push_id(1, |ui| {
+            signature(ui, &t!("panel.prs"), &mut self.parts[1], None);
+        });
+        ui.add_space(12.0);
         ui.label(style::strong(t!("panel.session_url")))
-            .on_hover_text(hint.clone());
+            .on_hover_text(hint);
         let part = &mut self.parts[2];
         let current = match &part.value {
             None | Some(Value::Bool(true)) => Some(0),
@@ -151,38 +193,68 @@ impl Attribution {
     }
 }
 
-fn signature(ui: &mut Ui, title: &str, part: &mut Part) {
+/// Anota en `object` lo que ahora dice el disco en esa ruta, de una o dos claves.
+fn see(object: &mut Object, path: &[&str], value: Option<Value>) {
+    match (path, value) {
+        ([key], Some(value)) => {
+            object.insert((*key).to_owned(), value);
+        }
+        ([key], None) => {
+            object.remove(*key);
+        }
+        ([key, rest @ ..], value) => {
+            let inner = object.entry(*key).or_insert_with(|| json!({}));
+            if let Some(inner) = inner.as_object_mut() {
+                see(inner, rest, value);
+            }
+        }
+        ([], _) => {}
+    }
+}
+
+/// Con `rule`, la primera opción quita la firma de todos los agentes; sin ella, «Ninguna» solo
+/// quita la de Claude Code.
+fn signature(ui: &mut Ui, title: &str, part: &mut Part, rule: Option<&mut Option<Signature>>) {
     ui.label(style::strong(title));
+    let (quiet, claude) = if rule.is_some() { (0, 1) } else { (1, 0) };
+    let mut options = [t!("panel.claudes_own"), t!("panel.no_signature")];
+    if rule.is_some() {
+        options = [t!("rules.remove_it"), t!("panel.claudes_own")];
+    }
+    let own = t!("panel.write_mine");
+    let removing = rule.as_ref().is_some_and(|rule| rule.is_some());
     let current = match &part.value {
-        None => Some(0),
-        Some(Value::String(text)) if text.is_empty() => Some(1),
-        Some(Value::String(_)) => Some(2),
+        _ if removing => Some(quiet),
+        None => Some(claude),
+        Some(Value::String(text)) if !text.is_empty() => Some(2),
+        // Sin la regla, el texto vacío es «Ninguna»; con ella, no es ninguna de las opciones.
+        Some(Value::String(_)) => rule.is_none().then_some(quiet),
         Some(_) => None,
     };
-    let options = [
-        t!("panel.claudes_own"),
-        t!("panel.no_signature"),
-        t!("panel.write_mine"),
-    ];
-    let options: Vec<_> = options.iter().map(|text| &text[..]).collect();
     // Con el texto propio vacío, la opción marcada sigue siendo «escribir la mía».
     let id = ui.scope_id().with("escribiendo");
     let mut writing = ui.data(|data| data.get_temp(id)).unwrap_or(false);
-    let shown = if writing && current == Some(1) {
+    let is_empty = matches!(&part.value, Some(Value::String(text)) if text.is_empty());
+    let shown = if writing && is_empty && !removing {
         Some(2)
     } else {
         current
     };
-    if let Some(chosen) = style::choices(ui, &options, shown) {
+    if let Some(chosen) = style::choices(ui, &[&options[0], &options[1], &own], shown) {
         writing = chosen == 2;
         if writing && part.own.is_empty() {
             part.own = t!("panel.signature_example").into_owned();
         }
         part.value = match chosen {
-            0 => None,
-            1 => Some("".into()),
-            _ => Some(part.own.clone().into()),
+            2 => Some(part.own.clone().into()),
+            chosen if chosen == claude => None,
+            _ => Some("".into()),
         };
+        if let Some(rule) = rule {
+            *rule = (chosen == quiet).then_some(Signature::Remove);
+        }
+    } else if shown == Some(quiet) {
+        writing = false;
     }
     if shown == Some(2) || writing {
         let label = t!("panel.own_text");
@@ -193,12 +265,18 @@ fn signature(ui: &mut Ui, title: &str, part: &mut Part) {
         }
     }
     ui.data_mut(|data| data.insert_temp(id, writing));
+    // Sin la regla, «Ninguna» de Claude Code no es ninguna de las opciones.
+    if shown.is_none() && is_empty {
+        ui.label(t!("rules.only_claude_quiet"));
+    }
     unknown(ui, part, current);
 }
 
 /// Un valor que RepoDeck no conoce se muestra tal cual, y no cambia si nadie elige otro.
 fn unknown(ui: &mut Ui, part: &Part, current: Option<usize>) {
-    if let (None, Some(value)) = (current, &part.value) {
+    if let (None, Some(value)) = (current, &part.value)
+        && !value.is_string()
+    {
         ui.label(style::code(value.to_string()));
     }
 }
@@ -238,7 +316,7 @@ mod tests {
         attribution.load(&Files::read(dir.path()));
         assert!(!attribution.is_dirty());
         change(&mut attribution.parts);
-        attribution.save(dir.path(), false).unwrap();
+        attribution.save(dir.path()).unwrap();
         fs::read_to_string(path).unwrap()
     }
 

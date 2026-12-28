@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use eframe::egui::Ui;
 
 use crate::core::provider::Provider;
+use crate::core::rules::history::Cut;
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
 use crate::services::agent::{Options, Place, Start};
@@ -18,6 +19,8 @@ pub enum Action {
     Agent(AgentAction),
     /// Lo que se ve a la derecha de la barra lateral.
     View(ViewAction),
+    /// Los commits de un agente que no cumplen.
+    Commits(CommitsAction),
     PickRepos,
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
@@ -51,6 +54,12 @@ pub enum AgentAction {
         start: Start,
     },
     StartShell(PathBuf),
+    /// La terminal del aviso de un Git anterior, que se abre sin volver a avisar.
+    UpdateShell(PathBuf),
+    /// Saber si el Git que hay alcanza, al pasar a tener reglas. No abre nada.
+    CheckGit,
+    /// El asistente que redacta borradores, en el panel a la vista.
+    Assistant,
     /// Un comando del script del workspace.
     Script(&'static str),
     /// Otro programa del workspace, con su nombre y sus argumentos.
@@ -68,6 +77,19 @@ pub enum AgentAction {
     StartOver(u64),
     Stop(u64),
     ForgetConversation(String),
+}
+
+pub enum CommitsAction {
+    /// Verlos. `from_row` si se abrió la fila de la barra lateral: al volver se ve el agente.
+    Show {
+        id: u64,
+        from_row: bool,
+    },
+    /// Dejar la pantalla y volver a la lista de todos los agentes.
+    Close,
+    AskUndo(u64),
+    /// Con lo que se mostró al preguntar.
+    Undo(u64, Vec<Cut>),
 }
 
 pub enum ViewAction {

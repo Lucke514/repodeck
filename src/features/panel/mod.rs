@@ -9,6 +9,7 @@ mod broken;
 mod instructions;
 mod permissions;
 mod review;
+mod rules;
 mod scripts;
 mod sdd;
 mod skills;
@@ -25,16 +26,18 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use crate::core::claude_settings::EditError;
+use crate::core::rules::Rules;
 use crate::core::scripts::{Reviewed, mark_reviewed};
 use crate::core::settings_files::Files;
 use crate::services::draft::Goal;
+use crate::services::guard::Guard;
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
 use agents::Agents;
-use attribution::Attribution;
 use instructions::Instructions;
 use permissions::Permissions;
+use rules::{Failure, RulesSection};
 use scripts::Scripts;
 use sdd::SddSection;
 use skills::Skills;
@@ -48,7 +51,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(2);
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
     #[default]
-    Attribution,
+    Rules,
     Permissions,
     Instructions,
     Skills,
@@ -60,7 +63,7 @@ pub enum Section {
 
 impl Section {
     const ALL: [Self; 8] = [
-        Self::Attribution,
+        Self::Rules,
         Self::Permissions,
         Self::Instructions,
         Self::Skills,
@@ -73,7 +76,7 @@ impl Section {
     /// Se edita y después se guarda. Las demás aplican cada acción al momento.
     fn name(self) -> String {
         match self {
-            Self::Attribution => t!("panel.attribution"),
+            Self::Rules => t!("rules.title"),
             Self::Permissions => t!("panel.permissions"),
             Self::Instructions => t!("panel.instructions"),
             Self::Skills => t!("panel.skills"),
@@ -103,11 +106,14 @@ pub enum Request {
     },
     /// Una sesión de Claude en la raíz, con este pedido escrito y sin enviar.
     Claude(String),
+    /// El asistente quiere abrirse en un workspace con reglas: avisa con `allow_assistant`.
+    Assistant,
 }
 
 /// Lo que el panel toma de la app.
 pub struct Host<'a> {
     pub tools: &'a Tools,
+    pub guard: &'a Guard,
     /// Los repos del workspace, por su carpeta.
     pub repos: &'a [String],
     /// Qué scripts revisó la persona en este computador.
@@ -118,6 +124,8 @@ pub struct Host<'a> {
 struct Cx<'a> {
     root: &'a Path,
     tools: &'a Tools,
+    guard: &'a Guard,
+    assistant: &'a mut Assistant,
     repos: &'a [String],
     reviewed: &'a mut Reviewed,
     request: &'a mut Option<Request>,
@@ -146,6 +154,40 @@ impl Cx<'_> {
     fn wrote(&mut self, script: &Path, code: &str) {
         mark_reviewed(self.reviewed, script, code);
         *self.note = Some(Note::saved(""));
+    }
+}
+
+/// Lo que el asistente iba a abrir.
+enum Held {
+    /// Una conversación nueva, con este pedido.
+    Start(String),
+    /// La que se cerró, con algo más que pedirle si lo hay.
+    Retry(Option<String>),
+    /// Las sugerencias: cómo se muestra el pedido, y el pedido.
+    Suggest { asked: String, prompt: String },
+}
+
+/// Con reglas, el asistente espera a que la app revise Git.
+#[derive(Default)]
+struct Assistant {
+    held: Option<Held>,
+    allowed: bool,
+}
+
+impl Cx<'_> {
+    /// Recibe lo que la persona acaba de pedir, si pidió algo, y responde lo que ya se puede abrir.
+    fn assist(&mut self, asked: Option<Held>) -> Option<Held> {
+        if let Some(asked) = asked {
+            if !self.guard.has_rules(self.root) {
+                return Some(asked);
+            }
+            self.assistant.held = Some(asked);
+            self.assistant.allowed = false;
+            *self.request = Some(Request::Assistant);
+        } else if std::mem::take(&mut self.assistant.allowed) {
+            return self.assistant.held.take();
+        }
+        None
     }
 }
 
@@ -180,13 +222,23 @@ impl Note {
     }
 }
 
+enum Conflict {
+    /// Lo que ese ajuste dice ahora.
+    Setting(Option<Value>),
+    /// Cómo cambiaron las reglas, en palabras, y lo que dicen ahora.
+    Rules {
+        changes: Vec<String>,
+        disk: Box<Rules>,
+    },
+}
+
 pub struct Panel {
     root: PathBuf,
     name: String,
     section: Section,
     files: Files,
     read_at: Instant,
-    attribution: Attribution,
+    rules: RulesSection,
     permissions: Permissions,
     instructions: Instructions,
     skills: Skills,
@@ -195,9 +247,10 @@ pub struct Panel {
     sdd: SddSection,
     suggestions: Suggestions,
     studio: Option<Studio>,
+    assistant: Assistant,
     note: Option<Note>,
-    /// Lo que un ajuste tiene ahora en disco, cuando cambió lo mismo que se editó.
-    conflict: Option<Option<Value>>,
+    /// Lo que cambió en disco, cuando es lo mismo que se editó.
+    conflict: Option<Conflict>,
     /// Pidió cerrar con cambios sin guardar.
     leaving: bool,
     /// Lo que además cierra el panel y espera que se resuelva lo no guardado.
@@ -221,7 +274,7 @@ impl Panel {
             section,
             files: Files::default(),
             read_at: Instant::now(),
-            attribution: Attribution::default(),
+            rules: RulesSection::default(),
             permissions: Permissions::default(),
             instructions: Instructions::default(),
             skills: Skills::default(),
@@ -230,6 +283,7 @@ impl Panel {
             sdd: SddSection::default(),
             suggestions: Suggestions::default(),
             studio: None,
+            assistant: Assistant::default(),
             note: None,
             conflict: None,
             leaving: false,
@@ -241,6 +295,21 @@ impl Panel {
         panel.reload_settings();
         panel.refresh();
         panel
+    }
+
+    /// Si hay un cambio de las reglas por aceptar. `None` mientras no se han leído.
+    pub fn rules_pending(&self) -> Option<bool> {
+        self.rules.is_pending()
+    }
+
+    /// Si el workspace pasó a tener reglas desde la última vez que se preguntó.
+    pub fn take_rules_turned_on(&mut self) -> bool {
+        self.rules.take_turned_on()
+    }
+
+    /// El asistente ya se puede abrir.
+    pub fn allow_assistant(&mut self) {
+        self.assistant.allowed = true;
     }
 
     /// Lo que la persona eligió después de pedir una carpeta o un archivo.
@@ -259,7 +328,7 @@ impl Panel {
     /// Descarta lo editado en los ajustes y muestra lo que hay en disco.
     fn reload_settings(&mut self) {
         self.files = Files::read(&self.root);
-        self.attribution.load(&self.files);
+        self.rules.attribution.load(&self.files);
         self.permissions.load(&self.files);
         self.conflict = None;
     }
@@ -270,8 +339,8 @@ impl Panel {
         let files = Files::read(&self.root);
         if files != self.files {
             self.files = files;
-            if !self.attribution.is_dirty() {
-                self.attribution.load(&self.files);
+            if !self.rules.attribution.is_dirty() {
+                self.rules.attribution.load(&self.files);
             }
             if !self.permissions.is_dirty() {
                 self.permissions.load(&self.files);
@@ -294,7 +363,7 @@ impl Panel {
 
     fn is_dirty(&self, section: Section) -> bool {
         match section {
-            Section::Attribution => self.attribution.is_dirty(),
+            Section::Rules => self.rules.is_dirty(),
             Section::Permissions => self.permissions.is_dirty(),
             Section::Instructions => self.instructions.is_dirty(),
             Section::Agents => self.agents.is_editing(),
@@ -334,7 +403,7 @@ impl Panel {
 
     fn discard(&mut self) {
         match self.section {
-            Section::Attribution => self.attribution.load(&self.files),
+            Section::Rules => self.rules.discard(&self.files),
             Section::Permissions => self.permissions.load(&self.files),
             Section::Instructions => self.instructions.discard(),
             _ => {}
@@ -348,7 +417,16 @@ impl Panel {
         self.note = None;
         self.conflict = None;
         let result = match section {
-            Section::Attribution => self.attribution.save(&self.root, force).map(|()| None),
+            // Las reglas rigen desde el siguiente commit: no hay que abrir otra sesión.
+            Section::Rules => match self.rules.save(&self.root) {
+                Ok(applies_now) => Ok(applies_now.then(String::new)),
+                Err(Failure::Settings(err)) => Err(err),
+                Err(Failure::Rules { changes, disk }) => {
+                    self.section = section;
+                    self.conflict = Some(Conflict::Rules { changes, disk });
+                    return false;
+                }
+            },
             Section::Permissions => self.permissions.save(&self.root, force),
             Section::Instructions => match self.instructions.save() {
                 Ok(true) => Ok(None),
@@ -365,7 +443,7 @@ impl Panel {
             Ok(warning) => {
                 self.files = Files::read(&self.root);
                 match section {
-                    Section::Attribution => self.attribution.load(&self.files),
+                    Section::Rules => self.rules.saved(&self.files),
                     Section::Permissions => self.permissions.load(&self.files),
                     _ => {}
                 }
@@ -378,7 +456,7 @@ impl Panel {
             }
             Err(EditError::Conflict(value)) => {
                 self.section = section;
-                self.conflict = Some(value);
+                self.conflict = Some(Conflict::Setting(value));
                 false
             }
             Err(EditError::Failed(err)) => {
@@ -386,6 +464,36 @@ impl Panel {
                 self.note = Some(Note::error(t!("panel.not_saved"), err));
                 false
             }
+        }
+    }
+
+    /// La persona deja lo suyo sobre lo que se le mostró, y solo sobre eso.
+    fn keep_mine(&mut self) {
+        let force = match self.conflict.take() {
+            Some(Conflict::Rules { disk, .. }) => {
+                self.rules.keep_mine(*disk);
+                false
+            }
+            Some(Conflict::Setting(shown)) if self.section == Section::Rules => {
+                let attribution = &mut self.rules.attribution;
+                attribution.keep_mine(&self.root, shown.as_ref());
+                false
+            }
+            _ => true,
+        };
+        self.save(self.section, force);
+    }
+
+    /// Vuelve a leer lo que estaba en conflicto; lo demás que se editó se conserva.
+    fn keep_file(&mut self) {
+        self.files = Files::read(&self.root);
+        self.note = None;
+        match self.conflict.take() {
+            Some(Conflict::Rules { .. }) => self.rules.reload(),
+            Some(Conflict::Setting(_)) if self.section == Section::Rules => {
+                self.rules.attribution.load(&self.files);
+            }
+            _ => self.discard(),
         }
     }
 
@@ -399,9 +507,11 @@ impl Panel {
     }
 
     pub fn show(&mut self, ui: &mut Ui, host: &mut Host<'_>) -> Option<Request> {
-        if self.read_at.elapsed() >= REFRESH_EVERY {
+        let is_due = self.read_at.elapsed() >= REFRESH_EVERY;
+        if is_due {
             self.refresh();
         }
+        self.rules.connect(&self.root, host.guard);
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
         // La conversación llega hasta los bordes.
@@ -435,6 +545,10 @@ impl Panel {
             request = Some(self.then.take().unwrap_or(Request::Close));
         }
         self.keep_focus(ui.ctx());
+        // Al final: lo que se pulsó en este cuadro vale para lo que estaba a la vista.
+        if is_due {
+            self.rules.refresh();
+        }
         request
     }
 
@@ -446,6 +560,8 @@ impl Panel {
         let mut cx = Cx {
             root: &self.root,
             tools: host.tools,
+            guard: host.guard,
+            assistant: &mut self.assistant,
             repos: host.repos,
             reviewed: host.reviewed,
             request,
@@ -512,6 +628,9 @@ impl Panel {
                     self.section = section;
                     self.note = None;
                     self.conflict = None;
+                    if section == Section::Rules {
+                        self.rules.refresh();
+                    }
                 }
             }
         });
@@ -519,6 +638,10 @@ impl Panel {
         let typing = ui.ctx().egui_wants_keyboard_input();
         let escape =
             !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
+        if escape && self.section == Section::Rules && self.rules.in_exceptions() {
+            self.rules.leave_exceptions();
+            return back;
+        }
         back || escape
     }
 
@@ -533,8 +656,7 @@ impl Panel {
                 }))
                 .show(ui, |ui| self.footer(ui));
         }
-        let is_settings = matches!(self.section, Section::Attribution | Section::Permissions);
-        if is_settings && self.files.problem.is_some() {
+        if self.section == Section::Permissions && self.files.problem.is_some() {
             // Mostrar los ajustes vacíos haría creer que se perdieron.
             return;
         }
@@ -549,16 +671,7 @@ impl Panel {
                     Err(err) => self.note = Some(Note::error(t!("panel.not_saved"), err)),
                 }
             }
-            Section::Attribution => {
-                scroll(ui, |ui| {
-                    ui.scope(|ui| {
-                        ui.set_max_width(640.0);
-                        self.attribution(ui);
-                    });
-                    ui.add_space(12.0);
-                    self.footer(ui);
-                });
-            }
+            Section::Rules => self.rules_section(ui, host.repos, request),
             Section::Permissions => scroll(ui, |ui| {
                 self.permissions.show(ui);
                 ui.add_space(12.0);
@@ -569,6 +682,8 @@ impl Panel {
                 let mut cx = Cx {
                     root: &self.root,
                     tools: host.tools,
+                    guard: host.guard,
+                    assistant: &mut self.assistant,
                     repos: host.repos,
                     reviewed: host.reviewed,
                     request,
@@ -584,6 +699,8 @@ impl Panel {
                 let mut cx = Cx {
                     root: &self.root,
                     tools: host.tools,
+                    guard: host.guard,
+                    assistant: &mut self.assistant,
                     repos: host.repos,
                     reviewed: host.reviewed,
                     request,
@@ -614,7 +731,41 @@ impl Panel {
         }
     }
 
-    fn attribution(&mut self, ui: &mut Ui) {
+    fn rules_section(&mut self, ui: &mut Ui, repos: &[String], request: &mut Option<Request>) {
+        // Con los ajustes mal escritos, mostrarlos vacíos haría creer que se perdieron.
+        let has_settings = self.files.problem.is_none();
+        let asked = if self.rules.shows_form() {
+            if !has_settings {
+                return;
+            }
+            let mut asked = None;
+            scroll(ui, |ui| {
+                self.other_attribution(ui);
+                asked = self.rules.form(ui, repos);
+                ui.add_space(12.0);
+                self.footer(ui);
+            });
+            asked
+        } else {
+            self.rules.notice(ui)
+        };
+        match asked {
+            Some(rules::Asked::Activate) => {
+                let before = self.rules.propose();
+                if !self.save(Section::Rules, false) && self.conflict.is_none() {
+                    // Sin poder guardarla, la propuesta no queda activada a medias.
+                    self.rules.withdraw(before);
+                }
+            }
+            Some(rules::Asked::Open(path)) => *request = Some(Request::Edit(path)),
+            Some(rules::Asked::Failed(err)) => {
+                self.note = Some(Note::error(t!("panel.not_saved"), err));
+            }
+            None => {}
+        }
+    }
+
+    fn other_attribution(&mut self, ui: &mut Ui) {
         if attribution::is_overridden(&self.files) {
             let detail = t!("panel.other_attribution_detail");
             let remove = t!("panel.remove_mine");
@@ -630,7 +781,6 @@ impl Panel {
             }
             ui.add_space(12.0);
         }
-        self.attribution.show(ui);
     }
 
     fn notes(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
@@ -651,23 +801,23 @@ impl Panel {
                 self.refresh();
             }
         }
-        if let Some(value) = self.conflict.clone() {
-            let now = value.map_or_else(
-                || t!("panel.no_value").into_owned(),
-                |value| value.to_string(),
-            );
-            let detail = t!("panel.setting_now", value = now);
+        if let Some(conflict) = &self.conflict {
+            let (title, detail) = match conflict {
+                Conflict::Setting(value) => {
+                    let now = value
+                        .as_ref()
+                        .map_or_else(|| t!("panel.no_value").into_owned(), Value::to_string);
+                    let detail = t!("panel.setting_now", value = now).into_owned();
+                    (t!("panel.setting_changed"), detail)
+                }
+                Conflict::Rules { changes, .. } => {
+                    (t!("rules.changed_while_editing"), changes.join("\n"))
+                }
+            };
             let (mine, file) = (t!("panel.keep_mine"), t!("panel.keep_file"));
-            let title = t!("panel.setting_changed");
             match style::notice(ui, colors().warn, title, detail, &[&mine, &file]) {
-                Some(0) => {
-                    self.save(self.section, true);
-                }
-                Some(_) => {
-                    self.conflict = None;
-                    self.files = Files::read(&self.root);
-                    self.discard();
-                }
+                Some(0) => self.keep_mine(),
+                Some(_) => self.keep_file(),
                 None => {}
             }
             ui.add_space(12.0);

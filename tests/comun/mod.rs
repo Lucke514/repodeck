@@ -3,6 +3,7 @@
 
 pub mod github;
 pub mod inicio;
+pub mod reglas;
 pub mod repos;
 pub mod studio;
 pub mod taller;
@@ -18,6 +19,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
+use repodeck::services::guard::Guard;
 
 /// Los datos guardados de la app, en memoria.
 pub struct Saved(HashMap<String, String>);
@@ -120,7 +122,12 @@ pub fn wait(mut done: impl FnMut() -> bool) -> bool {
 
 /// La app con programas de mentira: ninguna prueba usa la cuenta de quien la corre.
 pub fn app(saved: &Saved, root: Option<PathBuf>, size: [f32; 2]) -> Harness<'static, App> {
-    app_with(saved, root, size, github::nobody().environment())
+    let computer = github::nobody();
+    let mut environment = computer.environment();
+    // Varias pruebas lo comparten a la vez: cada una anota sus reglas en su carpeta.
+    let data = computer.path(&format!("datos-{:?}", std::thread::current().id()));
+    environment.guard = Guard::new(env!("CARGO_BIN_EXE_repodeck"), data, None);
+    app_with(saved, root, size, environment)
 }
 
 pub fn app_with(
