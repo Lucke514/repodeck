@@ -20,6 +20,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
+use repodeck::core::provider::Provider;
 use repodeck::services::guard::Guard;
 
 /// Los datos guardados de la app, en memoria.
@@ -183,6 +184,15 @@ pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
         })
         .flatten()
         .collect()
+}
+
+/// La fila de un agente de Claude Code: su título, su nombre y lo que sigue, que parte con su
+/// estado.
+pub fn claude_row(title: &str, detail: &str) -> String {
+    let mut letters = detail.chars();
+    let first = letters.next().into_iter().flat_map(char::to_lowercase);
+    let detail: String = first.chain(letters).collect();
+    format!("{title}. {}, {detail}", Provider::Claude.name())
 }
 
 /// Empieza un agente desde la ventana, con este pedido, en un repo o en todo el workspace.

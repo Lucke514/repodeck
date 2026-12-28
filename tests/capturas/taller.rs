@@ -100,7 +100,11 @@ fn two_workspaces_at_once() {
     setup.order("catalogo", "trabaja");
     click(&mut screen, "Ver dos a la vez");
     click(&mut screen, "Moneda en los pedidos. mi-workspace, api");
-    shot(&mut screen, "TallerDividido", "tienda, catalogo");
+    shot(
+        &mut screen,
+        "TallerDividido",
+        "tienda, Claude Code en catalogo",
+    );
 }
 
 #[test]
@@ -227,7 +231,10 @@ fn commits_that_break_the_rules() {
     // Lo que el otro agente haga desde ahora ya no es a la vez que esos commits.
     std::thread::sleep(Duration::from_millis(1100));
 
-    click(&mut screen, "Moneda en los pedidos. Sin actividad, api");
+    click(
+        &mut screen,
+        "Moneda en los pedidos. Claude Code, sin actividad, api",
+    );
     setup.order("api", DATA);
     talk(&setup, &sample(&design.root));
     setup.order("api", "permiso");

@@ -47,8 +47,14 @@ fn shows(ws: &mut Agents, part: &str) {
 #[test]
 fn resultados_un_fallo_se_ve_en_la_fila_en_el_agente_y_en_su_pantalla() {
     let mut ws = changed(&[counted("Formato"), failing()]);
-    expect(&mut ws.harness, "Moneda. Sin actividad · Falla Pruebas");
-    click(&mut ws.harness, "Moneda. Sin actividad · Falla Pruebas");
+    expect(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Falla Pruebas",
+    );
+    click(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Falla Pruebas",
+    );
     expect(&mut ws.harness, "Falla Pruebas en api.");
     click(&mut ws.harness, SEE);
     expect(&mut ws.harness, "Pruebas · api");
@@ -84,7 +90,10 @@ fn resultados_desde_todos_los_agentes_se_ven_y_se_vuelve_ahi() {
 fn resultados_enviar_al_agente_le_pega_lo_que_fallo_y_vuelve_a_el() {
     let mut ws = changed(&[failing()]);
     ws.setup.order("api", HEARS);
-    click(&mut ws.harness, "Moneda. Sin actividad · Falla Pruebas");
+    click(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Falla Pruebas",
+    );
     click(&mut ws.harness, SEE);
     click(&mut ws.harness, SEND);
     expect(&mut ws.harness, "Falla Pruebas en api.");
@@ -110,7 +119,10 @@ fn resultados_enviar_al_agente_le_pega_lo_que_fallo_y_vuelve_a_el() {
 fn resultados_enviar_a_un_agente_cerrado_retoma_su_conversacion() {
     let mut ws = changed(&[failing()]);
     ws.setup.order("api", "sale 0");
-    expect(&mut ws.harness, "Moneda. Se cerró · Falla Pruebas");
+    expect(
+        &mut ws.harness,
+        "Moneda. Claude Code, se cerró · Falla Pruebas",
+    );
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");
     click(&mut ws.harness, SEND);
@@ -180,7 +192,10 @@ fn resultados_la_salida_se_lee_mientras_corre() {
     ws.write("api/nuevo", "1\n");
     ws.end("api", "Moneda", "termina");
     ws.until_ran(1);
-    expect(&mut ws.harness, "Moneda. Sin actividad · Verificando");
+    expect(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Verificando",
+    );
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");
     expect(&mut ws.harness, "primero");
@@ -210,7 +225,7 @@ fn resultados_con_comandos_sin_aceptar_llevan_a_revisarlos() {
     ws.settled(0);
     expect(
         &mut ws.harness,
-        "Moneda. Sin actividad · Comandos sin aceptar",
+        "Moneda. Claude Code, sin actividad · Comandos sin aceptar",
     );
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Revisar comandos, Moneda");
@@ -369,7 +384,10 @@ fn resultados_el_texto_gris_de_ejemplo_no_cuenta_como_escrito() {
 fn resultados_lo_enviado_no_se_envia_otra_vez() {
     let mut ws = changed(&[failing()]);
     ws.setup.order("api", HEARS);
-    click(&mut ws.harness, "Moneda. Sin actividad · Falla Pruebas");
+    click(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Falla Pruebas",
+    );
     click(&mut ws.harness, SEE);
     click(&mut ws.harness, SEND);
     expect(&mut ws.harness, "Falla Pruebas en api.");
@@ -449,7 +467,10 @@ fn resultados_la_salida_se_recorre_con_el_teclado() {
 #[test]
 fn resultados_mientras_se_compara_un_turno_no_se_muestra_el_anterior() {
     let mut ws = changed(&[counted("Pruebas")]);
-    expect(&mut ws.harness, "Moneda. Sin actividad · Verificado");
+    expect(
+        &mut ws.harness,
+        "Moneda. Claude Code, sin actividad · Verificado",
+    );
     // Un filtro que tarda cuando existe `lento`: la comparación dura lo que él.
     let api = ws.root.join("api");
     let slow = "test ! -e ../lento || sleep 3; cat";
@@ -507,7 +528,10 @@ fn rules_that_ask_git(ws: &Agents) {
 fn closed_with_rules() -> Agents {
     let mut ws = changed(&[failing()]);
     ws.setup.order("api", "sale 0");
-    expect(&mut ws.harness, "Moneda. Se cerró · Falla Pruebas");
+    expect(
+        &mut ws.harness,
+        "Moneda. Claude Code, se cerró · Falla Pruebas",
+    );
     rules_that_ask_git(&ws);
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");

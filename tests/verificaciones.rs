@@ -20,7 +20,7 @@ use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
 use comun::reglas::real_git;
 use comun::taller::Setup;
-use comun::{app_with, click, expect, git, has, on_screen, origin, start_agent, wait};
+use comun::{app_with, claude_row, click, expect, git, has, on_screen, origin, start_agent, wait};
 use eframe::egui::{self, Context};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -1065,7 +1065,10 @@ impl Agents {
     }
 
     fn row(&mut self, title: &str, state: &str, place: &str) {
-        expect(&mut self.harness, &format!("{title}. {state}, {place}"));
+        expect(
+            &mut self.harness,
+            &claude_row(title, &format!("{state}, {place}")),
+        );
     }
 
     fn verification(&mut self) -> &mut Verification {
@@ -1096,7 +1099,7 @@ impl Agents {
         // Se espera la fila nueva: que falte la de antes no dice que haya cambiado. Después del
         // estado va dónde trabaja o, si hay algo que contar, eso.
         let rows = ["Sin actividad", "Terminó", "Se cortó", "Se cerró"].map(|state| {
-            let row = format!("{title}. {state}");
+            let row = claude_row(title, state);
             [format!("{row}, {}", place(folder)), format!("{row} · ")]
         });
         let harness = &mut self.harness;
@@ -1323,7 +1326,10 @@ fn agente_dos_comparten_una_corrida() {
     fs::remove_file(ws.root.join("seguir")).unwrap();
 
     // Y si es el único que lo cambió, también desde otro repo.
-    click(&mut ws.harness, "Moneda. Se cortó · Verificado");
+    click(
+        &mut ws.harness,
+        "Moneda. Claude Code, se cortó · Verificado",
+    );
     ws.setup.order("api", "sale 0");
     close_ended(&mut ws.harness);
     fs::remove_file(ws.root.join("pids")).unwrap();
@@ -1907,9 +1913,15 @@ fn agente_sin_conversacion_dice_por_que_no_se_le_envia() {
     let conversation = saved(&ws.root, Provider::Codex, "es");
     ws.harness = ws.setup.open_with(&conversation, &ws.root);
     click(&mut ws.harness, "Retomar");
-    ws.row("Moneda en los pedidos", "Codex, sin actividad", "api");
+    expect(
+        &mut ws.harness,
+        "Moneda en los pedidos. Codex, sin actividad, api",
+    );
     ws.setup.order("api", "trabaja");
-    ws.row("Moneda en los pedidos", "Codex, trabajando", "api");
+    expect(
+        &mut ws.harness,
+        "Moneda en los pedidos. Codex, trabajando, api",
+    );
     ws.until("la huella inicial", |it| !it.is_looking());
     ws.write("api/a", "uno");
     ws.setup.order("api", "termina");
