@@ -20,7 +20,7 @@ use repodeck::services::guard::Guard;
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
 /// Todo lo que la app guarda de la persona.
-const KEYS: [&str; 9] = [
+const KEYS: [&str; 10] = [
     "recents",
     "opened",
     "language",
@@ -30,6 +30,7 @@ const KEYS: [&str; 9] = [
     "welcomed",
     "reviewed_scripts",
     "conversations",
+    "agent_conversations",
 ];
 
 /// El idioma y el tema son uno para todo el programa: estas pruebas corren de a una.
