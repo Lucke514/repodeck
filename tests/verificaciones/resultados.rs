@@ -1,5 +1,6 @@
 //! Lo que se ve de las verificaciones de un agente, y el envío de lo que falló.
 
+use egui::accesskit::Role;
 use egui_kittest::kittest::NodeT;
 
 use super::*;
@@ -231,4 +232,103 @@ fn resultados_un_agente_que_se_cierra_no_deja_la_pantalla_rota() {
     click(&mut ws.harness, "Volver");
     expect(&mut ws.harness, "Retomar, Moneda");
     expect(&mut ws.harness, "Ver resultados, Moneda");
+}
+
+/// Los agentes de una raíz con estas verificaciones en `api`, después de un turno que lo cambió,
+/// cuando ya partieron `count`, con los resultados a la vista.
+fn opened(api: &[Check], count: usize) -> Agents {
+    let mut ws = Agents::new(&["api"], &[("api", api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(count);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    ws
+}
+
+#[test]
+fn resultados_abre_en_la_primera_que_fallo_aunque_otra_corra() {
+    let mut ws = opened(&[counted("Formato"), failing(), held("Lenta")], 3);
+    expect(&mut ws.harness, "Pruebas · api");
+}
+
+#[test]
+fn resultados_sin_fallos_abre_en_la_que_corre_y_no_salta_sola() {
+    let mut ws = opened(&[counted("Formato"), held("Lenta"), failing()], 2);
+    expect(&mut ws.harness, "Lenta · api");
+    ws.write("seguir", "");
+    ws.settled(0);
+    ws.harness.run_steps(5);
+    expect(&mut ws.harness, "Lenta · api");
+    click(&mut ws.harness, "Volver");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(&mut ws.harness, "Pruebas · api");
+}
+
+#[test]
+fn resultados_con_todo_pasado_abre_en_la_primera() {
+    let mut ws = opened(&[counted("Formato"), counted("Tipos")], 2);
+    ws.settled(0);
+    expect(&mut ws.harness, "Formato · api");
+}
+
+/// Dónde empieza cada «recién» de la columna del tiempo.
+fn since_column(harness: &Harness<'_, App>, since: &str) -> Vec<f32> {
+    let found = harness.query_all_by_label(since);
+    found.map(|node| node.rect().left()).collect()
+}
+
+/// Con una fila que pide «Revisar comandos», más ancho que «Ver resultados».
+fn aligned(language: &str, [all, review, since]: [&str; 3]) {
+    let mut ws = Agents::new(&["api", "web"], &[("api", &[failing()])]);
+    let file = checks::edited(
+        None,
+        &repos(&[("api", &[failing()]), ("web", &[failing()])]),
+    );
+    ws.write(checks::PATH, &file.unwrap());
+    for (title, repo) in [("Moneda", "api"), ("Portada", "web")] {
+        ws.start(title, Some(repo));
+        ws.work(repo, title);
+        ws.write(&format!("{repo}/nuevo"), "1\n");
+        ws.end(repo, title, "termina");
+    }
+    ws.settled(1);
+    ws.settled(0);
+    if language != "Español" {
+        let is_language =
+            |node: &egui_kittest::Node<'_>| node.value().as_deref() == Some("Español");
+        let lists = ws.harness.get_all_by_role(Role::ComboBox);
+        { lists }.find(is_language).unwrap().click();
+        ws.harness.run_steps(3);
+        click(&mut ws.harness, language);
+    }
+    click(&mut ws.harness, all);
+    expect(&mut ws.harness, review);
+    for size in [[1280.0, 800.0], [760.0, 460.0]] {
+        ws.harness.set_size(size.into());
+        ws.harness.run_steps(5);
+        let column = since_column(&ws.harness, since);
+        assert_eq!(column.len(), 2, "{:#?}", on_screen(&ws.harness));
+        assert_eq!(column[0], column[1], "{language} {size:?}");
+    }
+}
+
+#[test]
+fn resultados_en_todos_los_agentes_las_columnas_quedan_alineadas() {
+    let labels = ["Todos los agentes", "Revisar comandos, Portada", "recién"];
+    aligned("Español", labels);
+}
+
+#[test]
+fn resultados_en_todos_los_agentes_las_columnas_quedan_alineadas_en_ingles() {
+    // Cambiar de idioma cambia el de todo el proceso: va en uno aparte.
+    let name =
+        "resultados::resultados_en_todos_los_agentes_las_columnas_quedan_alineadas_en_ingles";
+    if rerun_with(name, &[]) {
+        return;
+    }
+    let labels = ["All agents", "Review commands, Portada", "just now"];
+    aligned("English", labels);
 }

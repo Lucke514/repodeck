@@ -235,3 +235,11 @@ pub fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     }
     files
 }
+
+/// La mediana y el percentil 95 (el de la posición más cercana).
+pub fn median_and_p95(mut times: Vec<Duration>) -> (Duration, Duration) {
+    times.sort();
+    let half = times.len() / 2;
+    let median = (times[half] + times[(times.len() - 1) / 2]) / 2;
+    (median, times[(times.len() * 95).div_ceil(100) - 1])
+}

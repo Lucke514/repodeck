@@ -107,6 +107,7 @@
     "configure": "Configure",
     "in_progress": "%{count} in progress",
     "rules_changed": "The rules changed",
+    "checks_stopped": "Checks stopped",
     "to_accept": "Commands to accept"
   },
   "add_repo": {
