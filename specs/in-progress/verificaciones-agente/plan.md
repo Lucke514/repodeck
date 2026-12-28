@@ -3,7 +3,7 @@
 # Plan: Verificaciones de cada repo
 
 > Spec: [spec.md](./spec.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 ## Approach
@@ -26,10 +26,10 @@ Las verificaciones viven en `.repodeck/checks.json`, aparte de las reglas, y cor
 
 | Gate | Command | Where | Baseline |
 |---|---|---|---|
-| Tests | `cargo test --config .github/pruebas.toml --locked` | `here` | se mide al partir la Fase 5 |
-| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | se mide al partir la Fase 5 |
-| Format | `cargo fmt --check` | `here` | se mide al partir la Fase 5 |
-| Types | `cargo check --locked --workspace` | `here` | se mide al partir la Fase 5 |
+| Tests | `cargo test --config .github/pruebas.toml --locked` | `here` | 480 pasan, 0 fallan, 77 ignoradas (Git 2.54) |
+| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | 0 avisos |
+| Format | `cargo fmt --check` | `here` | 0 archivos por formatear |
+| Types | `cargo check --locked --workspace` | `here` | 0 errores |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
 **Base**: `main` @ `2953628` — rama propia de la función, `feat/verificaciones-agente`.

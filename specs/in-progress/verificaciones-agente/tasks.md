@@ -3,7 +3,7 @@
 # Tasks: Verificaciones de cada repo
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 ## T1 — Leer y guardar las verificaciones

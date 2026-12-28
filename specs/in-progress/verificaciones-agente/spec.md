@@ -95,7 +95,9 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - 2026-12-28 Las verificaciones son de cada repo, sin un valor común del workspace — because el comando depende de lo que usa cada repo.
 - 2026-12-28 Se corren todas aunque falle una — because así el agente recibe de una vez todo lo que hay que arreglar.
 - 2026-12-28 El límite es de 10 minutos y dos repos a la vez, sin opción para cambiarlos — because evita una configuración más; se revisa si alguien lo necesita.
-- 2026-12-28 El usuario aprobó la spec antes del plan, que se presenta después junto con las tareas y el diseño.
+- 2026-12-28 El usuario aprobó la spec, y después el plan, las tareas y los siete tableros de Claude Design (versión 1798478930-5db9).
+- 2026-12-28 «Enviar al agente» y «Verificar ahora» esperan a que terminen todas las verificaciones en curso — because así el agente recibe todos los fallos juntos.
+- 2026-12-28 La salida se muestra en un solo color — because casi todas las herramientas no colorean cuando no escriben en una terminal.
 
 ## Open questions
 
