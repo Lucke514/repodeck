@@ -4088,6 +4088,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "signing"
+version = "0.0.0"
+dependencies = [
+ "zipsign-api",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
