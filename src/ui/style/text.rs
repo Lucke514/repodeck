@@ -1,5 +1,6 @@
 //! Títulos, textos y avisos.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
@@ -45,6 +46,33 @@ pub fn brief(ui: &mut Ui, text: &str, rows: usize) {
 pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Como `line`, con los tramos de `marks`, en bytes y en orden, destacados con el acento.
+pub fn marked(
+    ui: &Ui,
+    text: &str,
+    marks: &[Range<usize>],
+    font: FontId,
+    color: Color32,
+    width: f32,
+) -> Arc<Galley> {
+    let mut job = LayoutJob {
+        break_on_newline: false,
+        wrap: TextWrapping::truncate_at_width(width.max(0.0)),
+        ..LayoutJob::default()
+    };
+    let mut put = |part: &str, color| {
+        job.append(part, 0.0, TextFormat::simple(font.clone(), color));
+    };
+    let mut done = 0;
+    for mark in marks {
+        put(&text[done..mark.start], color);
+        put(&text[mark.clone()], colors().accent);
+        done = mark.end;
+    }
+    put(&text[done..], color);
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
