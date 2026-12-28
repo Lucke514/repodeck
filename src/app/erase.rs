@@ -1,5 +1,6 @@
 //! Borrar los datos de la persona, y comprobar que se hizo.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
@@ -15,6 +16,7 @@ use crate::features::home::Home;
 use crate::features::publish::creation::Creation;
 use crate::features::repo::picker::UrlForm;
 use crate::features::welcome::Welcome;
+use crate::services::accepted_rules::AcceptedRules;
 use crate::services::github::Connection;
 use crate::services::storage::keys_left;
 use crate::services::task::Task;
@@ -45,6 +47,10 @@ impl App {
         self.preferences.apply(ctx);
         self.home = Home::default();
         self.welcome = Some(Welcome::start(ctx, &self.environment.tools));
+        // Si no se puede, se avisa al mirar qué quedó.
+        if let Some(accepted) = self.accepted_rules() {
+            let _ = accepted.erase();
+        }
         self.erasing = true;
         ctx.request_repaint();
     }
@@ -71,11 +77,21 @@ impl App {
         let Some(file) = &self.environment.data_file else {
             return;
         };
-        let left = keys_left(file);
+        let mut left: Vec<_> = keys_left(file).into_iter().map(str::to_owned).collect();
+        let accepted = self.accepted_rules().map(|accepted| accepted.path());
+        if let Some(path) = accepted.filter(|path| path.exists()) {
+            left.push(path.display().to_string());
+        }
         if let Some(welcome) = &mut self.welcome
             && !left.is_empty()
         {
             welcome.warn(t!("erase.failed", keys = left.join(", ")).into_owned());
         }
+    }
+
+    /// Las que están junto a los datos de la app.
+    fn accepted_rules(&self) -> Option<AcceptedRules> {
+        let data = self.environment.data_file.as_deref();
+        data.and_then(Path::parent).map(AcceptedRules::new)
     }
 }

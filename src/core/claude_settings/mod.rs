@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::core::config_file;
 
 pub use edit::{Edit, EditError, apply};
+pub(crate) use edit::{find, input};
 
 type Object = Map<String, Value>;
 

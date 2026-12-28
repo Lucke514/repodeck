@@ -16,6 +16,7 @@ pub mod profile;
 pub mod provider;
 pub(crate) mod recents;
 pub mod review;
+pub mod rules;
 pub mod scripts;
 pub mod sdd;
 pub(crate) mod settings_files;

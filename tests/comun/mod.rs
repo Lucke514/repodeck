@@ -3,6 +3,7 @@
 
 pub mod github;
 pub mod inicio;
+pub mod reglas;
 pub mod repos;
 pub mod studio;
 pub mod taller;
