@@ -1,6 +1,6 @@
 # Reglas de commits
 
-> Historial de la spec: [specs/in-progress/reglas-commits](../specs/in-progress/reglas-commits/)
+> Historial de la spec: [specs/archive/reglas-commits](../specs/archive/reglas-commits/)
 > Estado: activa
 > Última actualización: 2026-12-28
 
