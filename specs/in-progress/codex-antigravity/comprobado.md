@@ -34,6 +34,7 @@
 | Esfuerzos y modos | `agy --help` | `none`, `low`, `medium`, `high`, `xhigh`, `max`; `accept-edits`, `auto`, `plan` |
 | Estado | `agy -i hola` en una terminal que responde OSC 7501 | Pregunta por el protocolo e informa `blocked:kind=auth` sin sesión. El registro de cambios dice que `title` trae el título de la conversación |
 | Línea de estado | `--settings '{"statusLine":…}'` | Corre solo en esa sesión y entrega un JSON con `conversation_id`, `model`, `context_window` y `agent_state`. Sin sesión no trae correo |
+| Línea de estado de RepoDeck | `--settings` con `repodeck status <archivo>` | Recibe los datos y guarda solo los que usa. No se crea `settings.json` en la carpeta de la persona |
 | Retomar una que no existe | `agy --conversation 00000000-… -p hola` | «conversation "…" not found», termina con 1. En la terminal se comprueba en T2 |
 | Opción que no existe | `agy --no-such-option` | «flags provided but not defined», termina con 2 |
 | Archivos del repo | `git status` al terminar | Sin cambios |
