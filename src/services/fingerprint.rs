@@ -46,15 +46,16 @@ pub fn read(path: &Path, limit: Duration, tools: &Tools) -> Option<String> {
         if !path.join(".git").exists() {
             return None;
         }
-        read_until(path, deadline, &shell_env(tools)?)
+        read_until(path, deadline, &shell_env(tools, deadline)?)
     })
 }
 
 type Env = [(OsString, OsString)];
 
 /// Las variables que ve un comando de la persona.
-fn shell_env(tools: &Tools) -> Option<Vec<(OsString, OsString)>> {
-    let output = tools.run(&["env", "-0"]).ok().filter(Output::ok)?;
+fn shell_env(tools: &Tools, deadline: Instant) -> Option<Vec<(OsString, OsString)>> {
+    let output = tools.run_until(&["env", "-0"], deadline).ok();
+    let output = output.filter(Output::ok)?;
     let entries = output.stdout.split(|&byte| byte == 0);
     let pairs = entries.filter_map(|entry| {
         let at = entry.iter().position(|&byte| byte == b'=')?;
