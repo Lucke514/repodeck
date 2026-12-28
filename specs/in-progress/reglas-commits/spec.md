@@ -68,7 +68,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
   - Given un cambio que llega con un pull, when abro el workspace, then pasa lo mismo.
   - Given un cambio por aceptar, when estoy en el workspace, then la barra lateral lo avisa y lleva a «Reglas».
   - Given un cambio por aceptar, when lo rechazo, then el archivo vuelve a las últimas reglas aceptadas.
-  - La primera vez que se abre un workspace en un computador, sus reglas rigen de inmediato.
+  - La primera vez que se abre un workspace en un computador, sus reglas rigen de inmediato, salvo que el archivo esté mal escrito. En ese caso no se pueden hacer commits ni subidas hasta corregirlo y aceptarlo en RepoDeck.
 - **R13** — Con reglas activas, RepoDeck pide Git 2.54 o más nuevo para trabajar en ese workspace.
   - Given un Git anterior, when intento abrir un agente o correr un script, then no se abre y veo la versión que tengo, la que hace falta y cómo actualizarla.
   - Given el mismo caso, when abro una terminal, then se abre, para poder actualizar, y el aviso dice que ahí las reglas no rigen.
@@ -126,6 +126,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 La sección «Reglas», el aviso de la fila, la confirmación y la aceptación de cambios se dibujan en Claude Design y se aprueban antes del código — because lo pide `AGENTS.md`.
 - 2026-12-28 Pulsar la fila abre la lista de commits solo la primera vez, y otra vez si aparece uno nuevo que no cumple (respuesta del usuario) — because un commit ya subido no se puede deshacer y el paso extra se repetiría en cada clic.
 - 2026-12-28 No se deshace un commit en un repo donde trabaja un agente — because podría mezclar sus cambios con los del agente.
+- 2026-12-28 Si el archivo estaba mal escrito la primera vez que se abrió, hay que aceptarlo cuando se corrija (cambia R12; aprobado por el usuario junto con los estados nuevos de «Reglas») — because, si no, un agente podía apagar las reglas al corregirlo.
 
 ## Open questions
 
