@@ -29,6 +29,15 @@ pub fn has_input(text: &str) -> bool {
         .any(|pair| pair[0].starts_with('─') && pair[1].starts_with('❯'))
 }
 
+/// La línea donde se escribe está a la vista y vacía: una sola línea, sin nada después de `❯`,
+/// entre dos rayas. Con `!` al comienzo, un texto pegado o varias líneas no lo está.
+pub fn is_input_empty(solid_text: &str) -> bool {
+    let lines: Vec<_> = solid_text.lines().map(str::trim).collect();
+    let mut boxes = lines.windows(3).rev();
+    let input = boxes.find(|three| three[0].starts_with('─') && three[1].starts_with('❯'));
+    input.is_some_and(|three| three[1] == "❯" && three[2].starts_with('─'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -48,5 +57,21 @@ mod tests {
         assert!(has_input(talking));
         assert!(!has_input(trust));
         assert_eq!(demand(""), None);
+    }
+
+    #[test]
+    fn only_an_input_known_to_be_empty_is_free() {
+        assert!(is_input_empty("● listo\n────\n❯\u{a0}   \n────\n  atajos"));
+        for busy in [
+            "────\n❯ a medias\n────",
+            "────\n❯\n  segunda línea\n────",
+            "────\n! ls\n────",
+            "────\n❯ [Pasted text #1 +9 lines]\n────",
+            // Lo dicho antes no es la línea donde se escribe.
+            "❯ responde\n● listo",
+            "",
+        ] {
+            assert!(!is_input_empty(busy), "{busy}");
+        }
     }
 }

@@ -715,3 +715,65 @@ fn the_failures_arrive_whole_as_one_message_and_nothing_in_them_runs() {
         .any(|it| it.to_string().contains("CONTENIDO-DEL-"));
     assert!(!attached, "se adjuntó algo de lo que nombra la salida");
 }
+
+#[test]
+#[ignore = "necesita Claude Code instalado"]
+fn the_input_is_only_free_when_nothing_is_typed_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = fs::canonicalize(dir.path()).unwrap();
+    let (ws, home) = (dir.join("ws"), dir.join("casa"));
+    write(&ws.join("CLAUDE.md"), "R\n");
+    let (url, _requests) = model(Vec::new());
+    let tools = shell(&dir, &home, &url, &ws, ISOLATED);
+    let ctx = eframe::egui::Context::default();
+    let place = agent::Place {
+        root: ws.clone(),
+        cwd: ws,
+    };
+    let guard = Guard::new("repodeck", home.join("datos"), None);
+    let start = agent::Start::New(String::new());
+    let options = agent::Options::default();
+    let mut session = agent::Session::open(
+        &ctx,
+        &tools,
+        &guard,
+        Provider::Claude,
+        place,
+        options,
+        start,
+    )
+    .unwrap();
+
+    until(
+        &mut session,
+        "la línea vacía",
+        agent::Session::is_input_empty,
+    );
+    // Lo que se teclea, cómo se borra y si ocupa la línea.
+    let typed: [(&[u8], &[u8]); 5] = [
+        (b"a medias", b"\x15"),
+        (b"\x1b\rsegunda", b"\x15\x15\x15"),
+        (b"!", b"\x7f"),
+        (
+            b"\x1b[200~1\n2\n3\n4\n5\n6\n7\n8\n9\n10\x1b[201~",
+            b"\x15\x15\x15\x15",
+        ),
+        // Con el cursor al comienzo también está escrito.
+        (b"abc\x1b[D\x1b[D\x1b[D", b"\x05\x15"),
+    ];
+    for (keys, erase) in typed {
+        session.terminal.send(keys.to_vec());
+        let what = format!("escrito {:?}", String::from_utf8_lossy(keys));
+        until(&mut session, &what, |it| !it.is_input_empty());
+        session.terminal.send(erase.to_vec());
+        until(&mut session, &format!("borrado después de {what}"), |it| {
+            it.is_input_empty()
+        });
+    }
+    // Después de una respuesta vuelve a estar libre.
+    session.say(&ctx, "responde");
+    until(&mut session, "la respuesta", |it| {
+        it.terminal.text().contains("listo") && it.is_input_empty()
+    });
+    session.stop();
+}
