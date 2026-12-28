@@ -1,10 +1,13 @@
 //! Lo que habla con el mundo de afuera: GitHub, los agentes, procesos y actualizaciones.
 
+pub mod accepted_checks;
 pub mod accepted_rules;
 pub mod agent;
+pub mod check_run;
 pub mod draft;
 pub(crate) mod draft_session;
 pub mod environment;
+pub mod fingerprint;
 pub mod git_hook;
 pub mod github;
 pub mod guard;

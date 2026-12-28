@@ -13,7 +13,7 @@ use crate::services::guard;
 use crate::services::terminal::{self, login_shell, user_shell};
 
 /// Separa lo que el shell imprime al abrirse de la salida del programa.
-const MARK: &str = "__repodeck_7c1e4f__";
+pub(crate) const MARK: &str = "__repodeck_7c1e4f__";
 const SCRIPT: &str = "printf '%s\\n' __repodeck_7c1e4f__; \
                       printf '%s\\n' __repodeck_7c1e4f__ >&2; exec \"$@\"";
 
@@ -125,14 +125,15 @@ impl Tools {
         self.stream(argv, |_| true)
     }
 
-    /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
-    /// `false`, lo corta.
-    pub fn stream(
+    /// Abre el shell de la persona, que corre `script` con `argv`: en su propia sesión, sin entrada,
+    /// sin preguntas y con las dos salidas por leer. `prepare` ajusta lo demás.
+    pub(crate) fn start(
         &self,
+        script: &str,
         argv: &[&str],
-        mut on_line: impl FnMut(&str) -> bool,
-    ) -> Result<Output, Failure> {
-        let (program, args) = login_shell(&self.shell, SCRIPT, argv);
+        prepare: impl FnOnce(&mut Command),
+    ) -> io::Result<Group> {
+        let (program, args) = login_shell(&self.shell, script, argv);
         let mut command = Command::new(program);
         command
             .args(args)
@@ -140,6 +141,7 @@ impl Tools {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        prepare(&mut command);
         // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
         // una, y así se puede cortar junto con lo que haya lanzado.
         // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
@@ -149,10 +151,19 @@ impl Tools {
                 _ => Ok(()),
             });
         }
-        let child = command
-            .spawn()
+        command.spawn().map(Group)
+    }
+
+    /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
+    /// `false`, lo corta.
+    pub fn stream(
+        &self,
+        argv: &[&str],
+        mut on_line: impl FnMut(&str) -> bool,
+    ) -> Result<Output, Failure> {
+        let mut child = self
+            .start(SCRIPT, argv, |_| {})
             .map_err(|err| Failure::Shell(err.to_string()))?;
-        let mut child = Group(child);
 
         let (sender, receiver) = channel();
         read(child.0.stdout.take(), Chunk::Out, sender.clone());
@@ -236,7 +247,7 @@ fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
 }
 
 /// Dónde empieza lo que escribió el programa: después de la línea de la marca.
-fn after_mark(output: &[u8]) -> Option<usize> {
+pub(crate) fn after_mark(output: &[u8]) -> Option<usize> {
     let line = [MARK.as_bytes(), b"\n"].concat();
     output
         .windows(line.len())
@@ -266,15 +277,35 @@ fn read(
 }
 
 /// Un proceso que encabeza su propia sesión. Al soltarlo se corta con todo lo que lanzó.
-struct Group(Child);
+pub(crate) struct Group(pub(crate) Child);
+
+impl Group {
+    /// Si el proceso que encabeza ya terminó. No lo recoge: su número sigue siendo suyo y el grupo
+    /// todavía se puede cortar.
+    pub(crate) fn has_ended(&self) -> bool {
+        let id = libc::id_t::from(self.0.id());
+        // SAFETY: `siginfo_t` es una estructura de C que vale llena de ceros.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let options = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        // SAFETY: `info` es válido mientras dura la llamada.
+        let failed = unsafe { libc::waitid(libc::P_PID, id, &mut info, options) } != 0;
+        // SAFETY: después de `waitid`, el número es cero si nada terminó.
+        failed || unsafe { info.si_pid() } != 0
+    }
+
+    /// Corta el grupo entero. Solo antes de recoger al que lo encabeza.
+    pub(crate) fn kill(&self) {
+        if let Ok(pid) = libc::pid_t::try_from(self.0.id()) {
+            // SAFETY: sin recoger al proceso, su número no se ha reutilizado.
+            unsafe { libc::kill(-pid, libc::SIGKILL) };
+        }
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
         if let Ok(None) = self.0.try_wait() {
-            if let Ok(pid) = libc::pid_t::try_from(self.0.id()) {
-                // SAFETY: el proceso sigue sin recogerse, así que su número no se ha reutilizado.
-                unsafe { libc::kill(-pid, libc::SIGKILL) };
-            }
+            self.kill();
             let _ = self.0.wait();
         }
     }

@@ -173,15 +173,34 @@ pub(crate) fn run<S: AsRef<OsStr>>(
     args: &[S],
     deadline: Instant,
 ) -> Result<Vec<u8>, Failure> {
-    let failed = |err: io::Error| Failure::Git(t!("error.run_git", err = err).into_owned());
+    finish(command(path, args), deadline).map(|output| output.out)
+}
+
+/// Git sobre el repo `path`, listo para correr.
+pub(crate) fn command<S: AsRef<OsStr>>(path: &Path, args: &[S]) -> Command {
+    let mut command = Command::new("git");
     // --no-optional-locks: no compite por index.lock con el git de una sesión de un agente.
-    let mut child = Command::new("git")
+    command
         .arg("--no-optional-locks")
         .arg("-C")
         .arg(path)
         .args(args)
         // Los nombres de archivo van tal cual: un `*` no es un comodín.
-        .env("GIT_LITERAL_PATHSPECS", "1")
+        .env("GIT_LITERAL_PATHSPECS", "1");
+    command
+}
+
+/// Lo que escribió un git que terminó bien.
+pub(crate) struct Output {
+    pub out: Vec<u8>,
+    /// Los avisos.
+    pub err: Vec<u8>,
+}
+
+/// Corre un git armado con `command` hasta `deadline`.
+pub(crate) fn finish(mut command: Command, deadline: Instant) -> Result<Output, Failure> {
+    let failed = |err: io::Error| Failure::Git(t!("error.run_git", err = err).into_owned());
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -209,7 +228,10 @@ pub(crate) fn run<S: AsRef<OsStr>>(
         return Err(Failure::Silent);
     };
     if child.wait().map_err(failed)?.success() {
-        Ok(output)
+        Ok(Output {
+            out: output,
+            err: errors,
+        })
     } else {
         Err(Failure::Git(
             String::from_utf8_lossy(&errors).trim().to_owned(),
