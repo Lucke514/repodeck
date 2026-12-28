@@ -114,7 +114,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Do**: Pasar las variables de RepoDeck a los comandos de Codex aunque la persona filtre las que llevan `KEY`, y comprobar las firmas reales que se vieron en T1 y T2.
 - **Acceptance**: Un commit que no cumple se rechaza con su motivo, con y sin el filtro. `git status` funciona con el filtro. La firma de cada programa se quita y una coautoría de una persona se conserva.
 - **Verify**: `cargo test --test reglas agentes_` y `cargo test --lib signature`
-- **Notes**: —
+- **Notes**: Codex está hecho y probado en `tests/reglas.rs`; sin el arreglo, la prueba falla. Falta Antigravity, con T9. Queda abierta hasta entonces
 
 ## T11 — Recomendar un agente y elegirlo en «Nuevo agente»
 

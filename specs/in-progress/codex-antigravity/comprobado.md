@@ -19,6 +19,8 @@
 | Variables, sin filtro | un comando de Git | Llegan todas |
 | Variables, con `ignore_default_excludes = false` | un comando de Git | Falta `GIT_CONFIG_KEY_0` y Git falla |
 | Lo mismo, definiéndolas por nombre | `-c 'shell_environment_policy.set.GIT_CONFIG_KEY_0="…"'` | Git funciona, y las variables que la persona define en `set` se conservan |
+| Lo mismo, con `include_only` en la configuración de la persona | `-c 'shell_environment_policy.include_only=["PATH"]'` | Codex quita también las definidas por nombre: Git funciona y las reglas no rigen. Es un límite, y va en la documentación (T16) |
+| Firma | texto del programa | Agrega `Co-authored-by: Codex <noreply@openai.com>`, que las reglas ya quitan |
 | Archivos del repo | `git status` al terminar | Sin cambios |
 | Servidor compartido | `--no-daemon` | Codex puede usar un servidor en segundo plano. Con esta opción corre solo, y es como se hicieron las pruebas |
 
