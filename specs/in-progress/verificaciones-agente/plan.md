@@ -127,5 +127,4 @@ Las verificaciones viven en `.repodeck/checks.json`, aparte de las reglas, y cor
 | La huella inicial se calcula después de que el agente ya escribió | Se pide apenas empieza el turno, antes de que responda el modelo. Si tarda demasiado, el repo cuenta como cambiado |
 | Correr pruebas pesadas mientras la persona trabaja | Dos repos a la vez en todo RepoDeck, y nada se repite si el contenido es igual |
 | Un proceso que se separa de su grupo queda corriendo al detener | Se documenta como límite; es el mismo de las terminales |
-| Los cambios dentro de un submódulo no cambian la huella del repo que lo contiene | Se documenta como límite; un submódulo que es repo del workspace se verifica por su cuenta |
 | Las pruebas dependen de tiempos y fallan en macOS, como pasó con las reglas | Las pruebas esperan un hecho, no un tiempo, y se repiten con demoras forzadas antes del PR |

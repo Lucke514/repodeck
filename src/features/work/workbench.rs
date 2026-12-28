@@ -7,6 +7,7 @@ use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
 use super::broken_commits::Undo;
+use super::checks;
 use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
@@ -19,11 +20,11 @@ use crate::core::workspace::Workspace;
 use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
 use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
-use crate::services::accepted_rules::AcceptedRules;
 use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
 use crate::services::terminal::Command;
+use crate::services::tools::Tools;
 
 #[derive(Default)]
 pub struct Workbench {
@@ -42,6 +43,8 @@ pub struct Workbench {
     checking: VecDeque<Gate>,
     /// El agente cuyos commits se ven, en lugar de la lista de todos.
     commits: Option<(u64, bool)>,
+    /// El workspace al que le toca el próximo lugar para verificar.
+    next_to_verify: usize,
 }
 
 impl Workbench {
@@ -64,11 +67,11 @@ impl Workbench {
     }
 
     /// Muestra un workspace en su pestaña, o va a la que ya tiene.
-    pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace, accepted: AcceptedRules) {
+    pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace, guard: &Guard) {
         let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
         let index = self.desks.iter().position(is_open);
         let index = index.unwrap_or_else(|| {
-            self.desks.push(Desk::new(ctx, workspace, accepted));
+            self.desks.push(Desk::new(ctx, workspace, guard));
             self.desks.len() - 1
         });
         self.screen = Screen::Desk(index);
@@ -586,13 +589,29 @@ impl Workbench {
     }
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
-    pub fn poll(&mut self, ctx: &Context) -> bool {
+    pub fn poll(&mut self, ctx: &Context, tools: &Tools) -> bool {
         let visible = self.visible();
         let mut tool_failed = false;
         for desk in &mut self.desks {
-            tool_failed |= desk.poll(ctx, &visible);
+            tool_failed |= desk.poll(ctx, tools, &visible);
         }
+        self.start_checks(ctx);
         tool_failed
+    }
+
+    /// Ocupa los lugares libres para verificar, por turnos entre los workspaces.
+    fn start_checks(&mut self, ctx: &Context) {
+        let count = self.desks.len();
+        let running: usize = self.desks.iter().map(|desk| desk.checks.running()).sum();
+        for _ in running..checks::AT_ONCE {
+            let mut order = (0..count).map(|step| (self.next_to_verify + step) % count);
+            let started = order.find(|&index| {
+                let desk = &mut self.desks[index];
+                desk.checks.start_next(ctx, &desk.workspace)
+            });
+            let Some(index) = started else { return };
+            self.next_to_verify = index + 1;
+        }
     }
 
     /// El pedido que el agente no recibió queda copiado, para pegarlo.
