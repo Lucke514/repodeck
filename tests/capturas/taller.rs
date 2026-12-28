@@ -3,11 +3,12 @@
 use std::fs;
 use std::time::Duration;
 
+use eframe::egui;
 use repodeck::core::workspace::Workspace;
 
 use super::comun::reglas::real_git;
 use super::comun::taller::{Setup, asks, sample, talk};
-use super::comun::{Saved, click, expect, git, start_agent};
+use super::comun::{Saved, click, expect, git, start_agent, wait};
 use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, themed, usual};
 
 /// El diseño con un agente en `api` que ya conversó.
@@ -268,4 +269,11 @@ fn the_agent_header_in_the_smallest_window() {
     both(&mut screen, "TallerAngostoNuevo", "· claude");
     setup.order("api", DATA);
     both(&mut screen, "TallerAngosto", "42%");
+    setup.order("api", "escribe a medias");
+    assert!(wait(|| !setup.computer.path("orden-api").exists()));
+    screen.run_steps(10);
+    screen.event(egui::Event::Text("sigue con web".into()));
+    screen.run_steps(3);
+    screen.key_press(egui::Key::Enter);
+    both(&mut screen, "TallerNoBorra", "sigue con web");
 }

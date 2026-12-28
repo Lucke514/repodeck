@@ -48,6 +48,12 @@ pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Ar
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
+/// Lo que ocupa un texto en una sola línea.
+pub fn text_width(ui: &Ui, text: &str) -> f32 {
+    let text = line(ui, text, font_of(ui), colors().text, f32::INFINITY);
+    text.size().x
+}
+
 /// Una sola línea con lo que pide atención al final, después de un punto medio. Si no cabe todo, se
 /// corta antes `text` que el aviso. Responde también si se cortó algo.
 pub fn warned(

@@ -5,7 +5,7 @@ mod comun;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use eframe::egui::{
     Key, Modifiers,
@@ -628,29 +628,138 @@ fn a_request_written_in_the_conversation_reaches_claude() {
     expect_part(&mut harness, "· claude");
 }
 
+const TYPED: &str =
+    "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviar esto.";
+
+/// Deja a medio escribir `text` en la terminal del agente de `api`.
+fn type_in_the_terminal(setup: &Setup, harness: &mut Harness<'_, App>, text: &str) {
+    setup.order("api", &format!("escribe {text}"));
+    assert!(wait(|| !setup.computer.path("orden-api").exists()));
+    std::thread::sleep(Duration::from_millis(100));
+    harness.run_steps(5);
+}
+
+fn write_and_send(harness: &mut Harness<'_, App>, text: &str) {
+    harness.event(eframe::egui::Event::Text(text.into()));
+    harness.run_steps(2);
+    harness.key_press(Key::Enter);
+    harness.run_steps(3);
+}
+
+fn wait_without(harness: &mut Harness<'_, App>, label: &str) {
+    let is_gone = wait(|| {
+        harness.step();
+        !has(harness, label)
+    });
+    assert!(is_gone, "sigue «{label}»");
+}
+
 #[test]
 fn a_request_from_the_conversation_does_not_erase_what_is_typed_in_the_terminal() {
     let setup = Setup::new();
-    let root = setup.workspace("ws", &["api"]);
+    let root = setup.workspace(&"largo-".repeat(8), &["api"]);
     let mut harness = setup.open(&root);
     start(&mut harness, "hola", Some("api"));
     setup.arguments(&mut harness, "api", 1);
-    setup.order("api", "escribe a medias");
-    setup.order("api", "escucha");
-    assert!(wait(|| !setup.computer.path("orden-api").exists()));
-    harness.run_steps(5);
-    harness.event(eframe::egui::Event::Text("sigue con web".into()));
-    harness.run_steps(2);
-    harness.key_press(Key::Enter);
-    let start = Instant::now();
-    while start.elapsed() < Duration::from_secs(2) {
-        harness.step();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    // No le llegó, y sigue en el cuadro para enviarlo después.
-    assert!(!setup.computer.path("oido-api").exists());
+    type_in_the_terminal(&setup, &mut harness, "a medias");
+    assert!(!has(&harness, TYPED));
+    write_and_send(&mut harness, "sigue con web");
+    expect(&mut harness, TYPED);
     assert!(!has(&harness, "> sigue con web"));
-    assert!(has(&harness, "sigue con web"));
+    // El aviso y el cuadro caben en la ventana más chica.
+    harness.set_size([760.0, 460.0].into());
+    harness.run_steps(4);
+    for part in ["Ver la terminal", "Escribe para seguir"] {
+        let right = harness.get_by_label(part).rect().right();
+        assert!(right <= 741.0, "«{part}» llega a {right}");
+    }
+
+    // Desde el aviso se llega a la terminal, y lo escrito en el cuadro no se pierde.
+    click(&mut harness, "Ver la terminal");
+    wait_without(&mut harness, TYPED);
+    setup.order("api", "limpia");
+    click(&mut harness, "Conversación");
+    wait_without(&mut harness, TYPED);
+    setup.order("api", "escucha");
+    harness.key_press(Key::Enter);
+    let heard = setup.computer.path("oido-api");
+    assert!(wait(|| {
+        harness.step();
+        heard.exists()
+    }));
+    let heard = fs::read_to_string(heard).unwrap();
+    assert!(heard.ends_with("sigue con web"), "{heard:?}");
+}
+
+#[test]
+fn the_request_an_agent_opens_with_is_sent_unless_something_else_is_typed() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let spec = root.join("specs/in-progress/pagos/spec.md");
+    fs::create_dir_all(spec.parent().unwrap()).unwrap();
+    fs::write(
+        &spec,
+        "# Spec: Pagos\n\n> Status: approved\n\n- **R1** Paga\n",
+    )
+    .unwrap();
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Specs. 1 en proceso");
+    click(&mut harness, "Pagos");
+    click(&mut harness, "Seguir con Claude");
+    let arguments = setup.arguments(&mut harness, "ws", 1);
+    let prompt = value_after(&arguments, "--prefill").unwrap().to_owned();
+    let type_there = |text: &str, harness: &mut Harness<'_, App>| {
+        setup.order("ws", &format!("escribe {text}"));
+        assert!(wait(|| !setup.computer.path("orden-ws").exists()));
+        std::thread::sleep(Duration::from_millis(100));
+        harness.run_steps(5);
+    };
+    type_there(&format!("{prompt} y algo más"), &mut harness);
+    harness.key_press(Key::Enter);
+    expect(&mut harness, TYPED);
+    // Acortarlo también es cambiarlo.
+    let half: String = prompt.chars().take(prompt.chars().count() / 2).collect();
+    type_there(&half, &mut harness);
+    std::thread::sleep(Duration::from_millis(500));
+    harness.run_steps(3);
+    assert!(has(&harness, TYPED));
+    type_there(&prompt, &mut harness);
+    wait_without(&mut harness, TYPED);
+    harness.key_press(Key::Enter);
+    expect_part(&mut harness, &format!("> {prompt}"));
+    assert!(!has(&harness, TYPED));
+}
+
+#[test]
+fn half_a_view_goes_to_the_terminal_and_back() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api", "web"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "Portada", Some("web"));
+    start(&mut harness, "Moneda", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    click(&mut harness, "Ver dos a la vez");
+    click(&mut harness, "Portada. ws, web");
+    type_in_the_terminal(&setup, &mut harness, "a medias");
+    let field = |harness: &mut Harness<'_, App>| {
+        let mut fields: Vec<_> = harness.get_all_by_role(Role::MultilineTextInput).collect();
+        fields.sort_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+        fields[0].click();
+        harness.run_steps(3);
+    };
+    field(&mut harness);
+    write_and_send(&mut harness, "sigue");
+    expect(&mut harness, TYPED);
+    click(&mut harness, "Ver la terminal");
+    expect(&mut harness, "Volver a la conversación");
+    // Que quede vacía no la cierra: enviarlo pudo abrir algo ahí.
+    setup.order("api", "limpia");
+    assert!(wait(|| !setup.computer.path("orden-api").exists()));
+    std::thread::sleep(Duration::from_millis(500));
+    harness.run_steps(5);
+    click(&mut harness, "Volver a la conversación");
+    wait_without(&mut harness, "Volver a la conversación");
+    wait_without(&mut harness, TYPED);
 }
 
 /// Las reglas de estas pruebas: formato, dos archivos como máximo y la rama principal.
