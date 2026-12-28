@@ -2,7 +2,7 @@
 
 # Spec: Paleta de comandos
 
-> Status: draft
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -34,13 +34,13 @@ Con un atajo y unas letras se llega a cualquier agente o repo de los workspaces 
   - «Te esperan» lista los agentes que esperan a la persona en todos los workspaces abiertos, el que lleva más tiempo primero, cada uno con su estado, su repo y su workspace.
   - «Lo último» lista hasta cinco agentes y repos que la persona vio desde que abrió RepoDeck y que no están ya en «Te esperan», el último visto primero, y termina con «Nuevo agente».
   - Given que nadie espera, then «Te esperan» no aparece.
-- **R4** — Al escribir, la paleta muestra lo que coincide, agrupado en «Agentes», «Repos» y «Acciones».
+- **R4** — Al escribir, la paleta muestra lo que coincide, agrupado en «Agentes», «Repos», «Workspaces» y «Acciones».
   - Cada palabra escrita tiene que estar en el nombre, el repo o el workspace de la fila, sin distinguir mayúsculas ni tildes. Lo que coincide se destaca.
   - Given que escribo `api`, then veo los agentes que trabajan en `api`, el repo `api` y las acciones para `api`.
   - Dentro de cada grupo, van primero las filas cuyo nombre comienza con lo escrito.
   - Given dos repos con el mismo nombre en workspaces distintos, then cada fila dice su workspace.
 - **R5** — Abrir una fila hace lo mismo que su botón en la app.
-  - Un agente o un repo se abre en su workspace, que pasa a estar a la vista.
+  - Un agente o un repo se abre en su workspace, que pasa a estar a la vista. Un workspace muestra su pestaña.
   - Las acciones de un repo son «Nuevo agente en», «Abrir una terminal en» y «Pull en». Pull muestra la vista de ese repo y pide confirmar en los mismos casos que hoy.
   - Las acciones generales son «Nuevo agente», «Abrir una terminal», «Todos los agentes», «Configurar», «Specs», «Agregar repo» y «Ajustes», para el workspace a la vista.
   - Una fila que tiene atajo lo muestra, con las teclas del sistema en que corre.
@@ -74,12 +74,14 @@ Con un atajo y unas letras se llega a cualquier agente o repo de los workspaces 
 
 - 2026-12-28 El diseño de partida es Claude Design, «Propuestas», B1 a B3. Según la sesión original, el usuario aprobó la propuesta; esa respuesta no está en el repo ni en el chat del proyecto.
 - 2026-12-28 Comprobado, atajos — ⌘K y Ctrl+Shift+K no los usa la app hoy (`src/features/work/workbench.rs`, `src/features/panel/mod.rs`).
-- 2026-12-28 Comprobado, tableros — la hoja de ruta dice que la paleta va a «un agente, repo o workspace», y los tableros solo muestran agentes, repos y acciones. Es la pregunta abierta.
+- 2026-12-28 Comprobado, tableros — la hoja de ruta dice que la paleta va a «un agente, repo o workspace», y los tableros solo muestran agentes, repos y acciones. Por eso el grupo «Workspaces» se dibuja antes de programarlo.
 - 2026-12-28 Propuesta: las acciones que interrumpen o borran quedan fuera — because un Enter apurado no debe costar trabajo.
+- 2026-12-28 La paleta lista también los workspaces abiertos, al buscar y solo los que tienen pestaña (respuesta del usuario; cambia R4 y R5).
+- 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
 
 ## Open questions
 
-- [NEEDS CLARIFICATION: ¿La paleta también lista los workspaces abiertos? Recomendado: sí, en un grupo «Workspaces» al buscar, solo los que tienen pestaña. Lo pide la hoja de ruta, y falta dibujarlo.]
+Ninguna.
 
 ## Success criteria
 

@@ -2,7 +2,7 @@
 
 # Spec: Avisos
 
-> Status: draft
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -29,6 +29,7 @@ RepoDeck avisa con una notificación del sistema cuando un agente espera a la pe
   - Given un agente que pide permiso, hace una pregunta o necesita iniciar sesión, then llega una notificación, sea de Claude Code o de otro agente que informe su estado.
   - Given RepoDeck en primer plano, then no llega ninguna.
 - **R2** — Con RepoDeck en segundo plano, llega una notificación cuando un agente termina o se corta.
+  - Given un agente que cambió repos con verificaciones, then llega una sola, cuando acaban, con el resultado: «Terminó, verificado» o «Falla Pruebas».
   - Given un agente que cierra o detiene la persona, then no llega ninguna.
 - **R3** — La notificación dice el título del agente, qué pasó, su repo y su workspace.
   - Por ejemplo: «Moneda en los pedidos» y «Pide permiso, api en mi-workspace».
@@ -38,11 +39,12 @@ RepoDeck avisa con una notificación del sistema cuando un agente espera a la pe
 - **R5** — Una notificación deja de estar cuando ya no sirve.
   - Given un agente con una notificación a la vista, when cambia otra vez de estado, then la nueva reemplaza a la anterior.
   - Given que la persona ve ese agente en RepoDeck, then su notificación se retira.
-- **R6** — «Todos los agentes» abre una bandeja con los agentes que esperan en todos los workspaces, sin cambiar lo que está a la vista.
+- **R6** — Si alguien espera, «Todos los agentes» abre una bandeja con los agentes que esperan en todos los workspaces, sin cambiar lo que está a la vista.
   - Cada fila dice el título, qué espera, hace cuánto, su workspace y su repo, y tiene «Ir». El que lleva más tiempo va primero.
-  - «Ver todos los agentes» lleva a la pantalla de hoy.
+  - «Ver todos los agentes» lleva a la pantalla de hoy. Si nadie espera, el botón lleva directo a ella.
   - Given la bandeja abierta, when pulso Esc o fuera de ella, then se cierra y el teclado vuelve al botón.
 - **R7** — Ajustes tiene «Avisos del sistema», para apagarlos todos o elegir «Cuando me esperan» y «Cuando terminan» por separado.
+  - Parten activados los dos. macOS pide el permiso al abrir el primer agente, no al abrir la app.
   - Lo elegido rige al guardar, se conserva al cerrar la app y se borra con «Borrar mis datos de este computador».
   - Given los avisos apagados, then la bandeja y los números de las pestañas siguen igual.
 - **R8** — Todo se puede usar con el teclado, está en español y en inglés, y la bandeja y Ajustes pasan la prueba de contraste en los seis temas.
@@ -66,7 +68,7 @@ RepoDeck avisa con una notificación del sistema cuando un agente espera a la pe
 - **E4** — When 10 agentes terminan a la vez, the system envía una notificación por agente, no repite ninguna y la pantalla no se detiene.
 - **E5** — When un agente deja de esperar antes de 2 segundos, the system no avisa.
 - **E6** — When un agente no informa su estado, the system no avisa por él.
-- **E7** — When nadie espera, the system no abre una bandeja vacía.
+- **E7** — When nadie espera, the system no abre una bandeja vacía. Si dejan de esperar con la bandeja abierta, la cierra.
 
 ## Decisions
 
@@ -76,12 +78,14 @@ RepoDeck avisa con una notificación del sistema cuando un agente espera a la pe
 - 2026-12-28 Comprobado, título — si Claude Code no le puso uno, es el comienzo del pedido (`docs/pantalla-trabajo.md`). Ese texto puede verse en la pantalla bloqueada, según lo que permita el sistema.
 - 2026-12-28 Propuesta: un agente que se corta avisa con «Cuando terminan» — because también dejó de trabajar, y los tableros no tienen otra opción.
 - 2026-12-28 Falta dibujar: Ajustes con los avisos bloqueados por el sistema, los textos de «se cortó» y de las verificaciones, y la versión en inglés.
+- 2026-12-28 En un repo con verificaciones llega un solo aviso, al acabarlas (respuesta del usuario; cambia R2). Puede tardar lo que tarden los comandos.
+- 2026-12-28 La bandeja se abre solo si alguien espera (respuesta del usuario; cambia R6).
+- 2026-12-28 Los avisos parten activados, y macOS pide el permiso al abrir el primer agente (respuesta del usuario; cambia R7).
+- 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
 
 ## Open questions
 
-- [NEEDS CLARIFICATION: Si el repo tiene verificaciones, ¿cuándo se avisa que un agente terminó? Recomendado: una sola vez, al acabar las verificaciones, con el resultado: «Terminó, verificado» o «Falla Pruebas». Puede tardar lo que tarden los comandos. La alternativa es avisar al terminar y otra vez si algo falla.]
-- [NEEDS CLARIFICATION: ¿Qué hace «Todos los agentes» si nadie espera? Recomendado: lleva directo a la pantalla de hoy, y la bandeja se abre solo si alguien espera. Con la bandeja, llegar a esa pantalla toma un clic más que ahora.]
-- [NEEDS CLARIFICATION: ¿Los avisos parten activados? Recomendado: sí, los dos, como en el tablero A3. macOS pide el permiso la primera vez que se abre un agente, no al abrir la app.]
+Ninguna.
 
 ## Success criteria
 

@@ -2,7 +2,7 @@
 
 # Spec: Revisión de cambios
 
-> Status: draft
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -40,15 +40,18 @@ En una sola pantalla se leen los cambios sin commit de todos los repos del works
 - **R5** — Los comentarios agregados se ven bajo su línea, en un número junto a su archivo y en una lista al pie, y se pueden cambiar o quitar antes de enviarlos.
   - Given uno de la lista del pie, when lo pulso, then se muestra su archivo y su línea.
 - **R6** — Los comentarios se envían a un agente que la persona elige entre los abiertos del workspace.
-  - Parte elegido el último agente visto que trabaja en un repo con comentarios; si no hay, uno que trabaja en todo el workspace; si tampoco, ninguno.
+  - Parte elegido el último agente visto que trabaja en un repo con comentarios; si no hay, uno que trabaja en todo el workspace; si tampoco, «Nuevo agente».
   - Given 3 comentarios, then el botón dice «Enviar 3 comentarios».
+  - Al final de la lista está «Nuevo agente», que abre su pantalla con el mensaje ya escrito y sin enviar. Los comentarios se borran cuando ese agente parte; si la persona vuelve sin empezarlo, siguen ahí.
+  - Given que no hay agentes abiertos, then «Nuevo agente» parte elegido.
   - Nada se envía sin que la persona pulse ese botón.
 - **R7** — El agente recibe todos los comentarios en un solo mensaje y con eso parte a trabajar.
   - Cada uno lleva el repo, la ruta, el número de línea, el texto de esa línea y el comentario completo. Si la línea fue quitada, lo dice.
   - El código va delimitado como dato, y ningún `@` del mensaje adjunta archivos.
   - When se envía, then se muestra ese agente. Los comentarios se borran cuando el agente los recibe, y si no los recibe, siguen en la pantalla.
-- **R8** — Los comentarios sin enviar se conservan mientras el workspace esté abierto.
+- **R8** — Los comentarios sin enviar se conservan mientras el workspace esté abierto, y RepoDeck pregunta antes de perderlos.
   - Given comentarios sin enviar, when voy a otra pantalla o a otro workspace y vuelvo, then están todos.
+  - Given comentarios sin enviar, when cierro el workspace o la app, then RepoDeck dice cuántos son y pide confirmar. No se guardan en disco.
 - **R9** — Todo se puede usar con el teclado, está en español y en inglés, y pasa la prueba de contraste en los seis temas.
 
 **Minimum shippable**: R1, R2, R3, R4, R5, R6, R7, R8, R9, E1, E2, E3, E4, E5, E6
@@ -77,15 +80,17 @@ En una sola pantalla se leen los cambios sin commit de todos los repos del works
 ## Decisions
 
 - 2026-12-28 El diseño de partida es Claude Design, «Propuestas», C1 a C3. Según la sesión original, el usuario aprobó la propuesta; esa respuesta no está en el repo ni en el chat del proyecto.
-- 2026-12-28 Comprobado, tablero C3 — los comentarios se envían a «Moneda en los pedidos», que en la misma imagen está pidiendo permiso. Las verificaciones no dejan enviar en ese estado, porque el mensaje se cruzaría con la pregunta. El tablero se corrige según la respuesta a la primera pregunta.
+- 2026-12-28 Comprobado, tablero C3 — los comentarios se envían a «Moneda en los pedidos», que en la misma imagen está pidiendo permiso. Las verificaciones no dejan enviar en ese estado, porque el mensaje se cruzaría con la pregunta. El tablero se corrige.
 - 2026-12-28 Comprobado, envío — `feat/verificaciones-agente` ya reconoce lo escrito a medias en la terminal y quita los `@` de un mensaje; se reutiliza.
 - 2026-12-28 Falta dibujar: cambiar y quitar un comentario, sin cambios, un repo con error, «La línea cambió», el botón apagado con su motivo, la ventana mínima y la versión en inglés.
+- 2026-12-28 A un agente ocupado no se le envía: se dice por qué y los comentarios esperan, sin cola (respuesta del usuario; E4).
+- 2026-12-28 Los comentarios se pueden enviar a un agente nuevo, con el mensaje escrito para confirmarlo (respuesta del usuario; cambia R6).
+- 2026-12-28 Los comentarios sin enviar no se guardan en disco, y se pregunta antes de cerrar (respuesta del usuario; cambia R8).
+- 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
 
 ## Open questions
 
-- [NEEDS CLARIFICATION: ¿Qué pasa si el agente elegido está ocupado? Recomendado: no se envía, se dice por qué y los comentarios esperan ahí, igual que en las verificaciones. La alternativa es dejarlos en cola y enviarlos solos cuando termine.]
-- [NEEDS CLARIFICATION: ¿Se puede enviar a un agente nuevo? Recomendado: sí, con «Nuevo agente» al final de la lista, que abre su pantalla con el mensaje ya escrito. Así la revisión sirve aunque no haya agentes abiertos.]
-- [NEEDS CLARIFICATION: ¿Los comentarios sin enviar sobreviven al cerrar? Recomendado: no se guardan en disco, y RepoDeck pregunta antes de cerrar el workspace o la app si hay alguno. Guardarlos obliga a ubicarlos de nuevo en código que pudo cambiar.]
+Ninguna.
 
 ## Success criteria
 
