@@ -9,8 +9,6 @@ pub enum Provider {
 }
 
 impl Provider {
-    pub const ALL: [Self; 1] = [Self::Claude];
-
     pub fn name(self) -> &'static str {
         match self {
             Self::Claude => "Claude Code",
