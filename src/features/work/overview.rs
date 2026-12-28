@@ -2,13 +2,15 @@
 
 use std::time::Instant;
 
-use eframe::egui::{self, Align, Label, Layout, RichText, TextWrapMode, Ui, accesskit::Role, vec2};
+use eframe::egui::{
+    self, Align, Label, Layout, RichText, TextWrapMode, Ui, WidgetText, accesskit::Role, vec2,
+};
 use rust_i18n::t;
 
-use super::{Desk, Session};
+use super::{Desk, Session, broken_commits};
 use crate::core::dates;
 use crate::core::i18n;
-use crate::features::action::{Action, AgentAction, Closing, NavAction};
+use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction};
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -124,13 +126,13 @@ fn line(ui: &mut Ui, text: RichText) {
 }
 
 /// Dos líneas, una sobre otra, del ancho pedido.
-fn lines(ui: &mut Ui, width: f32, top: f32, title: RichText, detail: String) {
+fn lines(ui: &mut Ui, width: f32, top: f32, title: RichText, detail: impl Into<WidgetText>) {
     ui.allocate_ui_with_layout(vec2(width, 40.0), Layout::top_down(Align::Min), |ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing.y = 2.0;
         ui.add_space(top);
         line(ui, title);
-        line(ui, RichText::new(detail));
+        ui.add(Label::new(detail).wrap_mode(TextWrapMode::Truncate));
     });
 }
 
@@ -177,6 +179,10 @@ fn row(
                     _ => session.state(),
                 };
                 let width = ui.available_width();
+                let detail: WidgetText = match broken_commits::summary(session, true) {
+                    Some(warning) => style::warned(ui, &detail, &warning, width).into(),
+                    None => detail.into(),
+                };
                 lines(ui, width, 0.0, title.color(colors().strong), detail);
             });
         });
@@ -228,4 +234,11 @@ fn buttons(
         t!("overview.go").into_owned(),
         go,
     );
+    if broken_commits::summary(session, true).is_some() {
+        let see = Action::Commits(CommitsAction::Show {
+            id,
+            from_row: false,
+        });
+        put(ui, false, t!("commits.see").into_owned(), see);
+    }
 }

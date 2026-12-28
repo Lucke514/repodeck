@@ -5,10 +5,12 @@ use std::time::Instant;
 
 use eframe::egui::Context;
 
+use super::broken_commits::Worked;
 use super::new_agent::Form;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
 use crate::core::provider::Provider;
+use crate::core::rules::history::Cut;
 use crate::core::sdd;
 use crate::core::workspace::{Repo, Workspace};
 use crate::features::action::{Action, AgentAction};
@@ -68,6 +70,8 @@ pub struct Desk {
     refreshing: Task<Reading>,
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
+    /// Los agentes que se cerraron.
+    pub closed: Vec<Worked>,
     pub view: View,
     /// La última sesión que se vio, para volver a ella.
     last: Option<u64>,
@@ -96,6 +100,7 @@ impl Desk {
             refreshing: Task::default(),
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
+            closed: Vec::new(),
             view: View::Start,
             last: None,
             after_panel: None,
@@ -156,9 +161,13 @@ impl Desk {
             self.last = Some(id);
         }
         let (mut script_ended, mut tool_failed) = (false, false);
+        let mut undone = false;
         for session in &mut self.sessions {
             let was_running = session.terminal().is_running();
             session.poll(ctx, visible.contains(&session.id));
+            undone |= session
+                .audit
+                .poll(ctx, &self.accepted, &self.workspace.root);
             if !was_running || session.terminal().is_running() {
                 continue;
             }
@@ -179,7 +188,7 @@ impl Desk {
         for view in self.repos.values_mut() {
             pulled |= view.poll();
         }
-        if script_ended || pulled {
+        if script_ended || pulled || undone {
             self.reread(ctx);
         } else if self.refreshed_at.elapsed() >= REFRESH_EVERY {
             self.refresh(ctx);
@@ -200,6 +209,26 @@ impl Desk {
 
     pub fn session_mut(&mut self, id: u64) -> Option<&mut Session> {
         self.sessions.iter_mut().find(|session| session.id == id)
+    }
+
+    /// Deshace commits de un agente, salvo donde otro esté trabajando.
+    pub fn undo_commits(&mut self, ctx: &Context, id: u64, cuts: Vec<Cut>) {
+        let busy: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|session| session.agent().is_some() && session.is_busy())
+            .map(|session| session.repo.clone())
+            .collect();
+        let (accepted, root) = (&self.accepted, &self.workspace.root);
+        let Some(session) = self.sessions.iter_mut().find(|session| session.id == id) else {
+            return;
+        };
+        // Uno de todo el workspace también toca sus repos.
+        let is_busy = |cut: &Cut| {
+            let mut busy = busy.iter();
+            busy.any(|repo| repo.is_none() || *repo == cut.member)
+        };
+        session.audit.undo(ctx, accepted, root, cuts, is_busy);
     }
 
     /// La sesión que se ve.
@@ -279,7 +308,10 @@ impl Desk {
         let Some(index) = self.sessions.iter().position(|s| s.id == id) else {
             return;
         };
-        self.sessions.remove(index);
+        let session = self.sessions.remove(index);
+        if session.agent().is_some() {
+            self.closed.push(Worked::of(&session));
+        }
         if self.view.is_session(id) {
             // La que ocupó su lugar o, si era la última, la anterior.
             let next = self.sessions.get(index).or(self.sessions.last());

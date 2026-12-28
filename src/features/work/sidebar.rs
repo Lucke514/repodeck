@@ -6,11 +6,11 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Desk, Session, View, Work};
+use super::{Desk, Session, View, Work, broken_commits};
 use crate::core::git::{self, RepoState};
 use crate::core::i18n;
 use crate::core::workspace::Repo;
-use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
+use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
 use crate::features::panel::Section;
 use crate::ui::icons::Icon;
 use crate::ui::style;
@@ -113,7 +113,11 @@ fn section(ui: &mut Ui, title: &str, buttons: impl FnOnce(&mut Ui)) {
 fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>) {
     let title = session.title();
     let is_quiet = matches!(session.work, Work::Shell(_)) && session.terminal().is_running();
-    let detail = if is_quiet {
+    // Lo que no cumple va en lugar de dónde trabaja.
+    let warning = broken_commits::summary(session, false);
+    let detail = if warning.is_some() {
+        session.state()
+    } else if is_quiet {
         session.place()
     } else {
         format!("{}, {}", session.state(), session.place())
@@ -122,12 +126,17 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
         icon: Some(session.icon()),
         title: &title,
         detail: &detail,
+        warning: warning.as_deref(),
         on,
         height: AGENT_HEIGHT,
     };
     let response = row.show(ui, ("agente", session.id));
     if response.clicked() {
-        actions.push(Action::Nav(NavAction::Select(session.id)));
+        let id = session.id;
+        actions.push(match warning {
+            Some(_) => Action::Commits(CommitsAction::Show { id, from_row: true }),
+            None => Action::Nav(NavAction::Select(id)),
+        });
     }
     let mut close = response.middle_clicked();
     response.context_menu(|ui| {
@@ -146,6 +155,8 @@ pub struct Row<'a> {
     pub icon: Option<Icon>,
     pub title: &'a str,
     pub detail: &'a str,
+    /// Lo que pide atención, al final del detalle.
+    pub warning: Option<&'a str>,
     pub on: bool,
     pub height: f32,
 }
@@ -159,7 +170,10 @@ impl Row<'_> {
         let (_, rect) = ui.allocate_space(size);
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
         response.widget_info(|| {
-            let label = format!("{}. {}", self.title, self.detail);
+            let mut label = format!("{}. {}", self.title, self.detail);
+            if let Some(warning) = self.warning {
+                label = format!("{label} · {warning}");
+            }
             WidgetInfo::selected(Role::Button, true, self.on, label)
         });
         fill(ui, rect, self.on, &response);
@@ -181,13 +195,16 @@ impl Row<'_> {
             colors().strong,
             width,
         );
-        let detail = style::line(
-            ui,
-            self.detail,
-            FontId::proportional(14.0),
-            colors().text,
-            width,
-        );
+        let detail = match self.warning {
+            Some(warning) => style::warned(ui, self.detail, warning, width),
+            None => style::line(
+                ui,
+                self.detail,
+                FontId::proportional(14.0),
+                colors().text,
+                width,
+            ),
+        };
         let top = rect.center().y - (title.size().y + detail.size().y) / 2.0;
         ui.painter()
             .galley(pos2(left, top), title.clone(), colors().strong);

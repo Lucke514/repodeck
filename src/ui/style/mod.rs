@@ -26,7 +26,7 @@ pub use marks::{
     avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, warning,
     warning_icon,
 };
-pub use text::{brief, code, heading, line, message, strong, title};
+pub use text::{brief, code, heading, line, message, strong, title, warned};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;

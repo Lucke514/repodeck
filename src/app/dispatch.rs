@@ -31,6 +31,7 @@ impl App {
                     .agent(ctx, &self.environment, conversations, action);
             }
             Action::View(action) => self.bench.view(ctx, &mut self.environment, action),
+            Action::Commits(action) => self.bench.attend_commits(ctx, action),
             Action::PickRepos => self.pick_repos(ctx),
             Action::Publish(request) => self.publish(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),

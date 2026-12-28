@@ -1269,6 +1269,61 @@
     "thousands": ".",
     "decimal": ","
   },
+  "commits": {
+    "title": {
+      "one": "%{count} commit no cumple las reglas",
+      "other": "%{count} commits no cumplen las reglas"
+    },
+    "row": {
+      "one": "%{count} commit no cumple",
+      "other": "%{count} commits no cumplen"
+    },
+    "clean": "Todos los commits cumplen las reglas",
+    "unread_in": "no se pudo revisar %{repos}",
+    "unread_title": "No se pudo revisar %{repos}",
+    "unread": "No se pudo revisar %{repo}: %{err}",
+    "broken_rules": "las reglas tienen un error en la línea %{line}",
+    "no_reflog": "Git no guarda el registro de este repo (core.logAllRefUpdates).",
+    "see": "Ver commits",
+    "back": "Volver",
+    "ended": "terminó %{when}",
+    "why": {
+      "format": "El mensaje no tiene la forma tipo: descripción.",
+      "files": "Cambia %{files} archivos y el máximo es %{max}.",
+      "signature": "Lleva la firma de un agente.",
+      "unsquashed": "Es un fixup!, squash! o amend! que todavía no se juntó.",
+      "empty": "No tiene mensaje.",
+      "protected": "Se hizo en la rama %{branch}, que está protegida."
+    },
+    "fate": {
+      "undoable": "Sin subir: se puede deshacer.",
+      "pushed": "Ya se subió: no se puede deshacer desde aquí.",
+      "covered": "Tiene otro commit encima: no se puede deshacer desde aquí.",
+      "merge": "Une dos ramas: no se puede deshacer desde aquí.",
+      "first": "Es el primer commit del repo: no se puede deshacer desde aquí.",
+      "shared": "Está en más de una rama: no se puede deshacer desde aquí.",
+      "closed": "Su rama no está abierta: cámbiate a ella para deshacerlo."
+    },
+    "together": "«%{title}» trabajó a la vez en %{repo}: puede ser de cualquiera de los dos.",
+    "undo": {
+      "one": "Deshacer %{count} commit",
+      "other": "Deshacer %{count} commits"
+    },
+    "ask": {
+      "one": "¿Deshacer %{count} commit?",
+      "other": "¿Deshacer %{count} commits?"
+    },
+    "ask_detail": {
+      "one": "Sale del historial. Sus cambios se conservan, listos para un commit nuevo.",
+      "other": "Salen del historial. Sus cambios se conservan, listos para un commit nuevo."
+    },
+    "failed": {
+      "moved": "No se deshizo nada en %{repo}: la rama cambió desde que se mostró.",
+      "unfinished": "No se deshizo nada en %{repo}: hay un merge, rebase, cherry-pick o revert sin terminar.",
+      "busy": "No se deshizo nada en %{repo}: hay un agente trabajando ahí.",
+      "git": "No se deshizo nada en %{repo}: %{err}"
+    }
+  },
   "hook": {
     "commit": "RepoDeck no creó el commit: %{why}",
     "push": "RepoDeck no subió nada: %{why}",

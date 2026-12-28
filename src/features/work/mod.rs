@@ -1,6 +1,7 @@
 //! La pantalla de trabajo: los workspaces abiertos, sus agentes y sus repos.
 
 pub mod agent;
+pub mod broken_commits;
 pub mod closing;
 mod conversation;
 mod desk;
