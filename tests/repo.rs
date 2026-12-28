@@ -5,8 +5,9 @@ mod comun;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
+use std::time::Duration;
 
-use eframe::egui::{Key, accesskit::Role};
+use eframe::egui::{Key, ViewportId, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
@@ -102,6 +103,11 @@ fn ready(harness: &mut Harness<'_, App>) {
     harness.run_steps(3);
 }
 
+/// Cuánto espera la ventana para dibujar el cuadro siguiente.
+fn delay(harness: &Harness<'_, App>) -> Duration {
+    harness.output().viewport_output[&ViewportId::ROOT].repaint_delay
+}
+
 /// El «Pull» de la vista; el primero es el de la barra lateral.
 fn pull(harness: &mut Harness<'_, App>) {
     ready(harness);
@@ -162,6 +168,56 @@ fn pulling_brings_what_is_new_and_says_when_it_cannot() {
         &mut harness,
         "Pull. Esta rama no está en GitHub, así que no hay qué traer.",
     );
+}
+
+#[test]
+fn while_pulling_from_the_repo_view_something_turns() {
+    let setup = setup();
+    // El origen tarda en contestar hasta que la prueba lo suelta.
+    let go = setup.dir.path().join("seguir");
+    let slow = setup.dir.path().join("origen-lento");
+    let script = format!(
+        "#!/bin/sh\nwhile [ ! -f '{}' ]; do sleep 0.05; done\nexec git-upload-pack \"$@\"\n",
+        go.display()
+    );
+    fs::write(&slow, script).unwrap();
+    fs::set_permissions(&slow, fs::Permissions::from_mode(0o755)).unwrap();
+    let slow = slow.display().to_string();
+    setup
+        .remote
+        .git(&["config", "remote.origin.uploadpack", &slow]);
+    let mut harness = setup.enter();
+    pull(&mut harness);
+    expect(&mut harness, "Trayendo cambios…");
+    let turning = harness
+        .query_all_by_role(Role::ProgressIndicator)
+        .next()
+        .is_some();
+    let asked = delay(&harness);
+    // Antes de comprobar: si falla, git no queda esperando.
+    fs::write(go, "").unwrap();
+    assert!(turning, "{:#?}", on_screen(&harness));
+    assert!(asked <= Duration::from_millis(33), "{asked:?}");
+    let done = wait(|| {
+        harness.step();
+        !has(&harness, "Trayendo cambios…")
+    });
+    assert!(done);
+}
+
+#[test]
+fn with_nothing_working_no_frames_are_asked_in_a_row() {
+    let setup = setup();
+    let mut harness = setup.enter();
+    ready(&mut harness);
+    let mut quiet = 0;
+    let settled = wait(|| {
+        harness.step();
+        let waits = delay(&harness) >= Duration::from_secs(1);
+        quiet = if waits { quiet + 1 } else { 0 };
+        quiet >= 5
+    });
+    assert!(settled, "{:?}", delay(&harness));
 }
 
 #[test]
@@ -268,6 +324,13 @@ fn a_working_agent_is_listed_and_pulling_asks_first() {
     enter(&mut harness);
     expect(&mut harness, "Agentes en este repo");
     expect(&mut harness, "Ir, Moneda");
+    // Su arco gira, sin dibujar a toda velocidad.
+    let turning = wait(|| {
+        harness.step();
+        let asked = delay(&harness);
+        asked > Duration::ZERO && asked <= Duration::from_millis(33)
+    });
+    assert!(turning, "{:?}", delay(&harness));
 
     pull(&mut harness);
     expect(&mut harness, "Hay un agente trabajando en api");

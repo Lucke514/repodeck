@@ -273,6 +273,7 @@ impl Welcome {
                 match missing {
                     Some(true) => style::error_icon(ui),
                     Some(false) => style::check_icon(ui),
+                    None if self.checking.is_running() => style::working_icon(ui),
                     None => ui.add_space(24.0),
                 }
                 tool_name(ui, tool);
@@ -328,8 +329,9 @@ impl Welcome {
                 }
             }
         });
+        let checking = busy || connection.is_checking();
         let why = match &self.missing {
-            _ if busy || connection.is_checking() => t!("welcome.checking").into_owned(),
+            _ if checking => t!("welcome.checking").into_owned(),
             Some(Err(failure)) => failure.message(),
             Some(Ok(missing)) if !missing.is_empty() => {
                 format!(
@@ -342,7 +344,11 @@ impl Welcome {
             _ if !folder_is_fine => t!("welcome.choose_folder").into_owned(),
             _ => return start,
         };
-        ui.colored_label(colors().warn, why);
+        if checking {
+            style::waiting(ui, RichText::new(why).color(colors().warn));
+        } else {
+            ui.colored_label(colors().warn, why);
+        }
         start
     }
 }
