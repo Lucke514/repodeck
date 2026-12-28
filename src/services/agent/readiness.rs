@@ -5,6 +5,7 @@
 
 use rust_i18n::t;
 
+use super::codex;
 use crate::core::provider::Provider;
 use crate::services::guard;
 use crate::services::tools::{Failure, Output, Tool, Tools, probe};
@@ -56,6 +57,7 @@ pub fn check(tools: &Tools, provider: Provider) -> Readiness {
 fn minimum(provider: Provider) -> Option<[u32; 3]> {
     match provider {
         Provider::Claude => None,
+        Provider::Codex => Some(codex::MIN_VERSION),
     }
 }
 
@@ -63,6 +65,7 @@ fn minimum(provider: Provider) -> Option<[u32; 3]> {
 fn session_question(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Claude => &["claude", "auth", "status"],
+        Provider::Codex => &["codex", "login", "status"],
     }
 }
 
@@ -184,6 +187,32 @@ mod tests {
             claude(dir.path(), "echo 'codex-cli 0.179.9'", session);
             assert_eq!(checked(&tools, Some(needed)), readiness, "{session}");
         }
+    }
+
+    #[test]
+    fn codex_is_asked_with_its_own_command_and_needs_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let codex = |version: &str| {
+            script(
+                &dir.path().join("bin/codex"),
+                &format!(
+                    "case \"$*\" in\n\
+                     --version) echo 'codex-cli {version}' ;;\n\
+                     'login status') exit 0 ;;\n\
+                     *) exit 2 ;;\n\
+                     esac"
+                ),
+            );
+        };
+        codex("0.180.0");
+        assert_eq!(check(&tools, Provider::Codex), Readiness::Ready);
+        codex("0.179.0");
+        let old = Readiness::Outdated {
+            found: [0, 179, 0],
+            needed: [0, 180, 0],
+        };
+        assert_eq!(check(&tools, Provider::Codex), old);
     }
 
     #[test]

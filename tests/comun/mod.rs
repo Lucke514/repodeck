@@ -1,6 +1,7 @@
 //! Lo que comparten las pruebas de punta a punta.
 #![allow(dead_code, reason = "cada prueba usa una parte")]
 
+pub mod agentes;
 pub mod github;
 pub mod inicio;
 pub mod reglas;

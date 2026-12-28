@@ -135,19 +135,29 @@ mod tests {
     }
 
     #[test]
-    fn one_of_another_agent_is_written_with_its_code_and_read_back() {
-        let conversation = Conversation {
-            id: "c".into(),
+    fn one_of_another_agent_is_written_apart_and_read_back() {
+        let of = |id: &str, date, provider| Conversation {
+            id: id.into(),
             title: "cuatro".into(),
             workspace: "/ws".into(),
             folder: "/ws/c".into(),
             branch: Some("main".into()),
-            date: 10,
-            provider: Provider::Claude,
+            date,
+            provider,
         };
-        let entry = write(&conversation).unwrap();
-        assert!(entry.contains(r#""provider":"claude""#), "{entry}");
-        assert_eq!(read(&entry), Some(conversation));
+        let known = Conversations {
+            known: vec![of("c", 11, Provider::Codex), of("d", 10, Provider::Claude)],
+            unread: Vec::new(),
+        };
+        let mut memory = Memory::default();
+        known.save(&mut memory);
+
+        let claude: Vec<Conversation> = eframe::get_value(&memory, CLAUDE_KEY).unwrap();
+        assert_eq!(claude, [of("d", 10, Provider::Claude)]);
+        let others: Vec<String> = eframe::get_value(&memory, OTHERS_KEY).unwrap();
+        assert_eq!(others.len(), 1);
+        assert!(others[0].contains(r#""provider":"codex""#), "{}", others[0]);
+        assert_eq!(Conversations::load(Some(&memory)).known, known.known);
     }
 
     #[test]

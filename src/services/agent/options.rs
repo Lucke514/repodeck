@@ -2,8 +2,12 @@
 
 use std::path::Path;
 
-use super::claude;
+use eframe::egui::Context;
+
+use super::{claude, codex};
 use crate::core::provider::Provider;
+use crate::services::task::Task;
+use crate::services::tools::Tools;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Effort {
@@ -108,15 +112,60 @@ impl Catalog {
     }
 }
 
+/// Los modelos que se conocen sin preguntarle nada al programa.
 pub fn catalog(provider: Provider) -> Catalog {
     match provider {
         Provider::Claude => claude::options::catalog(),
+        Provider::Codex => Catalog::default(),
+    }
+}
+
+/// Los modelos de cada agente. Los de Codex se le preguntan a su programa, una sola vez y cuando
+/// hacen falta; mientras no responde, o si falla, su lista está vacía.
+#[derive(Debug)]
+pub struct Catalogs {
+    claude: Catalog,
+    codex: Catalog,
+    reading: Option<Task<Catalog>>,
+}
+
+impl Default for Catalogs {
+    fn default() -> Self {
+        Self {
+            claude: catalog(Provider::Claude),
+            codex: catalog(Provider::Codex),
+            reading: None,
+        }
+    }
+}
+
+impl Catalogs {
+    pub fn of(&self, provider: Provider) -> &Catalog {
+        match provider {
+            Provider::Claude => &self.claude,
+            Provider::Codex => &self.codex,
+        }
+    }
+
+    /// Pide en segundo plano los de `provider`, si hay que preguntarlos y no se ha hecho.
+    pub fn load(&mut self, ctx: &Context, tools: &Tools, provider: Provider) {
+        if provider == Provider::Codex && self.reading.is_none() {
+            let tools = tools.clone();
+            self.reading = Some(Task::spawn(ctx, move || codex::read_catalog(&tools)));
+        }
+    }
+
+    pub fn poll(&mut self) {
+        if let Some(read) = self.reading.as_mut().and_then(Task::poll) {
+            self.codex = read;
+        }
     }
 }
 
 pub fn modes(provider: Provider) -> &'static [Mode] {
     match provider {
         Provider::Claude => &Mode::ALL,
+        Provider::Codex => &codex::options::MODES,
     }
 }
 
@@ -124,6 +173,8 @@ pub fn modes(provider: Provider) -> &'static [Mode] {
 pub fn defaults(provider: Provider, root: &Path) -> Options {
     match provider {
         Provider::Claude => claude::options::defaults(root),
+        // Codex no lee nada de `.claude/`, y lo suyo lo aplica él.
+        Provider::Codex => Options::default(),
     }
 }
 
@@ -131,6 +182,7 @@ pub fn defaults(provider: Provider, root: &Path) -> Options {
 pub fn is_model(provider: Provider, id: &str, alias: &str) -> bool {
     match provider {
         Provider::Claude => claude::options::is_model(id, alias),
+        Provider::Codex => id == alias,
     }
 }
 

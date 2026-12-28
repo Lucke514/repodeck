@@ -8,6 +8,7 @@
 mod ask;
 // Las pantallas no lo ven: usan la sesión común.
 pub(super) mod claude;
+pub(super) mod codex;
 mod options;
 pub mod readiness;
 
@@ -29,7 +30,7 @@ pub use claude::launch::Launch as ClaudeLaunch;
 
 pub use ask::{Ask, Demand, Facts, Model, Response};
 pub use options::{
-    Catalog, Effort, Mode, ModelChoice, Options, catalog, defaults, is_model, modes,
+    Catalog, Catalogs, Effort, Mode, ModelChoice, Options, catalog, defaults, is_model, modes,
 };
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
@@ -76,7 +77,8 @@ pub enum Activity {
 
 /// La conexión con el programa de cada agente.
 enum Link {
-    Claude(claude::Link),
+    Claude(Box<claude::Link>),
+    Codex(codex::Link),
 }
 
 /// Lo que el programa avisa de la sesión.
@@ -85,6 +87,10 @@ enum Notice {
     Asked(Option<String>),
     /// Rige este modo. Nada, si no es uno de los que se ofrecen.
     Mode(Option<Mode>),
+    /// Cuál es la conversación. Nada, si cambió y todavía no se sabe cuál es.
+    Conversation(Option<String>),
+    /// El nombre que el programa le da a la conversación.
+    Named(String),
 }
 
 pub struct Session {
@@ -137,18 +143,26 @@ impl Session {
             Start::Resume { title, .. } => (title.clone(), true, None),
         };
         let opened = match provider {
-            Provider::Claude => claude::Link::open(ctx, tools, guard, &place, &options, start),
+            Provider::Claude => {
+                claude::Link::open(ctx, tools, guard, &place, &options, start).map(|opened| {
+                    let link = Link::Claude(Box::new(opened.link));
+                    (link, opened.terminal, opened.id, opened.warning)
+                })
+            }
+            Provider::Codex => codex::Link::open(ctx, tools, guard, &place, &options, start)
+                .map(|(link, terminal, id)| (Link::Codex(link), terminal, id, None)),
         };
-        let opened = opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
+        let (link, terminal, id, warning) =
+            opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
         Ok(Self {
-            terminal: opened.terminal,
-            warning: opened.warning,
+            terminal,
+            warning,
             tools: tools.clone(),
             guard: guard.clone(),
             provider,
-            link: Link::Claude(opened.link),
+            link,
             place,
-            id: opened.id,
+            id,
             options,
             pending: None,
             reopening: None,
@@ -165,30 +179,27 @@ impl Session {
     /// Pone al día lo que informó el agente, y hace los cambios que esperaban. Si la reabre para
     /// aplicar uno, entrega lo que hacía justo antes: después ya no se puede saber.
     pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
-        self.terminal.poll();
+        let titles = self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
         let notices = match &mut self.link {
             Link::Claude(link) => link.hear(&self.terminal),
+            Link::Codex(link) => link.hear(&titles),
         };
         for notice in notices {
             self.hear(notice);
         }
-        let is_due = match &mut self.link {
-            Link::Claude(link) => link.is_due(),
-        };
-        if is_due {
-            let facts = match &mut self.link {
-                Link::Claude(link) => link.facts(),
-            };
-            if let Some(facts) = facts {
+        if let Link::Claude(link) = &mut self.link
+            && link.is_due()
+        {
+            if let Some(facts) = link.facts() {
                 self.learn(facts);
             }
             let activity = self.activity();
             // Mientras se cierra, lo que muestre la terminal ya no espera a nadie.
             let is_busy = activity == Activity::Working || self.reopening.is_some();
             let is_blocked = matches!(activity, Activity::Waiting(_));
-            match &mut self.link {
-                Link::Claude(link) => link.dialogue.look(&self.terminal, is_busy, is_blocked),
+            if let Link::Claude(link) = &mut self.link {
+                link.dialogue.look(&self.terminal, is_busy, is_blocked);
             }
         }
         let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
@@ -209,7 +220,8 @@ impl Session {
 
     /// Una versión que no acepta un pedido ya escrito: termina apenas se abre.
     fn is_draft_refused(&self) -> bool {
-        self.draft.is_some()
+        matches!(self.link, Link::Claude(_))
+            && self.draft.is_some()
             && self.opened.elapsed() < TOO_SOON
             && self.activity() == Activity::Cut
             && !self.terminal.is_running()
@@ -217,24 +229,41 @@ impl Session {
 
     /// El pedido que el agente no aceptó, para entregárselo a la persona de otra forma.
     pub fn take_refused_draft(&mut self) -> Option<String> {
-        if self.is_draft_refused() {
+        // Codex no tiene cómo dejar un pedido escrito: se abrió sin él.
+        if matches!(self.link, Link::Codex(_)) || self.is_draft_refused() {
             return self.draft.take();
         }
         None
     }
 
+    /// Lo que se entiende de la conversación. De Codex no se lee: se ve en su terminal.
+    fn dialogue(&self) -> Option<&claude::Dialogue> {
+        match &self.link {
+            Link::Claude(link) => Some(&link.dialogue),
+            Link::Codex(_) => None,
+        }
+    }
+
+    fn dialogue_mut(&mut self) -> Option<&mut claude::Dialogue> {
+        match &mut self.link {
+            Link::Claude(link) => Some(&mut link.dialogue),
+            Link::Codex(_) => None,
+        }
+    }
+
+    /// Si su conversación se puede ver aparte de la terminal.
+    pub fn has_conversation(&self) -> bool {
+        self.dialogue().is_some()
+    }
+
     /// Lo conversado.
     pub fn blocks(&self) -> &[Block] {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.blocks(),
-        }
+        self.dialogue().map_or(&[], claude::Dialogue::blocks)
     }
 
     /// Lo que se envió y el agente todavía no recibe.
     pub fn sent(&self) -> impl Iterator<Item = &str> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.sent(),
-        }
+        self.dialogue().into_iter().flat_map(claude::Dialogue::sent)
     }
 
     /// El pedido con que se abrió, todavía sin enviar.
@@ -244,28 +273,26 @@ impl Session {
 
     /// Lo que espera a la persona.
     pub fn ask(&self) -> Option<&Ask> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.ask(),
-        }
+        self.dialogue()?.ask()
     }
 
     pub fn respond(&mut self, response: Response) {
-        match &mut self.link {
-            Link::Claude(link) => link.dialogue.respond(response),
+        if let Some(dialogue) = self.dialogue_mut() {
+            dialogue.respond(response);
         }
     }
 
     /// Lo que solo se puede responder en la terminal.
     pub fn demand(&self) -> Option<Demand> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.demand(),
-        }
+        self.dialogue()?.demand()
     }
 
     /// Si se sabe que no hay nada a medio escribir en su terminal: enviarle algo lo borraría.
     pub fn is_input_empty(&self) -> bool {
         match self.link {
             Link::Claude(_) => claude::is_input_empty(&self.terminal.solid_text()),
+            // No se sabe.
+            Link::Codex(_) => false,
         }
     }
 
@@ -277,6 +304,7 @@ impl Session {
         }
         let typed = match self.link {
             Link::Claude(_) => claude::typed(&self.terminal.solid_text()),
+            Link::Codex(_) => None,
         };
         let Some(typed) = typed else {
             return false;
@@ -295,8 +323,9 @@ impl Session {
     pub fn say(&mut self, ctx: &Context, text: &str) {
         // Borra el pedido con que se abrió, si todavía está escrito.
         let written = self.draft.take().unwrap_or_default();
-        match &mut self.link {
-            Link::Claude(link) => link.dialogue.say(ctx, &self.terminal, text, &written),
+        // A Codex no se le escribe: `is_input_empty` nunca lo permite.
+        if let Link::Claude(link) = &mut self.link {
+            link.dialogue.say(ctx, &self.terminal, text, &written);
         }
     }
 
@@ -332,6 +361,15 @@ impl Session {
                     self.unmet |= self.options.mode != self.mode;
                 }
             }
+            Notice::Conversation(id) => {
+                // Lo que se sabía de la anterior no vale para esta.
+                if id.is_none() {
+                    self.title.clear();
+                    self.talked = false;
+                }
+                self.id = id;
+            }
+            Notice::Named(name) => self.title = name,
         }
     }
 
@@ -344,8 +382,8 @@ impl Session {
                 self.title.clear();
                 self.talked = false;
             }
-            match &mut self.link {
-                Link::Claude(link) => link.dialogue.recall(id),
+            if let Some(dialogue) = self.dialogue_mut() {
+                dialogue.recall(id);
             }
         }
         if let Some(name) = &facts.name {
@@ -384,6 +422,12 @@ impl Session {
             return self.terminal.report()?.message.clone();
         }
         let text = self.terminal.text();
+        if matches!(self.link, Link::Codex(_)) && codex::is_outdated(self.terminal.status(), &text)
+        {
+            let [major, minor, patch] = codex::MIN_VERSION;
+            let version = format!("{major}.{minor}.{patch}");
+            return Some(t!("agent.codex_outdated", version = version).into_owned());
+        }
         let last = text.lines().map(str::trim).rfind(|line| !line.is_empty());
         last.map(str::to_owned)
     }
@@ -393,6 +437,7 @@ impl Session {
         self.activity() == Activity::Cut
             && match self.link {
                 Link::Claude(_) => claude::is_forgotten(&self.terminal.text()),
+                Link::Codex(_) => codex::is_forgotten(&self.terminal.text()),
             }
     }
 
@@ -421,10 +466,12 @@ impl Session {
     /// no hay ninguno.
     pub fn title(&self) -> &str {
         let own_title = match self.link {
-            Link::Claude(_) => claude::own_title,
+            Link::Claude(_) => self.terminal.title().and_then(claude::own_title),
+            // El de su terminal trae un identificador recortado: el nombre llega como aviso.
+            Link::Codex(_) => None,
         };
         if self.facts.name.is_none()
-            && let Some(title) = self.terminal.title().and_then(own_title)
+            && let Some(title) = own_title
         {
             return title;
         }

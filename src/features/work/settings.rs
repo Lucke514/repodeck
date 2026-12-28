@@ -4,7 +4,7 @@ use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
 use crate::core::provider::Provider;
-use crate::services::agent::{Catalog, Effort, Mode, Options, catalog, is_model, modes};
+use crate::services::agent::{Catalog, Effort, Mode, Options, is_model, modes};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -16,8 +16,12 @@ pub fn model(provider: Provider, catalog: &Catalog, id: &str) -> String {
     name.unwrap_or_else(|| id.to_owned())
 }
 
-fn about(model: &str) -> String {
-    t!(format!("settings.about.{model}")).into_owned()
+/// Para qué sirve un modelo. Los de Codex los dice su programa, y no tienen un texto aquí.
+fn about(provider: Provider, model: &str) -> String {
+    match provider {
+        Provider::Claude => t!(format!("settings.about.{model}")).into_owned(),
+        Provider::Codex => String::new(),
+    }
 }
 
 pub fn effort(effort: Effort) -> String {
@@ -37,13 +41,21 @@ pub fn mode(mode: Mode) -> String {
     t!(format!("settings.mode.{}", key(mode))).into_owned()
 }
 
-fn about_mode(mode: Mode) -> String {
-    t!(format!("settings.mode_detail.{}", key(mode))).into_owned()
+/// Lo que hace cada permiso, que no es igual en todos los agentes.
+fn about_mode(provider: Provider, mode: Mode) -> String {
+    let group = match provider {
+        Provider::Claude => "mode_detail",
+        Provider::Codex => "mode_detail_codex",
+    };
+    t!(format!("settings.{group}.{}", key(mode))).into_owned()
 }
 
 /// Los tres controles, para un agente que ya existe o uno nuevo.
 pub fn choose(ui: &mut Ui, provider: Provider, catalog: &Catalog, options: &mut Options) {
-    ui.label(style::strong(t!("settings.model")));
+    // Sin modelos que ofrecer, el título sobra.
+    if !catalog.models.is_empty() {
+        ui.label(style::strong(t!("settings.model")));
+    }
     let width = (ui.available_width() - 6.0) / 2.0;
     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
     for pair in catalog.models.chunks(2) {
@@ -53,29 +65,33 @@ pub fn choose(ui: &mut Ui, provider: Provider, catalog: &Catalog, options: &mut 
                 let chosen = options.model.as_deref();
                 let on = chosen.is_some_and(|chosen| is_model(provider, chosen, id));
                 let name = model(provider, catalog, id);
-                let card = style::choice_card(ui, width, on, &name, &about(id));
+                let card = style::choice_card(ui, width, on, &name, &about(provider, id));
                 if card.clicked() {
                     options.model = Some(id.clone());
+                    let accepted = |effort: &Effort| offered.efforts.contains(effort);
+                    options.effort = options.effort.filter(accepted);
                 }
             }
         });
     }
-    ui.add_space(8.0);
-    ui.label(style::strong(t!("settings.effort_title")));
-    ui.label(t!("settings.effort_detail"));
     let offered = catalog.efforts(provider, options.model.as_deref());
-    let names: Vec<_> = offered.iter().copied().map(effort).collect();
-    let names: Vec<_> = names.iter().map(String::as_str).collect();
-    let on = offered
-        .iter()
-        .position(|option| options.effort == Some(*option));
-    if let Some(chosen) = style::choices(ui, &names, on) {
-        options.effort = Some(offered[chosen]);
+    if !offered.is_empty() {
+        ui.add_space(8.0);
+        ui.label(style::strong(t!("settings.effort_title")));
+        ui.label(t!("settings.effort_detail"));
+        let names: Vec<_> = offered.iter().copied().map(effort).collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let on = offered
+            .iter()
+            .position(|option| options.effort == Some(*option));
+        if let Some(chosen) = style::choices(ui, &names, on) {
+            options.effort = Some(offered[chosen]);
+        }
     }
     ui.add_space(8.0);
     ui.label(style::strong(t!("settings.mode_title")));
     if let Some(chosen) = options.mode {
-        ui.label(about_mode(chosen));
+        ui.label(about_mode(provider, chosen));
     }
     let offered = modes(provider);
     let names: Vec<_> = offered.iter().copied().map(mode).collect();
@@ -99,6 +115,7 @@ pub enum Answer {
 pub fn dialog(
     ctx: &Context,
     provider: Provider,
+    catalog: &Catalog,
     options: &mut Options,
     busy: bool,
 ) -> Option<Answer> {
@@ -110,7 +127,7 @@ pub fn dialog(
         );
         ui.label(t!("settings.detail"));
         ui.add_space(6.0);
-        choose(ui, provider, &catalog(provider), options);
+        choose(ui, provider, catalog, options);
         ui.add_space(4.0);
         ui.separator();
         ui.label(if busy {

@@ -105,7 +105,7 @@ pub fn show(
                 is_half: false,
                 others: &others,
             };
-            agent::show(ui, desk, id, &look, actions);
+            agent::show(ui, desk, id, &bench.catalogs, &look, actions);
         }
         View::Repo(name) => {
             let name = name.clone();
@@ -152,7 +152,9 @@ fn show_pair(
         let mut desks = bench.desks.iter_mut();
         if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
             let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
-            ui.scope_builder(half, |ui| agent::show(ui, desk, id, &look, actions));
+            ui.scope_builder(half, |ui| {
+                agent::show(ui, desk, id, &bench.catalogs, &look, actions);
+            });
         }
     }
     let line = egui::Stroke::new(1.0, colors().line);

@@ -63,6 +63,7 @@ impl Tool {
         match self {
             Self::Git => "https://git-scm.com/downloads",
             Self::Agent(Provider::Claude) => "https://code.claude.com/docs/en/setup",
+            Self::Agent(Provider::Codex) => "https://learn.chatgpt.com/docs/codex/cli",
             Self::GitHub => "https://cli.github.com",
         }
     }
@@ -277,11 +278,12 @@ impl Tools {
                 missing.push(tool);
             }
         }
-        let has_agent = Provider::ALL
-            .into_iter()
-            .any(|provider| !missing.contains(&Tool::Agent(provider)));
+        let is_agent = |tool: &Tool| matches!(tool, Tool::Agent(_));
+        let has_agent = Tool::ALL
+            .iter()
+            .any(|tool| is_agent(tool) && !missing.contains(tool));
         if has_agent {
-            missing.retain(|tool| !matches!(tool, Tool::Agent(_)));
+            missing.retain(|tool| !is_agent(tool));
         }
         Ok(missing)
     }
@@ -314,6 +316,7 @@ pub(crate) fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
         Tool::Git if apple => vec!["/bin/sh", "-c", APPLE_GIT],
         Tool::Git => vec!["git", "--version"],
         Tool::Agent(Provider::Claude) => vec!["claude", "--version"],
+        Tool::Agent(Provider::Codex) => vec!["codex", "--version"],
         Tool::GitHub => vec!["gh", "--version"],
     }
 }
