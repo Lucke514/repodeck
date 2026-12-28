@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+use comun::agentes::{install, saved};
 use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
 use comun::reglas::real_git;
@@ -26,6 +27,7 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::checks::{self, Check, Checks, Mistake};
 use repodeck::core::profile::Profile;
+use repodeck::core::provider::Provider;
 use repodeck::core::rules::file as rules;
 use repodeck::features::verification::{Summary, Verification};
 use repodeck::services::accepted_checks::{AcceptedChecks, State, Unknown};
@@ -1894,4 +1896,30 @@ fn agente_con_un_comando_que_se_pasa_del_tiempo_falla_y_no_deja_procesos() {
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");
     expect(&mut ws.harness, "Falló: pasó de 10 minutos y se detuvo.");
+}
+
+/// De su terminal no se sabe qué hay escrito: no se le envía, y el motivo no afirma que haya algo.
+#[test]
+fn agente_sin_conversacion_dice_por_que_no_se_le_envia() {
+    let tests = [check("Pruebas", "exit 1")];
+    let mut ws = Agents::new(&["api"], &[("api", &tests)]);
+    install(&ws.setup);
+    let conversation = saved(&ws.root, Provider::Codex, "es");
+    ws.harness = ws.setup.open_with(&conversation, &ws.root);
+    click(&mut ws.harness, "Retomar");
+    ws.row("Moneda en los pedidos", "Codex, sin actividad", "api");
+    ws.setup.order("api", "trabaja");
+    ws.row("Moneda en los pedidos", "Codex, trabajando", "api");
+    ws.until("la huella inicial", |it| !it.is_looking());
+    ws.write("api/a", "uno");
+    ws.setup.order("api", "termina");
+    click(&mut ws.harness, "Ver resultados");
+    expect(
+        &mut ws.harness,
+        "A Codex no se le puede enviar desde aquí mientras está abierto: copia la salida y pégala en su terminal.",
+    );
+    assert!(!has(
+        &ws.harness,
+        "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviarle el fallo."
+    ));
 }

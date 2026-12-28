@@ -291,7 +291,8 @@ pub fn dialog(ctx: &Context, form: &mut Form, desk: &Desk, actions: &mut Vec<Act
                 form.mode(ui, width)
             }),
         ]);
-        ui.label(i18n::count("new_agent.note", desk.workspace.repos.len()));
+        let note = i18n::count("new_agent.note", desk.workspace.repos.len());
+        ui.label(note.replace("%{agent}", form.provider.short_name()));
         ui.add_space(8.0);
         let (mut start, mut cancel) = (submitted(ui), false);
         style::trailing(ui, |ui| {
@@ -346,7 +347,8 @@ fn start_form<'a>(
                 }
                 ui.add_space(12.0);
                 style::card(ui, |ui| {
-                    let prompt = form.prompt(ui, "pedido-inicio", &t!("new_agent.hint"));
+                    let hint = t!("new_agent.hint", agent = form.provider.short_name());
+                    let prompt = form.prompt(ui, "pedido-inicio", &hint);
                     style::name(&prompt, Role::MultilineTextInput, &t!("new_agent.what"));
                     let start = t!("new_agent.start");
                     let room = style::width_of(ui, &[&start]);
@@ -417,6 +419,7 @@ pub fn conversation_row(
             ui.label(dates::day(conversation.date, now()));
             let whole = || t!("work.whole").into_owned();
             ui.label(repo.clone().unwrap_or_else(whole));
+            ui.label(conversation.provider.name());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let title = style::strong(&conversation.title);
                 ui.add(egui::Label::new(title).truncate());

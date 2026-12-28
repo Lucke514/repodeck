@@ -14,12 +14,9 @@ use repodeck::core::provider::Provider;
 use repodeck::services::agent::{Activity, Effort, Mode, Options, Place, Session, Start};
 use repodeck::services::terminal::Need;
 
-use comun::agentes::{arguments, install};
+use comun::agentes::{SAVED_ID, arguments, install, saved};
 use comun::taller::Setup;
 use comun::{Saved, click, contents, expect, has, wait};
-
-/// El que guarda la prueba de retomar.
-const SAVED_ID: &str = "01a2beae-0d9b-7573-aafc-f7f91901d0ad";
 
 /// Los ajustes personales de Antigravity están en la carpeta personal, que comparten las pruebas:
 /// la que los escribe corre sin las demás de Antigravity.
@@ -179,7 +176,7 @@ fn codex_abre_y_espera_a_la_persona_para_confiar_en_la_carpeta() {
     let codex = Agent::codex();
     codex.flag("desconfia", "");
     let mut session = codex.open(Options::default(), prompt("moneda"));
-    let waits = Activity::Waiting(Need::Permission);
+    let waits = Activity::Waiting(Need::Trust);
     codex.until(&mut session, |session| session.activity() == waits);
     for _ in 0..20 {
         session.poll(&codex.ctx);
@@ -259,37 +256,23 @@ fn codex_retoma_una_perdida_sin_confundirla_con_otro_error() {
     }
 }
 
-/// Una conversación de `provider`, como queda guardada.
-fn saved(root: &Path, provider: Provider) -> Saved {
-    let mut saved = Saved::with_language("es");
-    let conversation = serde_json::json!({
-        "id": SAVED_ID, "title": "Moneda", "workspace": root, "folder": root.join("api"),
-        "branch": null, "date": 9, "provider": provider.code(),
-    });
-    eframe::set_value(
-        &mut saved,
-        "agent_conversations",
-        &vec![conversation.to_string()],
-    );
-    saved
-}
-
-fn row(state: &str) -> String {
-    format!("Moneda en los pedidos. {state}, api")
+fn row(provider: Provider, state: &str) -> String {
+    let state = state.to_lowercase();
+    format!("Moneda en los pedidos. {}, {state}, api", provider.name())
 }
 
 /// La app con la conversación guardada, ya retomada.
 fn resumed(agent: &Agent, saved: &Saved) -> Harness<'static, App> {
     let mut harness = agent.setup.open_with(saved, &agent.root);
     click(&mut harness, "Retomar");
-    expect(&mut harness, &row("Sin actividad"));
+    expect(&mut harness, &row(agent.provider, "Sin actividad"));
     harness
 }
 
 #[test]
 fn codex_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
     let codex = Agent::codex();
-    let mut saved = saved(&codex.root, Provider::Codex);
+    let mut saved = saved(&codex.root, Provider::Codex, "es");
     let mut harness = resumed(&codex, &saved);
     let said = codex.arguments();
     assert_eq!(said[0], "resume");
@@ -304,19 +287,19 @@ fn codex_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
         ("trabaja", "Trabajando"),
     ] {
         codex.order(order);
-        expect(&mut harness, &row(state));
+        expect(&mut harness, &row(Provider::Codex, state));
     }
     // Se dice «Terminó» mientras la persona no lo mira.
     click(&mut harness, "api. main, limpio");
     codex.order("termina");
-    expect(&mut harness, &row("Terminó"));
-    click(&mut harness, &row("Terminó"));
+    expect(&mut harness, &row(Provider::Codex, "Terminó"));
+    click(&mut harness, &row(Provider::Codex, "Terminó"));
 
     // Otra conversación en la misma sesión queda guardada aparte, con su identificador.
     codex.order("nueva");
     codex.order("trabaja");
     codex.order("nombre Pagos");
-    expect(&mut harness, "Pagos. Trabajando, api");
+    expect(&mut harness, "Pagos. Codex, trabajando, api");
     let noted = wait(|| {
         harness.step();
         eframe::App::save(harness.state_mut(), &mut saved);
@@ -330,7 +313,7 @@ fn codex_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
 #[test]
 fn codex_retoma_con_los_modelos_y_permisos_que_se_eligen() {
     let codex = Agent::codex();
-    let saved = saved(&codex.root, Provider::Codex);
+    let saved = saved(&codex.root, Provider::Codex, "es");
     let mut harness = resumed(&codex, &saved);
     click(&mut harness, "Modelo de siempre");
     expect(&mut harness, "GPT A");
@@ -427,7 +410,7 @@ fn antigravity_abre_y_espera_a_la_persona_para_confiar_en_la_carpeta() {
     let agy = Agent::antigravity();
     agy.flag("desconfia", "");
     let mut session = agy.open(Options::default(), prompt("moneda"));
-    let waits = Activity::Waiting(Need::Permission);
+    let waits = Activity::Waiting(Need::Trust);
     agy.until(&mut session, |session| session.activity() == waits);
     for _ in 0..20 {
         session.poll(&agy.ctx);
@@ -605,7 +588,7 @@ fn antigravity_retoma_una_perdida_sin_confundirla_con_otro_error() {
 #[test]
 fn antigravity_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
     let agy = Agent::antigravity();
-    let mut saved = saved(&agy.root, Provider::Antigravity);
+    let mut saved = saved(&agy.root, Provider::Antigravity, "es");
     let mut harness = resumed(&agy, &saved);
     let said = agy.arguments();
     assert_eq!(said[0], "--no-server");
@@ -619,19 +602,19 @@ fn antigravity_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
         ("trabaja", "Trabajando"),
     ] {
         agy.order(order);
-        expect(&mut harness, &row(state));
+        expect(&mut harness, &row(Provider::Antigravity, state));
     }
     // Se dice «Terminó» mientras la persona no lo mira.
     click(&mut harness, "api. main, limpio");
     agy.order("termina");
-    expect(&mut harness, &row("Terminó"));
-    click(&mut harness, &row("Terminó"));
+    expect(&mut harness, &row(Provider::Antigravity, "Terminó"));
+    click(&mut harness, &row(Provider::Antigravity, "Terminó"));
 
     // Otra conversación en la misma sesión queda guardada aparte, con su identificador.
     agy.order("nueva");
     agy.order("trabaja");
     agy.order("nombre Pagos");
-    expect(&mut harness, "Pagos. Trabajando, api");
+    expect(&mut harness, "Pagos. Antigravity, trabajando, api");
     let noted = wait(|| {
         harness.step();
         eframe::App::save(harness.state_mut(), &mut saved);
@@ -653,7 +636,7 @@ fn antigravity_retoma_en_la_carpeta_actual_y_su_fila_dice_lo_que_hace() {
 #[test]
 fn antigravity_retoma_con_los_permisos_que_se_eligen() {
     let agy = Agent::antigravity();
-    let saved = saved(&agy.root, Provider::Antigravity);
+    let saved = saved(&agy.root, Provider::Antigravity, "es");
     let mut harness = resumed(&agy, &saved);
     click(&mut harness, "Modelo Gemini A");
     click(&mut harness, "Acepta ediciones");

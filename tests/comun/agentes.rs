@@ -3,8 +3,15 @@
 //! sueltas.
 
 use std::fs;
+use std::path::Path;
 
+use repodeck::core::provider::Provider;
+
+use super::Saved;
 use super::taller::Setup;
+
+/// El que guarda la prueba de retomar.
+pub const SAVED_ID: &str = "01a2beae-0d9b-7573-aafc-f7f91901d0ad";
 
 /// Los nombres en mayúsculas los pone `install`. Cada identificador nuevo parte distinto, como los
 /// de verdad.
@@ -69,6 +76,7 @@ while :; do
         trabaja) say working ;;
         permiso) say blocked ":kind=permission" ;;
         termina) say done ;;
+        sale) exit $rest ;;
         nueva) id=$(new_id $(($$ + 100000))); title "$id" "$id" ;;
         otra) id=$(new_id $(($$ + 200000))); title "$id" "$rest" ;;
         nombre) title "$id" "$rest" ;;
@@ -142,6 +150,7 @@ while :; do
         trabaja) [ -n "$id" ] || id=$(new_id $$); say working ;;
         permiso) say blocked ":kind=permission" ;;
         termina) say done ;;
+        sale) exit $rest ;;
         nueva) id=$(new_id $(($$ + 100000))); name= ;;
         nombre) name=$rest ;;
         esac
@@ -171,4 +180,19 @@ pub fn arguments(setup: &Setup, program: &str, folder: &str) -> Vec<String> {
     let path = setup.computer.path(&format!("{program}-{folder}"));
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
+}
+
+/// Una conversación de `provider` en `api`, como queda guardada, para quien usa la app en `code`.
+pub fn saved(root: &Path, provider: Provider, code: &str) -> Saved {
+    let mut saved = Saved::with_language(code);
+    let conversation = serde_json::json!({
+        "id": SAVED_ID, "title": "Moneda", "workspace": root, "folder": root.join("api"),
+        "branch": null, "date": 9, "provider": provider.code(),
+    });
+    eframe::set_value(
+        &mut saved,
+        "agent_conversations",
+        &vec![conversation.to_string()],
+    );
+    saved
 }

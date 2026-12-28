@@ -113,13 +113,15 @@ pub enum Answer {
     Workspace,
 }
 
-/// Los ajustes de un solo agente. `busy` si el agente está trabajando ahora.
+/// Los ajustes de un solo agente. `busy` si el agente está trabajando ahora, y `blank` si al
+/// reabrirlo no vuelve con lo conversado.
 pub fn dialog(
     ctx: &Context,
     provider: Provider,
     catalog: &Catalog,
     options: &mut Options,
     busy: bool,
+    blank: bool,
 ) -> Option<Answer> {
     let modal = style::modal(ctx, "ajustes", 520.0, |ui| {
         ui.label(
@@ -132,23 +134,29 @@ pub fn dialog(
         choose(ui, provider, catalog, options);
         ui.add_space(4.0);
         ui.separator();
-        ui.label(if busy {
-            t!("settings.when_done")
-        } else {
-            t!("settings.reopens")
+        let agent = provider.short_name();
+        ui.label(match (busy, blank) {
+            (true, false) => t!("settings.when_done", agent = agent),
+            (true, true) => t!("settings.when_done_new", agent = agent),
+            (false, false) => t!("settings.reopens"),
+            (false, true) => t!("settings.reopens_new"),
         });
         style::trailing(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             let apply = style::primary(ui, true, t!("settings.apply")).clicked();
             let cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
-            let link = Layout::left_to_right(Align::Center);
-            let workspace = ui.with_layout(link, |ui| ui.link(t!("settings.for_workspace")));
+            // Lleva a los permisos de `.claude/`, que los demás agentes no leen.
+            let workspace = (provider == Provider::Claude).then(|| {
+                let link = Layout::left_to_right(Align::Center);
+                ui.with_layout(link, |ui| ui.link(t!("settings.for_workspace")))
+            });
             if apply {
                 Some(Answer::Apply)
             } else if cancel {
                 Some(Answer::Cancel)
             } else {
-                workspace.inner.clicked().then_some(Answer::Workspace)
+                let clicked = workspace.is_some_and(|link| link.inner.clicked());
+                clicked.then_some(Answer::Workspace)
             }
         })
     });
