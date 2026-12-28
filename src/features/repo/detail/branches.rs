@@ -240,7 +240,7 @@ fn content(ui: &mut Ui, popup: &mut Popup) -> (Option<Operation>, bool) {
 
 fn list(ui: &mut Ui, popup: &Popup, chosen: &mut Option<String>) {
     let Some(found) = &popup.found else {
-        ui.label(t!("repo.asking_github"));
+        style::waiting(ui, t!("repo.asking_github"));
         return;
     };
     let branches = match &found.branches {

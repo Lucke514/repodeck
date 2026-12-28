@@ -97,7 +97,7 @@ impl Picker {
             && ui.input(|input| input.key_pressed(Key::Enter));
         let ready = !form.url.trim().is_empty();
         let mut request = None;
-        footer(ui, "", |ui| {
+        footer(ui, "", false, |ui| {
             if style::primary(ui, ready, t!("add_repo.submit")).clicked() || (enter && ready) {
                 request = Some(Request::AddUrl);
             }
@@ -138,7 +138,7 @@ impl Picker {
             0 => t!("picker.none_marked").into_owned(),
             count => i18n::count("picker.marked", count),
         };
-        footer(ui, &status, |ui| {
+        footer(ui, &status, busy, |ui| {
             let text = match (&self.workspace, &self.place, self.marked.len()) {
                 (None, None, _) => t!("picker.choose_folder").into_owned(),
                 (_, _, 0) => t!("add_repo.submit").into_owned(),
@@ -359,10 +359,12 @@ fn note(repo: &Listed, there: bool) -> String {
 }
 
 /// El pie de la ventana: el estado a la izquierda y los botones a la derecha.
-fn footer(ui: &mut Ui, status: &str, buttons: impl FnOnce(&mut Ui)) {
+fn footer(ui: &mut Ui, status: &str, busy: bool, buttons: impl FnOnce(&mut Ui)) {
     ui.separator();
     ui.horizontal(|ui| {
-        if !status.is_empty() {
+        if busy {
+            style::waiting(ui, status);
+        } else if !status.is_empty() {
             ui.label(status);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), buttons);

@@ -55,7 +55,7 @@ pub fn notice(ui: &mut Ui, updater: &Updater) -> Option<Press> {
                 }
             });
         }
-        State::Verifying => waiting(ui, &t!("update.verifying")),
+        State::Verifying => style::waiting(ui, t!("update.verifying")),
         State::Ready => {
             let button = Button::new(RichText::new(t!("update.restart")).color(colors().on_accent));
             if ui.add(button.fill(colors().accent)).clicked() {
@@ -103,7 +103,7 @@ pub fn version_row(ui: &mut Ui, updater: &Updater) -> Option<Press> {
             };
             match updater.state() {
                 State::Idle => search(ui, &t!("update.search")),
-                State::Searching => waiting(ui, &t!("update.searching")),
+                State::Searching => style::waiting(ui, t!("update.searching")),
                 State::UpToDate => search(ui, &t!("update.search_again")),
                 State::Failed(reason) if reason.while_searching() => {
                     search(ui, &t!("update.retry"));
@@ -114,13 +114,6 @@ pub fn version_row(ui: &mut Ui, updater: &Updater) -> Option<Press> {
         });
     });
     press
-}
-
-fn waiting(ui: &mut Ui, text: &str) {
-    ui.horizontal(|ui| {
-        ui.spinner();
-        ui.label(text);
-    });
 }
 
 fn changes(ui: &mut Ui, updater: &Updater) {
