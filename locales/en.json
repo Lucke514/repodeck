@@ -676,6 +676,7 @@
     "signature_in_commits": "Agent signature in commits",
     "remove_it": "Remove it",
     "for_every_agent": "Applies to Claude Code, Codex and Antigravity.",
+    "only_claude_quiet": "Claude Code doesn't sign. Other agents still can.",
     "message_form": "Messages shaped as %{form}",
     "form": "type: description",
     "new_type": "New type",
@@ -1288,7 +1289,10 @@
     "back": "Back",
     "ended": "finished %{when}",
     "why": {
-      "format": "The message isn't in the form type: description.",
+      "format": {
+        "one": "The message isn't in the form type: description. Type: %{types}.",
+        "other": "The message isn't in the form type: description. Types: %{types}."
+      },
       "files": "It changes %{files} files and the maximum is %{max}.",
       "signature": "It carries an agent's signature.",
       "unsquashed": "It's a fixup!, squash! or amend! that hasn't been squashed yet.",

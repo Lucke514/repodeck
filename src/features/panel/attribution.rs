@@ -25,7 +25,7 @@ struct Part {
     own: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Attribution {
     /// Lo que había en el archivo cuando se empezó a editar.
     seen: Object,
@@ -112,13 +112,31 @@ impl Attribution {
         !self.edits().is_empty()
     }
 
-    pub fn save(&self, root: &Path, force: bool) -> Result<(), EditError> {
+    pub fn save(&self, root: &Path) -> Result<(), EditError> {
         files::save(
             root,
             [(Scope::Shared, self.edits()), (Scope::Mine, Vec::new())],
-            force,
+            false,
         )
         .map(|_| ())
+    }
+
+    /// La persona deja la suya sobre `shown`, lo que se le mostró del primer ajuste en conflicto:
+    /// al guardar le gana solo a eso, y si volvió a cambiar se muestra otra vez.
+    pub fn keep_mine(&mut self, root: &Path, shown: Option<&Value>) {
+        let disk = Files::read(root);
+        for edit in self.edits() {
+            let Edit::Set { path, was, now } = edit else {
+                continue;
+            };
+            let found = disk.get(Scope::Shared, &path).cloned();
+            if found != was && found != now {
+                if found.as_ref() == shown {
+                    see(&mut self.seen, &path, found);
+                }
+                return;
+            }
+        }
     }
 
     /// La sección de un workspace sin reglas.
@@ -145,6 +163,11 @@ impl Attribution {
         self.parts[0].value = Some("".into());
     }
 
+    /// Si la de los commits es un texto de la persona.
+    pub fn signs_with_own_text(&self) -> bool {
+        matches!(&self.parts[0].value, Some(Value::String(text)) if !text.is_empty())
+    }
+
     /// Los pull requests y el enlace a la sesión.
     pub fn rest(&mut self, ui: &mut Ui, hint: &str) {
         ui.push_id(1, |ui| {
@@ -167,6 +190,25 @@ impl Attribution {
         }
         unknown(ui, part, current);
         ui.label(hint);
+    }
+}
+
+/// Anota en `object` lo que ahora dice el disco en esa ruta, de una o dos claves.
+fn see(object: &mut Object, path: &[&str], value: Option<Value>) {
+    match (path, value) {
+        ([key], Some(value)) => {
+            object.insert((*key).to_owned(), value);
+        }
+        ([key], None) => {
+            object.remove(*key);
+        }
+        ([key, rest @ ..], value) => {
+            let inner = object.entry(*key).or_insert_with(|| json!({}));
+            if let Some(inner) = inner.as_object_mut() {
+                see(inner, rest, value);
+            }
+        }
+        ([], _) => {}
     }
 }
 
@@ -223,6 +265,10 @@ fn signature(ui: &mut Ui, title: &str, part: &mut Part, rule: Option<&mut Option
         }
     }
     ui.data_mut(|data| data.insert_temp(id, writing));
+    // Sin la regla, «Ninguna» de Claude Code no es ninguna de las opciones.
+    if shown.is_none() && is_empty {
+        ui.label(t!("rules.only_claude_quiet"));
+    }
     unknown(ui, part, current);
 }
 
@@ -270,7 +316,7 @@ mod tests {
         attribution.load(&Files::read(dir.path()));
         assert!(!attribution.is_dirty());
         change(&mut attribution.parts);
-        attribution.save(dir.path(), false).unwrap();
+        attribution.save(dir.path()).unwrap();
         fs::read_to_string(path).unwrap()
     }
 

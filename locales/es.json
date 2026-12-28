@@ -676,6 +676,7 @@
     "signature_in_commits": "Firma de los agentes en los commits",
     "remove_it": "Quitarla",
     "for_every_agent": "Vale para Claude Code, Codex y Antigravity.",
+    "only_claude_quiet": "Claude Code no firma. Los demás agentes sí pueden.",
     "message_form": "Mensajes con la forma %{form}",
     "form": "tipo: descripción",
     "new_type": "Nuevo tipo",
@@ -1288,7 +1289,10 @@
     "back": "Volver",
     "ended": "terminó %{when}",
     "why": {
-      "format": "El mensaje no tiene la forma tipo: descripción.",
+      "format": {
+        "one": "El mensaje no tiene la forma tipo: descripción. Tipo: %{types}.",
+        "other": "El mensaje no tiene la forma tipo: descripción. Tipos: %{types}."
+      },
       "files": "Cambia %{files} archivos y el máximo es %{max}.",
       "signature": "Lleva la firma de un agente.",
       "unsquashed": "Es un fixup!, squash! o amend! que todavía no se juntó.",

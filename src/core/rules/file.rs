@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 
 use jsonc_parser::ast::{ObjectProp, Value as Node};
 use jsonc_parser::common::Ranged;
-use jsonc_parser::cst::{CstObject, CstRootNode};
+use jsonc_parser::cst::{CstArray, CstObject, CstRootNode};
 use jsonc_parser::errors::ParseErrorKind;
 use jsonc_parser::{CollectOptions, ParseOptions, parse_to_ast};
 use serde_json::{Map, Value, json};
@@ -223,10 +223,27 @@ fn sync(object: &CstObject, old: &Map<String, Value>, new: &Map<String, Value>) 
             object.append(key, input(now));
             continue;
         };
-        match (was, now, found.object_value()) {
-            (Some(Value::Object(was)), Value::Object(now), Some(inner)) => sync(&inner, was, now),
+        match (was, now, found.object_value(), found.array_value()) {
+            (Some(Value::Object(was)), Value::Object(now), Some(inner), _) => {
+                sync(&inner, was, now);
+            }
+            (_, Value::Array(now), _, Some(list)) => sync_list(&list, now),
             _ => found.set_value(input(now)),
         }
+    }
+}
+
+/// Quita y agrega elementos, sin tocar los que se quedan ni lo que los rodea.
+fn sync_list(list: &CstArray, now: &[Value]) {
+    let mut kept = Vec::new();
+    for item in list.elements() {
+        match item.to_serde_value() {
+            Some(value) if now.contains(&value) => kept.push(value),
+            _ => item.remove(),
+        }
+    }
+    for value in now.iter().filter(|value| !kept.contains(value)) {
+        list.append(input(value));
     }
 }
 
@@ -330,6 +347,39 @@ mod tests {
         let text = edited(Some(&text), &rules).unwrap();
         assert_eq!(parse(&text), Ok(rules.normalized()));
         assert!(!text.contains("types") && !text.contains("repos"), "{text}");
+    }
+
+    #[test]
+    fn changing_a_list_keeps_what_surrounds_the_other_items() {
+        let text = r#"{
+  "types": [
+    // Lo que se corrige.
+    "fix",
+    "docs",
+    "feat" // Lo nuevo.
+  ],
+  "protectedBranches": { "others": [ /* la de salida */ "release", "vieja" ] }
+}
+"#;
+        let mut rules = parse(text).unwrap();
+        rules.shared.types = Some(
+            ["fix", "feat", "perf"]
+                .map(str::to_owned)
+                .into_iter()
+                .collect(),
+        );
+        let branches = rules.shared.protected_branches.as_mut().unwrap();
+        branches.others.remove("vieja");
+        branches.others.insert("qa".into());
+        let written = edited(Some(text), &rules).unwrap();
+        assert_eq!(parse(&written), Ok(rules));
+        for kept in [
+            "\n    // Lo que se corrige.\n    \"fix\",",
+            "// Lo nuevo.",
+            "[ /* la de salida */ \"release\"",
+        ] {
+            assert!(written.contains(kept), "{written}");
+        }
     }
 
     #[test]

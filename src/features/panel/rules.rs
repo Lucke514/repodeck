@@ -6,6 +6,7 @@ mod form;
 mod words;
 
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 use eframe::egui::{self, Frame, Ui};
 use rust_i18n::t;
@@ -13,21 +14,32 @@ use rust_i18n::t;
 use super::attribution::Attribution;
 use super::broken;
 use crate::core::claude_settings::EditError;
-use crate::core::config_file::SaveError;
+use crate::core::config_file::{self, SaveError};
 use crate::core::diff;
 use crate::core::rules::file::{self, Mistake};
 use crate::core::rules::{RuleSet, Rules, is_branch_name, is_type_name};
-use crate::core::settings_files::Files;
+use crate::core::settings_files::{self, Files, Scope};
 use crate::services::accepted_rules::{AcceptedRules, Reading, State};
 use crate::services::guard::Guard;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 /// Por qué no se guardó.
+#[derive(Debug)]
 pub enum Failure {
-    /// El archivo de reglas cambió mientras se editaba: en qué, en palabras.
-    Rules(Vec<String>),
+    /// El archivo de reglas cambió mientras se editaba: en qué, en palabras, y lo que dice.
+    Rules {
+        changes: Vec<String>,
+        disk: Box<Rules>,
+    },
     Settings(EditError),
+}
+
+/// Adónde va el teclado al cambiar de pantalla.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Focus {
+    Back,
+    Change,
 }
 
 /// Lo que la sección le pide al panel.
@@ -49,12 +61,32 @@ pub struct RulesSection {
     /// Las que regían cuando se empezó a editar.
     saved: Rules,
     draft: Rules,
+    /// Lo del archivo que la persona ya decidió reemplazar.
+    kept: Option<Rules>,
+    focus: Option<Focus>,
     pub attribution: Attribution,
     /// El repo cuyas excepciones se están viendo.
     repo: Option<String>,
     /// Lo escrito para agregar un tipo y una rama.
     new_type: String,
     new_branch: String,
+}
+
+fn failed(err: String) -> Failure {
+    Failure::Settings(EditError::Failed(err))
+}
+
+/// Deja un archivo como estaba antes.
+fn restore(path: &Path, text: Option<&str>) -> Result<(), String> {
+    match text {
+        Some(text) => config_file::write(path, text),
+        None => match fs::remove_file(path) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                Err(t!("error.write", path = path.display(), err = err).into_owned())
+            }
+            _ => Ok(()),
+        },
+    }
 }
 
 /// Las reglas que hay que cumplir según lo leído.
@@ -122,60 +154,120 @@ impl RulesSection {
         }
     }
 
-    /// Deja la propuesta lista para guardar.
-    pub fn propose(&mut self) {
+    /// Si se están viendo las excepciones de un repo.
+    pub fn in_exceptions(&self) -> bool {
+        self.repo.is_some() && self.shows_form()
+    }
+
+    pub fn leave_exceptions(&mut self) {
+        self.add_new();
+        self.repo = None;
+        self.focus = Some(Focus::Change);
+    }
+
+    /// Deja la propuesta lista para guardar y devuelve lo que había. Con una firma propia en los
+    /// commits, se conserva y la regla de firma no se activa.
+    pub fn propose(&mut self) -> (Rules, Attribution) {
+        let before = (self.draft.clone(), self.attribution.clone());
         self.draft.shared = RuleSet::proposed();
-        self.attribution.hide_in_commits();
+        if self.attribution.signs_with_own_text() {
+            self.draft.shared.signature = None;
+        } else {
+            self.attribution.hide_in_commits();
+        }
+        before
+    }
+
+    /// Quita la propuesta que no se pudo guardar.
+    pub fn withdraw(&mut self, (draft, attribution): (Rules, Attribution)) {
+        (self.draft, self.attribution) = (draft, attribution);
+    }
+
+    /// Descarta lo editado en las reglas. La atribución no se toca.
+    pub fn reload(&mut self) {
+        self.clear_new();
+        self.kept = None;
+        self.draft = self.saved.clone();
+        self.refresh();
     }
 
     pub fn discard(&mut self, files: &Files) {
-        self.clear_new();
-        self.draft = self.saved.clone();
-        self.refresh();
+        self.reload();
         self.attribution.load(files);
+    }
+
+    /// La persona deja las suyas sobre las del archivo que se le mostraron.
+    pub fn keep_mine(&mut self, shown: Rules) {
+        self.kept = Some(shown);
     }
 
     /// Después de guardar.
     pub fn saved(&mut self, files: &Files) {
+        self.kept = None;
         self.saved = self.draft.clone();
         self.refresh();
         self.attribution.load(files);
     }
 
-    /// Guarda las reglas y la atribución. Responde si cambiaron las reglas. Con `force`, lo elegido
-    /// le gana a lo que haya cambiado en disco.
-    pub fn save(&mut self, root: &Path, force: bool) -> Result<bool, Failure> {
+    /// Guarda las reglas y la atribución, las dos o ninguna. Responde si ya rige todo: cambiaron
+    /// las reglas y no la atribución.
+    pub fn save(&mut self, root: &Path) -> Result<bool, Failure> {
         self.add_new();
-        let failed = |err| Failure::Settings(EditError::Failed(err));
-        let mut writing = None;
-        if let Some(accepted) = &self.accepted
-            && self.rules_dirty()
-        {
-            let now = accepted.read(root).map_err(failed)?;
-            let disk = match &now.state {
-                State::Absent => Rules::default(),
-                State::InForce(rules) | State::Pending { new: rules, .. } => rules.clone(),
-                State::Broken { line, .. } | State::BrokenUnaccepted { line } => {
-                    let mistake = broken::mistake(*line, false);
-                    return Err(failed(format!("{} {mistake}", file::PATH)));
-                }
-            };
-            if !force && !same(&disk, &self.saved) {
-                return Err(Failure::Rules(words::changes(&self.saved, &disk)));
-            }
-            writing = Some((accepted, now));
-        }
+        let writing = match &self.accepted {
+            Some(accepted) if self.rules_dirty() => Some((accepted, self.on_disk(accepted, root)?)),
+            _ => None,
+        };
+        let signing = self.attribution.is_dirty();
+        let settings = settings_files::path(root, Scope::Shared);
+        let before = config_file::read(&settings).map_err(failed)?;
         // La atribución primero: si choca con el disco, no queda media firma guardada.
-        self.attribution
-            .save(root, force)
-            .map_err(Failure::Settings)?;
+        self.attribution.save(root).map_err(Failure::Settings)?;
         let Some((accepted, now)) = writing else {
             return Ok(false);
         };
-        match accepted.save(root, &now, &self.draft) {
-            Ok(()) => Ok(true),
-            Err(SaveError::Changed) => Err(Failure::Rules(Vec::new())),
-            Err(SaveError::Failed(err)) => Err(failed(err)),
+        if let Err(failure) = self.write(accepted, root, now) {
+            if signing {
+                restore(&settings, before.as_deref()).map_err(failed)?;
+            }
+            return Err(failure);
+        }
+        Ok(!signing)
+    }
+
+    /// Lo que dice el archivo, si se le puede guardar encima.
+    fn on_disk(&self, accepted: &AcceptedRules, root: &Path) -> Result<Reading, Failure> {
+        let now = accepted.read(root).map_err(failed)?;
+        let disk = match &now.state {
+            State::Absent => Rules::default(),
+            State::InForce(rules) | State::Pending { new: rules, .. } => rules.clone(),
+            State::Broken { line, .. } | State::BrokenUnaccepted { line } => {
+                let mistake = broken::mistake(*line, false);
+                return Err(failed(format!("{} {mistake}", file::PATH)));
+            }
+        };
+        let was_shown = self.kept.as_ref().is_some_and(|kept| same(kept, &disk));
+        if !was_shown && !same(&disk, &self.saved) {
+            return Err(Failure::Rules {
+                changes: words::changes(&self.saved, &disk),
+                disk: Box::new(disk),
+            });
+        }
+        Ok(now)
+    }
+
+    fn write(
+        &self,
+        accepted: &AcceptedRules,
+        root: &Path,
+        mut shown: Reading,
+    ) -> Result<(), Failure> {
+        loop {
+            match accepted.save(root, &shown, &self.draft) {
+                Ok(()) => return Ok(()),
+                Err(SaveError::Failed(err)) => return Err(failed(err)),
+                // Si solo cambiaron comentarios o espacios, se guarda sobre lo nuevo.
+                Err(SaveError::Changed) => shown = self.on_disk(accepted, root)?,
+            }
         }
     }
 
@@ -294,5 +386,43 @@ impl RulesSection {
             Err(SaveError::Failed(err)) => Some(Asked::Failed(err)),
             Ok(()) | Err(SaveError::Changed) => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// El archivo cambia entre que se lee y se escribe.
+    #[test]
+    fn a_change_while_writing_says_what_changed() {
+        rust_i18n::set_locale("es");
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(file::PATH);
+        config_file::write(&path, r#"{"maxFiles": 20}"#).unwrap();
+        let accepted = AcceptedRules::new(dir.path().join("datos"));
+        let mut section = RulesSection {
+            saved: file::parse(r#"{"maxFiles": 20}"#).unwrap(),
+            ..RulesSection::default()
+        };
+        section.draft = file::parse(r#"{"maxFiles": 99}"#).unwrap();
+        let shown = accepted.open(dir.path()).unwrap();
+        config_file::write(&path, r#"{"maxFiles": 7}"#).unwrap();
+        let failure = section.write(&accepted, dir.path(), shown).unwrap_err();
+        let Failure::Rules { changes, .. } = failure else {
+            panic!("{failure:?}");
+        };
+        assert_eq!(changes, ["El máximo pasa de 20 a 7 archivos."]);
+
+        // Si solo cambió un comentario, se guarda y se conserva.
+        config_file::write(&path, "{\"maxFiles\": 20}").unwrap();
+        let shown = accepted.open(dir.path()).unwrap();
+        config_file::write(&path, "// Nota.\n{\"maxFiles\": 20}").unwrap();
+        section.write(&accepted, dir.path(), shown).unwrap();
+        let written = config_file::read(&path).unwrap().unwrap();
+        assert!(
+            written.contains("Nota") && written.contains("99"),
+            "{written}"
+        );
     }
 }

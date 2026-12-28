@@ -54,6 +54,13 @@ pub struct Terminal {
     pub ansi: [Color32; 16],
 }
 
+impl Colors {
+    /// El color de un aviso. En la fila elegida, `warn` no se lee bien en todos los temas.
+    pub fn warning_on(&self, selected: bool) -> Color32 {
+        if selected { self.strong } else { self.warn }
+    }
+}
+
 impl Theme {
     pub fn colors(self) -> &'static Colors {
         match self {
@@ -154,6 +161,12 @@ mod tests {
                 ("campo", c.strong, c.field, 4.5),
                 ("terminal", c.terminal.text, c.terminal.background, 4.5),
                 ("borde de un campo", c.control_line, c.card, 3.0),
+                (
+                    "aviso en la fila elegida",
+                    c.warning_on(true),
+                    c.selected,
+                    4.5,
+                ),
             ];
             for back in [c.panel, c.card] {
                 pairs.extend([

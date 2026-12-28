@@ -172,7 +172,9 @@ impl AcceptedRules {
     /// escrito no se pisa.
     pub fn save(&self, root: &Path, shown: &Reading, rules: &Rules) -> Result<(), SaveError> {
         let path = self.unchanged(root, shown)?;
-        let text = file::edited(shown.file.as_deref(), rules).map_err(|_| {
+        // Borrado, se parte de lo aceptado: así no se pierden sus comentarios.
+        let base = shown.file().or(shown.accepted_file());
+        let text = file::edited(base, rules).map_err(|_| {
             let err = t!("error.settings_shape");
             SaveError::Failed(t!("error.write", path = path.display(), err = err).into_owned())
         })?;

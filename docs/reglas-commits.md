@@ -27,6 +27,7 @@ La propuesta es:
 - la rama principal de cada repo protegida.
 
 Al activarla, también se quita la firma de Claude Code en los ajustes compartidos (`.claude/settings.json`).
+Si ya tenías escrita una firma propia para los commits, se conserva y la propuesta no incluye quitarla.
 
 Después cambia lo que quieras y pulsa **Guardar**. Las reglas rigen desde el siguiente commit, también en las
 terminales y los agentes que ya tenías abiertos. Para que le lleguen a tu equipo, sube el workspace con su

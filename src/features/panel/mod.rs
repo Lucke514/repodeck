@@ -26,6 +26,7 @@ use rust_i18n::t;
 use serde_json::Value;
 
 use crate::core::claude_settings::EditError;
+use crate::core::rules::Rules;
 use crate::core::scripts::{Reviewed, mark_reviewed};
 use crate::core::settings_files::Files;
 use crate::services::draft::Goal;
@@ -224,8 +225,11 @@ impl Note {
 enum Conflict {
     /// Lo que ese ajuste dice ahora.
     Setting(Option<Value>),
-    /// Cómo cambiaron las reglas, en palabras.
-    Rules(Vec<String>),
+    /// Cómo cambiaron las reglas, en palabras, y lo que dicen ahora.
+    Rules {
+        changes: Vec<String>,
+        disk: Box<Rules>,
+    },
 }
 
 pub struct Panel {
@@ -409,12 +413,12 @@ impl Panel {
         self.conflict = None;
         let result = match section {
             // Las reglas rigen desde el siguiente commit: no hay que abrir otra sesión.
-            Section::Rules => match self.rules.save(&self.root, force) {
-                Ok(wrote) => Ok(wrote.then(String::new)),
+            Section::Rules => match self.rules.save(&self.root) {
+                Ok(applies_now) => Ok(applies_now.then(String::new)),
                 Err(Failure::Settings(err)) => Err(err),
-                Err(Failure::Rules(changes)) => {
+                Err(Failure::Rules { changes, disk }) => {
                     self.section = section;
-                    self.conflict = Some(Conflict::Rules(changes));
+                    self.conflict = Some(Conflict::Rules { changes, disk });
                     return false;
                 }
             },
@@ -455,6 +459,36 @@ impl Panel {
                 self.note = Some(Note::error(t!("panel.not_saved"), err));
                 false
             }
+        }
+    }
+
+    /// La persona deja lo suyo sobre lo que se le mostró, y solo sobre eso.
+    fn keep_mine(&mut self) {
+        let force = match self.conflict.take() {
+            Some(Conflict::Rules { disk, .. }) => {
+                self.rules.keep_mine(*disk);
+                false
+            }
+            Some(Conflict::Setting(shown)) if self.section == Section::Rules => {
+                let attribution = &mut self.rules.attribution;
+                attribution.keep_mine(&self.root, shown.as_ref());
+                false
+            }
+            _ => true,
+        };
+        self.save(self.section, force);
+    }
+
+    /// Vuelve a leer lo que estaba en conflicto; lo demás que se editó se conserva.
+    fn keep_file(&mut self) {
+        self.files = Files::read(&self.root);
+        self.note = None;
+        match self.conflict.take() {
+            Some(Conflict::Rules { .. }) => self.rules.reload(),
+            Some(Conflict::Setting(_)) if self.section == Section::Rules => {
+                self.rules.attribution.load(&self.files);
+            }
+            _ => self.discard(),
         }
     }
 
@@ -599,6 +633,10 @@ impl Panel {
         let typing = ui.ctx().egui_wants_keyboard_input();
         let escape =
             !typing && !self.has_dialog() && ui.input(|input| input.key_pressed(Key::Escape));
+        if escape && self.section == Section::Rules && self.rules.in_exceptions() {
+            self.rules.leave_exceptions();
+            return back;
+        }
         back || escape
     }
 
@@ -708,10 +746,10 @@ impl Panel {
         };
         match asked {
             Some(rules::Asked::Activate) => {
-                self.rules.propose();
+                let before = self.rules.propose();
                 if !self.save(Section::Rules, false) && self.conflict.is_none() {
                     // Sin poder guardarla, la propuesta no queda activada a medias.
-                    self.rules.discard(&self.files);
+                    self.rules.withdraw(before);
                 }
             }
             Some(rules::Asked::Open(path)) => *request = Some(Request::Edit(path)),
@@ -767,18 +805,14 @@ impl Panel {
                     let detail = t!("panel.setting_now", value = now).into_owned();
                     (t!("panel.setting_changed"), detail)
                 }
-                Conflict::Rules(changes) => (t!("rules.changed_while_editing"), changes.join("\n")),
+                Conflict::Rules { changes, .. } => {
+                    (t!("rules.changed_while_editing"), changes.join("\n"))
+                }
             };
             let (mine, file) = (t!("panel.keep_mine"), t!("panel.keep_file"));
             match style::notice(ui, colors().warn, title, detail, &[&mine, &file]) {
-                Some(0) => {
-                    self.save(self.section, true);
-                }
-                Some(_) => {
-                    self.conflict = None;
-                    self.files = Files::read(&self.root);
-                    self.discard();
-                }
+                Some(0) => self.keep_mine(),
+                Some(_) => self.keep_file(),
                 None => {}
             }
             ui.add_space(12.0);

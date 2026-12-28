@@ -338,6 +338,22 @@ fn archivo_guardado_desde_la_app_rige_sin_aceptar() {
 }
 
 #[test]
+fn archivo_borrado_al_guardar_parte_del_texto_aceptado() {
+    let commented = "{\n  // Lo acordado.\n  \"maxFiles\": 20\n}\n";
+    let shared = Shared::new(Some(commented));
+    shared.open();
+    shared.delete();
+    let shown = shared.accepted.open(&shared.root).unwrap();
+    shared
+        .accepted
+        .save(&shared.root, &shown, &rules(FIFTY))
+        .unwrap();
+    let written = shared.file().unwrap();
+    assert!(written.contains("// Lo acordado."), "{written}");
+    assert_eq!(rules(&written), rules(FIFTY));
+}
+
+#[test]
 fn archivo_de_las_aceptadas_guarda_el_idioma_y_se_borra() {
     let shared = Shared::new(Some(TWENTY));
     assert_eq!(shared.accepted.language().unwrap(), None);

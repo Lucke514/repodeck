@@ -207,13 +207,20 @@ pub fn checkbox(ui: &mut Ui, on: bool, mut label: LayoutJob) -> Response {
 }
 
 /// Un valor de una lista, con su botón para quitarlo. `label` dice qué quita. Devuelve si se pulsó.
-pub fn chip(ui: &mut Ui, text: &str, label: &str) -> bool {
+pub fn chip(ui: &mut Ui, value: &str, label: &str) -> bool {
     const BUTTON: f32 = 24.0;
+    /// Lo que ocupa además del texto.
+    const AROUND: f32 = 10.0 + 2.0 + BUTTON + 2.0;
     let font = FontId::monospace(13.0);
-    let text = line(ui, text, font, colors().strong, f32::INFINITY);
+    // Uno largo se corta, para que el botón quede a la vista.
+    let room = ui.max_rect().width() - AROUND;
+    let text = line(ui, value, font, colors().strong, room);
     // Se reserva entero, para que una fila de estos pueda partir.
-    let size = vec2(10.0 + text.size().x + 2.0 + BUTTON + 2.0, 30.0);
-    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let size = vec2(text.size().x + AROUND, 30.0);
+    let (rect, whole) = ui.allocate_exact_size(size, Sense::hover());
+    if text.elided {
+        whole.on_hover_text(value);
+    }
     let border = Stroke::new(1.0, colors().line);
     ui.painter()
         .rect(rect, RADIUS, colors().card, border, StrokeKind::Inside);

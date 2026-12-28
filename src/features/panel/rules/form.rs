@@ -13,6 +13,8 @@ use crate::ui::theme::colors;
 
 /// Lo que se ve corrido bajo su casilla.
 const INSET: f32 = 24.0;
+const NEW_TYPE: &str = "nuevo tipo";
+const NEW_BRANCH: &str = "otra rama";
 
 impl RulesSection {
     pub fn form(&mut self, ui: &mut Ui, repos: &[String]) -> Option<Asked> {
@@ -36,10 +38,10 @@ impl RulesSection {
             ui,
             self,
             (side, 40.0, 360.0),
-            |ui, _| {
+            |ui, section| {
                 intro(ui, t!("rules.title"), t!("rules.intro"));
                 ui.add_space(12.0);
-                if proposal(ui) {
+                if proposal(ui, !section.attribution.signs_with_own_text()) {
                     asked = Some(Asked::Activate);
                 }
             },
@@ -135,12 +137,15 @@ impl RulesSection {
     pub(super) fn add_new(&mut self) {
         let kind = self.new_type.trim().to_owned();
         let branch = self.new_branch.trim().to_owned();
-        let own = self
-            .repo
-            .as_ref()
-            .and_then(|repo| self.draft.repos.get_mut(repo));
-        let (types, branches) = match own {
-            Some(own) => (own.types.as_mut(), own.protected_branches.as_mut()),
+        // En un repo, solo lo que tiene un valor propio: nunca lo compartido.
+        let (types, branches) = match &self.repo {
+            Some(repo) => match self.draft.repos.get_mut(repo) {
+                Some(own) => (
+                    own.types.as_mut().filter(|own| own.is_some()),
+                    own.protected_branches.as_mut().filter(|own| own.is_some()),
+                ),
+                None => (None, None),
+            },
             None => (
                 Some(&mut self.draft.shared.types),
                 Some(&mut self.draft.shared.protected_branches),
@@ -201,8 +206,8 @@ pub(super) fn intro(ui: &mut Ui, title: impl Into<String>, detail: impl Into<Str
     ui.label(detail.into());
 }
 
-/// La propuesta completa. Devuelve si la persona la activa.
-fn proposal(ui: &mut Ui) -> bool {
+/// La propuesta completa, sin la firma si no se va a activar. Devuelve si la persona la activa.
+fn proposal(ui: &mut Ui, signature: bool) -> bool {
     let rules = RuleSet::proposed();
     let max = rules.max_files.map_or(0, NonZeroU32::get);
     let form = words::with_form(
@@ -211,12 +216,13 @@ fn proposal(ui: &mut Ui) -> bool {
     );
     style::card(ui, |ui| {
         ui.label(style::strong(t!("rules.proposal")));
-        for item in [
-            plain(&t!("rules.proposal_signature")),
+        let signature = signature.then(|| plain(&t!("rules.proposal_signature")));
+        let others = [
             form,
             plain(&t!("rules.proposal_max", max = max)),
             plain(&t!("rules.proposal_branches")),
-        ] {
+        ];
+        for item in signature.into_iter().chain(others) {
             ui.add_space(2.0);
             style::rule(ui);
             ui.add_space(2.0);
@@ -257,6 +263,7 @@ pub(super) fn types_editor(ui: &mut Ui, types: &mut Option<Types>, new: &mut Str
         }
     });
     if let Some(removed) = removed {
+        focus_field(ui, NEW_TYPE);
         let left: Types = types
             .iter()
             .flat_map(|types| types.iter().filter(|kind| **kind != removed).cloned())
@@ -265,7 +272,7 @@ pub(super) fn types_editor(ui: &mut Ui, types: &mut Option<Types>, new: &mut Str
     }
     ui.horizontal_wrapped(|ui| {
         let hint = t!("rules.new_type");
-        if let Some(new) = add_field(ui, "nuevo tipo", &hint, new, is_type_name) {
+        if let Some(new) = add_field(ui, NEW_TYPE, &hint, new, is_type_name) {
             add_type(types, new);
         }
     });
@@ -281,13 +288,23 @@ pub(super) fn branches_editor(ui: &mut Ui, branches: &mut ProtectedBranches, new
             }
         }
         if let Some(removed) = removed {
+            focus_field(ui, NEW_BRANCH);
             branches.others.remove(&removed);
         }
         let hint = t!("rules.other_branch");
-        if let Some(new) = add_field(ui, "otra rama", &hint, new, is_branch_name) {
+        if let Some(new) = add_field(ui, NEW_BRANCH, &hint, new, is_branch_name) {
             branches.others.insert(new);
         }
     });
+}
+
+/// Al quitar de una lista, el teclado queda en su campo para agregar.
+fn focus_field(ui: &Ui, id: &'static str) {
+    ui.data_mut(|data| data.insert_temp(focus_mark(id), true));
+}
+
+fn focus_mark(id: &'static str) -> egui::Id {
+    egui::Id::unique((id, "foco"))
 }
 
 /// El campo para agregar a una lista, con Enter o con su botón. Devuelve lo agregado.
@@ -304,6 +321,11 @@ fn add_field(
         })
         .inner;
     style::field_name(ui, &field, hint);
+    // Se pide después del campo: el mismo clic que quitó algo le habría quitado el foco.
+    let is_asked = ui.data_mut(|data| data.remove_temp::<bool>(focus_mark(id)));
+    if is_asked.is_some() {
+        field.request_focus();
+    }
     let by_key = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
     let new = text.trim();
     let can_add = new.is_empty() || is_valid(new);
