@@ -756,7 +756,7 @@ fn commit_no_se_puede_revisar_y_se_rechaza() {
     let ws = Guarded::new(Some(RULES));
     ws.stage(&ws.api, &["a"]);
     fs::write(ws.accepted().path(), "{").unwrap();
-    // Sin poder leer el idioma elegido, sale en el del sistema.
+    // Sin poder leer el idioma elegido, sale en el del sistema. macOS no lo toma de las variables.
     let output = ws
         .command(&ws.api, &["commit", "-qm", "feat: x"])
         .env("LC_ALL", "es_CL.UTF-8")
@@ -764,8 +764,13 @@ fn commit_no_se_puede_revisar_y_se_rechaza() {
         .unwrap();
     assert!(!output.status.success());
     let said = String::from_utf8_lossy(&output.stderr);
-    assert!(said.contains("no pudo revisar las reglas"), "{said}");
-    assert!(said.contains("Vuelve a abrir la terminal"), "{said}");
+    let spanish = ["no pudo revisar las reglas", "Vuelve a abrir la terminal"];
+    let english = ["could not check the rules", "Reopen the terminal"];
+    let says = |texts: [&str; 2]| texts.iter().all(|text| said.contains(text));
+    assert!(
+        says(spanish) || cfg!(target_os = "macos") && says(english),
+        "{said}"
+    );
 
     let unknown = Command::new(&ws.program)
         .args(["hook", "post-nada"])
@@ -948,9 +953,24 @@ fn new_git(setup: &Setup) {
     setup.computer.program("git", &run);
 }
 
-/// O uno que dice ser anterior.
+/// O uno que dice ser anterior, y anota cada vez que lo dice.
 fn old_git(setup: &Setup) {
-    setup.computer.program("git", "echo git version 2.43.0");
+    let log = setup.computer.path("versiones");
+    let run = format!(
+        "echo git version 2.43.0\n[ \"$1\" != --version ] || echo >> '{}'",
+        log.display()
+    );
+    setup.computer.program("git", &run);
+}
+
+/// Vuelve a revisar y espera la respuesta del Git anterior: si se cambiara antes, esa misma
+/// revisión ya vería el nuevo.
+fn check_old_git_again(setup: &Setup, harness: &mut Harness<'_, App>) {
+    let answers = || fs::read(setup.computer.path("versiones")).map_or(0, |log| log.len());
+    let before = answers();
+    click(harness, "Volver a revisar");
+    assert!(wait(|| answers() > before), "no volvió a leer la versión");
+    harness.run_steps(5);
 }
 
 /// Un workspace con `api`, con estas reglas o sin ellas, antes de abrirlo.
@@ -1122,8 +1142,7 @@ fn terminal_con_git_anterior_no_abre_un_agente_hasta_que_alcanza() {
     assert!(has(&harness, system) && !has(&harness, other));
 
     // Sigue sin alcanzar.
-    click(&mut harness, "Volver a revisar");
-    harness.run_steps(5);
+    check_old_git_again(&setup, &mut harness);
     assert!(has(&harness, AGENT));
     assert!(!setup.computer.path("opened").exists());
 
@@ -1544,8 +1563,7 @@ fn terminal_avisa_al_activar_las_reglas_con_un_git_anterior() {
     click(&mut harness, "Activar reglas");
     expect(&mut harness, title);
     assert!(has(&harness, "Las reglas de este workspace lo necesitan."));
-    click(&mut harness, "Volver a revisar");
-    harness.run_steps(5);
+    check_old_git_again(&setup, &mut harness);
     assert!(has(&harness, title));
     new_git(&setup);
     click(&mut harness, "Volver a revisar");
