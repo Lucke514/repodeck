@@ -13,7 +13,7 @@ use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
-use super::{Desk, Screen, Session, View, Work, agent};
+use super::{Desk, LastSeen, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
@@ -73,6 +73,18 @@ pub struct Workbench {
     detail: Option<Detail>,
     /// El workspace al que le toca el próximo lugar para verificar.
     next_to_verify: usize,
+    /// Los agentes y repos que la persona vio.
+    pub seen: LastSeen,
+}
+
+/// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
+/// programa de la terminal.
+pub fn shortcut_mods() -> Modifiers {
+    if cfg!(target_os = "macos") {
+        Modifiers::COMMAND
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    }
 }
 
 impl Workbench {
@@ -225,6 +237,18 @@ impl Workbench {
         shown.map(|session| session.id).into_iter().collect()
     }
 
+    /// Los agentes y el repo que están a la vista.
+    fn on_view(&self) -> Vec<Seen> {
+        let mut on_view: Vec<_> = self.visible().into_iter().map(Seen::Agent).collect();
+        let desk = self.front().and_then(|front| self.desks.get(front));
+        if let Some(desk) = desk.filter(|_| !self.screen.is_overview())
+            && let View::Repo(name) = &desk.view
+        {
+            on_view.push(Seen::Repo(desk.workspace.root.clone(), name.clone()));
+        }
+        on_view
+    }
+
     /// Saca una de la vista doble, y queda la otra.
     pub fn unpair(&mut self, id: u64) {
         if let Some((left, right)) = self.pair() {
@@ -283,7 +307,10 @@ impl Workbench {
                 | AgentAction::Run { .. },
             )
             | Action::View(
-                ViewAction::ShowRepo(_) | ViewAction::Configure(_) | ViewAction::ShowSpecs,
+                ViewAction::ShowRepo(_)
+                | ViewAction::PullRepo(_)
+                | ViewAction::Configure(_)
+                | ViewAction::ShowSpecs,
             ) => self.front(),
             _ => return Some(action),
         };
@@ -655,6 +682,14 @@ impl Workbench {
                     desk.show_repo(name);
                 }
             }
+            ViewAction::PullRepo(name) => {
+                if let Some(desk) = self.desk() {
+                    desk.show_repo(name.clone());
+                    if let Some(view) = desk.repos.get_mut(&name) {
+                        view.ask_to_pull();
+                    }
+                }
+            }
             ViewAction::Refresh => {
                 if let Some(desk) = self.desk() {
                     desk.error = None;
@@ -697,6 +732,7 @@ impl Workbench {
         self.card = None;
         self.error = None;
         self.checking.clear();
+        self.seen = LastSeen::default();
     }
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
@@ -707,6 +743,8 @@ impl Workbench {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
         self.start_checks(ctx, tools);
+        let on_view = self.on_view();
+        self.seen.note(&self.desks, on_view);
         tool_failed
     }
 
@@ -776,12 +814,7 @@ impl Workbench {
     }
 
     pub fn shortcuts(&self, ctx: &Context, actions: &mut Vec<Action>) {
-        // Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al programa de la terminal.
-        let mods = if cfg!(target_os = "macos") {
-            Modifiers::COMMAND
-        } else {
-            Modifiers::CTRL | Modifiers::SHIFT
-        };
+        let mods = shortcut_mods();
         let pressed =
             |mods, key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(mods, key)));
         let nav = |action| Action::Nav(action);

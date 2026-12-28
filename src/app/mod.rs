@@ -338,6 +338,7 @@ impl eframe::App for App {
         }
         self.at_home = at_home;
         self.return_focus(&ctx);
+        self.palette_keys(&ctx);
         if self.welcome.is_some() {
             self.show_welcome(ui);
         } else {
@@ -365,6 +366,7 @@ impl eframe::App for App {
             self.show_picker(&ctx);
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
+            self.show_palette(&ctx, &mut actions);
             self.show_dialog(&ctx, &mut actions);
         }
         for action in actions {

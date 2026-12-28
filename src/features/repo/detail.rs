@@ -97,6 +97,8 @@ pub struct RepoView {
     focus_cancel: bool,
     branches: Option<branches::Popup>,
     history: Option<history::History>,
+    /// Se pidió traer cambios desde fuera de la vista, y todavía no se hace.
+    pull_asked: bool,
     /// La rama y la de GitHub se separaron: hay que ofrecer unirlas.
     offer_merge: bool,
     /// El botón de las ramas recupera el teclado.
@@ -119,6 +121,12 @@ impl RepoView {
         self.branches = None;
         self.confirm = None;
         self.read_at = None;
+        self.pull_asked = false;
+    }
+
+    /// Al dibujarse hace lo mismo que su botón «Pull», si el botón se puede usar.
+    pub fn ask_to_pull(&mut self) {
+        self.pull_asked = true;
     }
 
     /// Recibe lo que terminó en otros hilos. Responde si el estado del repo pudo cambiar.
