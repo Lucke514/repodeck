@@ -1653,10 +1653,10 @@ fn tiempo_que_suman_las_reglas_a_un_commit() {
     assert!(added < ADDED_AT_MOST, "las reglas suman {added:?}");
 }
 
-/// Un `codex` que corre un comando de Git como el de verdad: con las variables de su terminal, sin
-/// las que quite el filtro de la persona, y con las que le definen para los comandos. Lo que Git
-/// dijo queda en `dicho`.
-const CODEX: &str = r#"#!/usr/bin/env python3
+/// Un agente que corre un comando de Git como el de verdad: con las variables de su terminal, sin
+/// las que quite el filtro de la persona, y con las que le definen para los comandos, como se hace
+/// con Codex. Lo que Git dijo queda en `dicho`.
+const RUNNER: &str = r#"#!/usr/bin/env python3
 import json, os, re, subprocess, sys
 env = dict(os.environ)
 if os.path.exists("ROOT/filtra"):
@@ -1671,8 +1671,24 @@ with open("ROOT/dicho.tmp", "w") as out:
 os.rename("ROOT/dicho.tmp", "ROOT/dicho")
 "#;
 
-/// Le pide a Codex que corra Git en `api`. Entrega si salió bien, y lo que Git dijo.
-fn codex_runs(ws: &Guarded, bin: &Path, filters: bool, args: &[&str]) -> (bool, String) {
+/// Deja en `bin` el agente de mentira con el nombre de su programa, y el shell que lo encuentra.
+fn agent_in(bin: &Path, program: &str) {
+    let shell = "#!/bin/sh\nPATH=ROOT:$PATH; export PATH; shift 2; exec /bin/sh \"$@\"\n";
+    for (name, text) in [(program, RUNNER), ("bash", shell)] {
+        let path = bin.join(name);
+        fs::write(&path, text.replace("ROOT", &bin.display().to_string())).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Le pide a `provider` que corra Git en `api`. Entrega si salió bien, y lo que Git dijo.
+fn agent_runs(
+    ws: &Guarded,
+    bin: &Path,
+    provider: Provider,
+    filters: bool,
+    args: &[&str],
+) -> (bool, String) {
     let command: Vec<_> = ["git"].iter().chain(args).collect();
     fs::write(
         bin.join("comando"),
@@ -1694,7 +1710,7 @@ fn codex_runs(ws: &Guarded, bin: &Path, filters: bool, args: &[&str]) -> (bool, 
         &Context::default(),
         &tools,
         &Guard::new(&ws.program, &ws.data, None),
-        Provider::Codex,
+        provider,
         place,
         Options::default(),
         Start::New("hazlo".into()),
@@ -1710,37 +1726,41 @@ fn codex_runs(ws: &Guarded, bin: &Path, filters: bool, args: &[&str]) -> (bool, 
     (code == "0", said.to_owned())
 }
 
+/// Un commit sin forma se rechaza con su motivo, y de uno bueno se quita la firma del agente y se
+/// conserva la coautoría de una persona.
+fn rules_apply(ws: &Guarded, bin: &Path, provider: Provider, filters: bool, signature: &str) {
+    let runs = |args: &[&str]| agent_runs(ws, bin, provider, filters, args);
+    let (ok, said) = runs(&["status"]);
+    assert!(ok, "{filters}: {said}");
+
+    let name = format!("archivo-{filters}");
+    ws.stage(&ws.api, &[&name]);
+    let (ok, said) = runs(&["commit", "-qm", "sin forma"]);
+    assert!(!ok && said.contains("RepoDeck"), "{filters}: {said}");
+
+    let person = "Co-authored-by: Ana <ana@example.com>";
+    let signed = format!("feat: algo\n\n{person}\n{signature}");
+    let (ok, said) = runs(&["commit", "-qm", &signed]);
+    assert!(ok, "{filters}: {said}");
+    assert_eq!(last_message(&ws.api), format!("feat: algo\n\n{person}"));
+}
+
 #[test]
 fn agentes_las_reglas_rigen_en_codex_aunque_la_persona_filtre_variables() {
     let ws = Guarded::new(Some(RULES));
     let bin = tempfile::tempdir().unwrap();
-    let bin = bin.path();
-    let program = |name: &str, text: &str| {
-        let path = bin.join(name);
-        fs::write(&path, text.replace("ROOT", &bin.display().to_string())).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-    };
-    program("codex", CODEX);
-    let shell = "#!/bin/sh\nPATH=ROOT:$PATH; export PATH; shift 2; exec /bin/sh \"$@\"\n";
-    program("bash", shell);
-
+    agent_in(bin.path(), "codex");
     for filters in [false, true] {
-        let (ok, said) = codex_runs(&ws, bin, filters, &["status"]);
-        assert!(ok, "{filters}: {said}");
-
-        let name = format!("archivo-{filters}");
-        ws.stage(&ws.api, &[&name]);
-        let (ok, said) = codex_runs(&ws, bin, filters, &["commit", "-qm", "sin forma"]);
-        assert!(!ok && said.contains("RepoDeck"), "{filters}: {said}");
-
-        // Como firma Codex, y con una persona que también participó.
-        let signed = "feat: algo\n\nCo-authored-by: Ana <ana@example.com>\n\
-                      Co-authored-by: Codex <noreply@openai.com>";
-        let (ok, said) = codex_runs(&ws, bin, filters, &["commit", "-qm", signed]);
-        assert!(ok, "{filters}: {said}");
-        assert_eq!(
-            last_message(&ws.api),
-            "feat: algo\n\nCo-authored-by: Ana <ana@example.com>"
-        );
+        let signature = "Co-authored-by: Codex <noreply@openai.com>";
+        rules_apply(&ws, bin.path(), Provider::Codex, filters, signature);
     }
+}
+
+#[test]
+fn agentes_las_reglas_rigen_en_antigravity() {
+    let ws = Guarded::new(Some(RULES));
+    let bin = tempfile::tempdir().unwrap();
+    agent_in(bin.path(), "agy");
+    let signature = "Co-authored-by: Antigravity <noreply@google.com>";
+    rules_apply(&ws, bin.path(), Provider::Antigravity, false, signature);
 }

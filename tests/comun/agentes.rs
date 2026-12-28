@@ -1,5 +1,6 @@
-//! Un `codex` de mentira, que responde como el de verdad: su título, sus estados, lo que dice
-//! cuando no puede abrir y lo que contesta a las preguntas sueltas.
+//! Un `codex` y un `agy` de mentira, que responden como los de verdad: su título o su línea de
+//! estado, sus estados, lo que dicen cuando no pueden abrir y lo que contestan a las preguntas
+//! sueltas.
 
 use std::fs;
 
@@ -77,22 +78,97 @@ while :; do
 done
 "#;
 
+/// Como `FAKE`, para Antigravity. Corre de verdad el comando de `statusLine` que recibe, con lo
+/// que le escribiría, correo incluido, y deja en `linea-<carpeta>` lo que se vería.
+const AGY: &str = r#"
+case "$*" in
+--version) echo '1.6.4'; exit 0 ;;
+'login --status') exit 0 ;;
+esac
+here=$(basename "$PWD")
+printf '%s\n' "$@" > ROOT/agy-$here.tmp; mv ROOT/agy-$here.tmp ROOT/agy-$here
+if [ -e ROOT/antiguo ]; then
+    echo 'flags provided but not defined: -no-server' >&2
+    exit 2
+fi
+id= prompt= settings='{}' mode= model=gemini-a effort=medium
+while [ $# -gt 0 ]; do
+    case $1 in
+    --no-server) shift; continue ;;
+    --conversation) id=$2 ;;
+    -i) prompt=$2 ;;
+    --settings) settings=$2 ;;
+    --mode) mode=$2 ;;
+    --model) model=$2 ;;
+    --effort) effort=$2 ;;
+    *) echo "flags provided but not defined: $1" >&2; exit 2 ;;
+    esac
+    shift 2
+done
+if [ -e ROOT/falla ]; then
+    cat ROOT/falla >&2
+    exit 1
+fi
+line=$(printf '%s' "$settings" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("statusLine", {}).get("command", ""), end="")')
+[ -e ROOT/sin-auto ] && [ "$mode" = auto ] && mode=
+say() { printf '\033]7501;state=%s:app=antigravity%s\033\\' "$1" "$2"; }
+new_id() { printf '%08x-1111-7222-8333-444455556666' "$1"; }
+field() { [ -z "$2" ] || printf ',"%s":"%s"' "$1" "$2"; }
+status() {
+    printf '{"cwd":"%s","email":"persona@example.com","plan_tier":"plan-secreto","conversation_id":"%s"%s,"model":{"id":"%s","display_name":"Gemini A","effort":"%s"},"context_window":{"used_percentage":41.6},"agent_state":"idle"%s}' \
+        "$PWD" "$id" "$(field conversation_title "$name")" "$model" "$effort" "$(field cycle_mode "$mode")" |
+        sh -c "$line" > ROOT/linea-$here.tmp
+    mv ROOT/linea-$here.tmp ROOT/linea-$here
+}
+name=$prompt
+if [ -n "$id" ]; then
+    name='Moneda en los pedidos'
+elif [ -n "$prompt" ]; then
+    id=$(new_id $$)
+fi
+if [ -e ROOT/desconfia ]; then
+    say blocked ":kind=permission:id=startup/trust"
+    read -r answer
+    echo "$answer" > ROOT/respuesta-agy-$here
+fi
+say idle
+echo "agy en $here"
+status
+while :; do
+    if [ -s ROOT/orden-agy-$here ]; then
+        read -r order rest < ROOT/orden-agy-$here
+        rm ROOT/orden-agy-$here
+        case $order in
+        trabaja) [ -n "$id" ] || id=$(new_id $$); say working ;;
+        permiso) say blocked ":kind=permission" ;;
+        termina) say done ;;
+        nueva) id=$(new_id $(($$ + 100000))); name= ;;
+        nombre) name=$rest ;;
+        esac
+        status
+    fi
+    sleep 0.03
+done
+"#;
+
 const MODELS: &str = r#"{"models":[
 {"slug":"gpt-a","display_name":"GPT A","visibility":"list","supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"ultra"}]},
 {"slug":"gpt-b","display_name":"GPT B","visibility":"list","supported_reasoning_levels":[{"effort":"low"}]},
 {"slug":"oculto","display_name":"Oculto","visibility":"hide","supported_reasoning_levels":[]}]}"#;
 
-/// Suma `codex` a los programas del taller.
+/// Suma `codex` y `agy` a los programas del taller.
 pub fn install(setup: &Setup) {
     let root = setup.computer.path("").display().to_string();
-    let text = FAKE.replace("ROOT", root.trim_end_matches('/'));
-    setup.computer.program("codex", &text);
+    for (name, fake) in [("codex", FAKE), ("agy", AGY)] {
+        let text = fake.replace("ROOT", root.trim_end_matches('/'));
+        setup.computer.program(name, &text);
+    }
     fs::write(setup.computer.path("modelos"), MODELS).unwrap();
 }
 
-/// Con qué argumentos se abrió por última vez el `codex` de `folder`.
-pub fn arguments(setup: &Setup, folder: &str) -> Vec<String> {
-    let path = setup.computer.path(&format!("codex-{folder}"));
+/// Con qué argumentos se abrió por última vez el `program` de `folder`.
+pub fn arguments(setup: &Setup, program: &str, folder: &str) -> Vec<String> {
+    let path = setup.computer.path(&format!("{program}-{folder}"));
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
 }

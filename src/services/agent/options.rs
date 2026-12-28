@@ -116,7 +116,8 @@ impl Catalog {
 pub fn catalog(provider: Provider) -> Catalog {
     match provider {
         Provider::Claude => claude::options::catalog(),
-        Provider::Codex => Catalog::default(),
+        // Los de Antigravity solo se pueden preguntar con sesión, y su formato no se conoce.
+        Provider::Codex | Provider::Antigravity => Catalog::default(),
     }
 }
 
@@ -126,6 +127,7 @@ pub fn catalog(provider: Provider) -> Catalog {
 pub struct Catalogs {
     claude: Catalog,
     codex: Catalog,
+    antigravity: Catalog,
     reading: Option<Task<Catalog>>,
 }
 
@@ -134,6 +136,7 @@ impl Default for Catalogs {
         Self {
             claude: catalog(Provider::Claude),
             codex: catalog(Provider::Codex),
+            antigravity: catalog(Provider::Antigravity),
             reading: None,
         }
     }
@@ -144,6 +147,7 @@ impl Catalogs {
         match provider {
             Provider::Claude => &self.claude,
             Provider::Codex => &self.codex,
+            Provider::Antigravity => &self.antigravity,
         }
     }
 
@@ -164,7 +168,7 @@ impl Catalogs {
 
 pub fn modes(provider: Provider) -> &'static [Mode] {
     match provider {
-        Provider::Claude => &Mode::ALL,
+        Provider::Claude | Provider::Antigravity => &Mode::ALL,
         Provider::Codex => &codex::options::MODES,
     }
 }
@@ -173,8 +177,8 @@ pub fn modes(provider: Provider) -> &'static [Mode] {
 pub fn defaults(provider: Provider, root: &Path) -> Options {
     match provider {
         Provider::Claude => claude::options::defaults(root),
-        // Codex no lee nada de `.claude/`, y lo suyo lo aplica él.
-        Provider::Codex => Options::default(),
+        // No leen nada de `.claude/`, y lo suyo lo aplica cada uno.
+        Provider::Codex | Provider::Antigravity => Options::default(),
     }
 }
 
@@ -182,7 +186,7 @@ pub fn defaults(provider: Provider, root: &Path) -> Options {
 pub fn is_model(provider: Provider, id: &str, alias: &str) -> bool {
     match provider {
         Provider::Claude => claude::options::is_model(id, alias),
-        Provider::Codex => id == alias,
+        Provider::Codex | Provider::Antigravity => id == alias,
     }
 }
 

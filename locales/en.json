@@ -1179,7 +1179,7 @@
     }
   },
   "agent": {
-    "codex_outdated": "This version of Codex doesn't accept an option RepoDeck needs. Install %{version} or a newer one.",
+    "outdated": "This version of %{agent} doesn't accept an option RepoDeck needs. Install %{version} or a newer one.",
     "place": "%{place}, branch %{branch}",
     "stop": "Stop",
     "restart": "Restart",
@@ -1276,6 +1276,12 @@
       "ask": "Only reads. It asks for permission to change files or do anything else.",
       "accept_edits": "Edits and runs commands inside the folder without asking. It asks for permission to leave it.",
       "auto": "Works inside the folder, and Codex reviews each permission request on its own."
+    },
+    "mode_detail_antigravity": {
+      "ask": "Asks for permission before editing or running commands.",
+      "accept_edits": "Edits without asking. Everything else follows your Antigravity settings.",
+      "plan": "Only reads, and proposes a plan before changing anything.",
+      "auto": "Needs Antigravity's sandbox. If it isn't available, it keeps asking for permission."
     },
     "when_done": "Applies when Claude finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
     "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",

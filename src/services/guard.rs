@@ -57,6 +57,11 @@ impl Guard {
         )
     }
 
+    /// El programa de RepoDeck, para lo que otros corren por él.
+    pub(super) fn program(&self) -> &Path {
+        &self.program
+    }
+
     pub fn accepted(&self) -> AcceptedRules {
         AcceptedRules::new(&self.data)
     }
