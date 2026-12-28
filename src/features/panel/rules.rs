@@ -61,6 +61,8 @@ pub struct RulesSection {
     /// Las que regían cuando se empezó a editar.
     saved: Rules,
     draft: Rules,
+    /// Se pasó de no tener reglas a tenerlas, y nadie lo ha preguntado.
+    turned_on: bool,
     /// Lo del archivo que la persona ya decidió reemplazar.
     kept: Option<Rules>,
     focus: Option<Focus>,
@@ -131,7 +133,18 @@ impl RulesSection {
 
     pub fn is_pending(&self) -> Option<bool> {
         let reading = self.reading.as_ref()?;
-        Some(matches!(reading.state, State::Pending { .. }))
+        Some(reading.state.awaits_acceptance())
+    }
+
+    /// Si hay reglas que cumplir, y se sabe cuáles.
+    fn applies(&self) -> bool {
+        let rules = self.reading.as_ref().map(in_force);
+        rules.is_some_and(|rules| rules != Rules::default())
+    }
+
+    /// Si desde la última vez que se preguntó pasó a haberlas.
+    pub fn take_turned_on(&mut self) -> bool {
+        std::mem::take(&mut self.turned_on)
     }
 
     fn rules_dirty(&self) -> bool {
@@ -149,7 +162,7 @@ impl RulesSection {
     pub fn shows_form(&self) -> bool {
         match self.reading.as_ref().map(|reading| &reading.state) {
             None | Some(State::Broken { .. } | State::BrokenUnaccepted { .. }) => false,
-            Some(State::Pending { .. }) => self.rules_dirty(),
+            Some(State::Pending { .. } | State::Unaccepted { .. }) => self.rules_dirty(),
             Some(State::Absent | State::InForce(_)) => true,
         }
     }
@@ -205,7 +218,9 @@ impl RulesSection {
     pub fn saved(&mut self, files: &Files) {
         self.kept = None;
         self.saved = self.draft.clone();
+        let applied = self.applies();
         self.refresh();
+        self.turned_on |= !applied && self.applies();
         self.attribution.load(files);
     }
 
@@ -239,7 +254,9 @@ impl RulesSection {
         let now = accepted.read(root).map_err(failed)?;
         let disk = match &now.state {
             State::Absent => Rules::default(),
-            State::InForce(rules) | State::Pending { new: rules, .. } => rules.clone(),
+            State::InForce(rules)
+            | State::Pending { new: rules, .. }
+            | State::Unaccepted { new: rules } => rules.clone(),
             State::Broken { line, .. } | State::BrokenUnaccepted { line } => {
                 let mistake = broken::mistake(*line, false);
                 return Err(failed(format!("{} {mistake}", file::PATH)));
@@ -288,7 +305,7 @@ impl RulesSection {
             State::BrokenUnaccepted { line } => {
                 self.broken(ui, Mistake { line }, t!("rules.nothing_in_force").into())
             }
-            State::Pending { .. } => self.pending(ui),
+            State::Pending { .. } | State::Unaccepted { .. } => self.pending(ui),
             State::Absent | State::InForce(_) => None,
         }
     }
@@ -316,9 +333,13 @@ impl RulesSection {
     /// El cambio hecho fuera de aquí, para aceptarlo o rechazarlo.
     fn pending(&mut self, ui: &mut Ui) -> Option<Asked> {
         let reading = self.reading.as_ref()?;
-        let State::Pending { accepted, new } = &reading.state else {
-            return None;
+        // Sin nada aceptado no hay adónde volver: no se ofrece rechazar.
+        let (accepted, new) = match &reading.state {
+            State::Pending { accepted, new } => (Some(accepted.clone()), new),
+            State::Unaccepted { new } => (None, new),
+            _ => return None,
         };
+        let rejects = accepted.is_some();
         let mut answer = None;
         egui::Panel::bottom("cambio de reglas")
             .show_separator_line(false)
@@ -327,15 +348,22 @@ impl RulesSection {
                 style::rule_across(ui);
                 ui.add_space(8.0);
                 let (reject, accept) = (t!("rules.reject"), t!("rules.accept"));
-                let room = style::width_of(ui, &[&reject, &accept]);
+                let buttons: &[&str] = if rejects {
+                    &[&reject, &accept]
+                } else {
+                    &[&accept]
+                };
+                let room = style::width_of(ui, buttons);
                 style::entry(
                     ui,
                     room,
                     |ui| {
-                        ui.label(t!("rules.reject_note"));
+                        if rejects {
+                            ui.label(t!("rules.reject_note"));
+                        }
                     },
                     |ui| {
-                        if style::secondary(ui, reject).clicked() {
+                        if rejects && style::secondary(ui, reject).clicked() {
                             answer = Some(false);
                         }
                         if style::primary(ui, true, accept).clicked() {
@@ -344,7 +372,12 @@ impl RulesSection {
                     },
                 );
             });
-        let mut sentences = words::changes(accepted, new);
+        let subtitle = if rejects {
+            t!("rules.previous_in_force")
+        } else {
+            t!("rules.nothing_until_accepted")
+        };
+        let mut sentences = words::changes(&accepted.unwrap_or_default(), new);
         if reading.file().is_none() {
             sentences.insert(0, t!("rules.file_deleted").into_owned());
         }
@@ -355,7 +388,7 @@ impl RulesSection {
         super::scroll(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             style::heading(ui, t!("rules.changed_outside"));
-            ui.label(t!("rules.previous_in_force"));
+            ui.label(subtitle);
             ui.add_space(14.0);
             style::card(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 3.0;
@@ -381,7 +414,9 @@ impl RulesSection {
         } else {
             accepted.reject(&self.root, shown)
         };
+        let applied = self.applies();
         self.refresh();
+        self.turned_on |= !applied && self.applies();
         match done {
             Err(SaveError::Failed(err)) => Some(Asked::Failed(err)),
             Ok(()) | Err(SaveError::Changed) => None,

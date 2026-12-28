@@ -70,7 +70,7 @@ impl Gate {
 
     fn title(&self) -> String {
         match self.wanted {
-            AgentAction::StartShell(_) => t!("git_gate.title_terminal"),
+            AgentAction::StartShell(_) | AgentAction::CheckGit => t!("git_gate.title_terminal"),
             AgentAction::Script(_) | AgentAction::Run { .. } => t!("git_gate.title_script"),
             _ => t!("git_gate.title_agent"),
         }
@@ -80,9 +80,10 @@ impl Gate {
     /// Al pedir un agente dice también qué otra cosa no se puede hacer.
     fn detail(&self) -> String {
         match self.wanted {
-            AgentAction::StartShell(_) | AgentAction::Script(_) | AgentAction::Run { .. } => {
-                t!("git_gate.detail")
-            }
+            AgentAction::StartShell(_)
+            | AgentAction::Script(_)
+            | AgentAction::Run { .. }
+            | AgentAction::CheckGit => t!("git_gate.detail"),
             _ => t!("git_gate.detail_agent"),
         }
         .into_owned()

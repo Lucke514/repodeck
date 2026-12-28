@@ -56,6 +56,8 @@ pub enum AgentAction {
     StartShell(PathBuf),
     /// La terminal del aviso de un Git anterior, que se abre sin volver a avisar.
     UpdateShell(PathBuf),
+    /// Saber si el Git que hay alcanza, al pasar a tener reglas. No abre nada.
+    CheckGit,
     /// El asistente que redacta borradores, en el panel a la vista.
     Assistant,
     /// Un comando del script del workspace.

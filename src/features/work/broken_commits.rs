@@ -372,6 +372,7 @@ fn fate(fate: Fate) -> String {
     match fate {
         Fate::Undoable => t!("commits.fate.undoable"),
         Fate::Pushed => t!("commits.fate.pushed"),
+        Fate::Unknown => t!("commits.fate.unknown"),
         Fate::Merge => t!("commits.fate.merge"),
         Fate::First => t!("commits.fate.first"),
         Fate::Shared => t!("commits.fate.shared"),

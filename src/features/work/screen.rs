@@ -211,6 +211,9 @@ fn show_panel(
     let request = panel.show(ui, &mut host);
     // La barra lateral lo sabe al momento, sin esperar a releer el workspace.
     desk.rules_changed = panel.rules_pending().unwrap_or(desk.rules_changed);
+    if panel.take_rules_turned_on() {
+        actions.push(Action::Agent(AgentAction::CheckGit));
+    }
     if request.is_none() && !panel.is_leaving() {
         desk.after_panel = None;
     }

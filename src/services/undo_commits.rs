@@ -9,20 +9,16 @@ use rust_i18n::t;
 use crate::core::git::{self, Failure};
 use crate::core::rules::history::{self, Checked, Cut};
 use crate::core::workspace::Workspace;
-use crate::services::accepted_rules::AcceptedRules;
+use crate::services::accepted_rules::{AcceptedRules, Unknown};
 
 /// Lo que se le da a Git para mover una rama.
 const LIMIT: Duration = Duration::from_secs(60);
 
-/// Lo que está a medias cuando Git deja alguno de estos.
-const UNFINISHED: [&str; 6] = [
-    "MERGE_HEAD",
-    "CHERRY_PICK_HEAD",
-    "REVERT_HEAD",
-    "rebase-merge",
-    "rebase-apply",
-    "sequencer",
-];
+/// Lo que está a medias cuando Git deja alguna de estas referencias, que se preguntan a Git porque
+/// no siempre son archivos.
+const UNFINISHED_HEADS: [&str; 3] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"];
+/// O alguna de estas carpetas.
+const UNFINISHED_DIRS: [&str; 3] = ["rebase-merge", "rebase-apply", "sequencer"];
 
 /// Por qué no se deshizo nada en un repo.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,8 +52,11 @@ pub fn review(accepted: &AcceptedRules, root: &Path, since: u64) -> Checked {
     }
     let rules = match reading.state.in_force() {
         Ok(rules) => rules,
-        Err(mistake) => {
-            let err = t!("commits.broken_rules", line = mistake.line);
+        Err(unknown) => {
+            let err = match unknown {
+                Unknown::Broken(mistake) => t!("commits.broken_rules", line = mistake.line),
+                Unknown::Unaccepted => t!("hook.unaccepted"),
+            };
             return unread(name(), err.into_owned());
         }
     };
@@ -101,9 +100,18 @@ fn move_back(cut: &Cut) -> Result<(), Stopped> {
         })
     };
     let mut paths = vec!["rev-parse"];
-    paths.extend(UNFINISHED.iter().flat_map(|name| ["--git-path", *name]));
+    paths.extend(
+        UNFINISHED_DIRS
+            .iter()
+            .flat_map(|name| ["--git-path", *name]),
+    );
     let paths = String::from_utf8_lossy(&run(&paths)?).into_owned();
-    if paths.lines().any(|path| cut.dir.join(path).exists()) {
+    let is_head = |name: &&str| run(&["rev-parse", "--verify", "--quiet", name]).is_ok();
+    // Un conflicto de `stash pop` no deja nada de lo anterior.
+    if paths.lines().any(|path| cut.dir.join(path).exists())
+        || UNFINISHED_HEADS.iter().any(is_head)
+        || !run(&["ls-files", "-u"])?.is_empty()
+    {
         return Err(Stopped::Unfinished);
     }
     let branch = format!("refs/heads/{}", cut.branch);

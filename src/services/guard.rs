@@ -8,7 +8,7 @@ use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::rules::file;
-use crate::services::accepted_rules::AcceptedRules;
+use crate::services::accepted_rules::{self, AcceptedRules};
 use crate::services::storage;
 use crate::services::terminal::{Command, Terminal};
 
@@ -103,7 +103,7 @@ pub fn variables(
     let mut count: u32 = config_count.and_then(|n| n.parse().ok()).unwrap_or(0);
     let mut variables = Vec::new();
     for event in EVENTS {
-        let command = command(program, root, event);
+        let command = command(program, root, data, event);
         for (key, value) in [("event", event), ("command", &command)] {
             let name = format!("hook.repodeck-{event}.{key}");
             variables.push((format!("GIT_CONFIG_KEY_{count}"), name));
@@ -119,10 +119,14 @@ pub fn variables(
 }
 
 /// Lo que corre el shell; Git le agrega los argumentos al final, y por eso es una función. Sin el
-/// programa no se puede revisar: se rechaza, salvo que el workspace no tenga reglas.
-fn command(program: &Path, root: &Path, event: &str) -> String {
+/// programa no se puede revisar: se rechaza, salvo que el workspace no tenga archivo de reglas ni
+/// esté en la lista de los que las tienen aceptadas. La lista se lee solo con lo que trae `sh`.
+fn command(program: &Path, root: &Path, data: &Path, event: &str) -> String {
     let program = quoted(&program.to_string_lossy());
     let rules = quoted(&root.join(file::PATH).to_string_lossy());
+    let list = AcceptedRules::new(data).guarded_list();
+    let list = quoted(&list.to_string_lossy());
+    let workspace = quoted(&accepted_rules::key(root));
     let why = t!("hook.moved");
     let message = if event == "pre-push" {
         t!("hook.push", why = why)
@@ -132,7 +136,9 @@ fn command(program: &Path, root: &Path, event: &str) -> String {
     let message = quoted(&message);
     format!(
         "f() {{ if [ -x {program} ]; then exec {program} hook {event} \"$@\"; fi; \
-         [ -e {rules} ] || exit 0; printf '%s\\n' {message} >&2; exit 1; }}; f"
+         if [ ! -e {rules} ]; then found=; if [ -r {list} ]; then while IFS= read -r line; do \
+         [ \"$line\" = {workspace} ] && found=1; done < {list}; fi; \
+         [ \"$found\" ] || exit 0; fi; printf '%s\\n' {message} >&2; exit 1; }}; f"
     )
 }
 

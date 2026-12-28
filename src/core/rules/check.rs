@@ -26,6 +26,8 @@ pub struct Commit<'a> {
     /// Es del repo del workspace y no de uno de sus repos.
     pub workspace: bool,
     pub stage: Stage,
+    /// Git no abrió un editor: las líneas con `#` se quedan en el mensaje.
+    pub no_editor: bool,
 }
 
 /// Una rama del remoto a la que se sube, o que se borra.
@@ -116,7 +118,8 @@ pub fn check_destination(destination: &Destination, rules: &RuleSet) -> Option<B
 fn check_message(commit: &Commit, message: &str, rules: &RuleSet, broken: &mut Vec<Broken>) {
     let remove = rules.signature == Some(Signature::Remove);
     let stripped = strip(message);
-    if remove && commit.stage == Stage::Push && stripped != message {
+    let signed = remove && stripped != message;
+    if signed && commit.stage == Stage::Push {
         broken.push(Broken::Signature);
     }
     let message = if remove { &*stripped } else { message };
@@ -125,12 +128,16 @@ fn check_message(commit: &Commit, message: &str, rules: &RuleSet, broken: &mut V
         Stage::Commit => (split_scissors(message).0, true),
         Stage::Push => (message, false),
     };
-    let subject = written
+    let mut lines = written
         .lines()
-        .filter(|line| !(comments && line.starts_with('#')))
         .map(str::trim_end)
-        .find(|line| !line.is_empty());
-    if remove && subject.is_none() {
+        .filter(|line| !line.is_empty());
+    let subject = lines
+        .clone()
+        .find(|line| !(comments && line.starts_with('#')))
+        // Sin editor y sin nada más, el mensaje es esa línea.
+        .or_else(|| lines.next().filter(|_| commit.no_editor));
+    if signed && subject.is_none() {
         broken.push(Broken::EmptyMessage);
         return;
     }

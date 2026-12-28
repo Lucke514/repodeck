@@ -20,11 +20,13 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::config_file::SaveError;
 use repodeck::core::rules::Rules;
-use repodeck::core::rules::file;
+use repodeck::core::rules::file::{self, Mistake};
+use repodeck::core::rules::history::{self, Fate};
 use repodeck::core::workspace::Workspace;
-use repodeck::services::accepted_rules::{AcceptedRules, State};
+use repodeck::services::accepted_rules::{AcceptedRules, State, Unknown};
 use repodeck::services::guard::{self, Guard};
 use repodeck::services::publish;
+use repodeck::services::undo_commits::{self, Stopped};
 
 /// Los dos, en el orden en que tienen que correr.
 fn both(events: &[&str]) -> Vec<String> {
@@ -312,10 +314,13 @@ fn archivo_roto_no_cambia_lo_que_rige_ni_se_pisa() {
 fn archivo_roto_sin_aceptadas_no_deja_revisar() {
     let shared = Shared::new(Some("{,"));
     assert_eq!(shared.open(), State::BrokenUnaccepted { line: 1 });
-    assert_eq!(shared.read().in_force().map_err(|m| m.line), Err(1));
-    // Corregido, son las primeras reglas.
+    let unknown = Unknown::Broken(Mistake { line: 1 });
+    assert_eq!(shared.read().in_force(), Err(unknown));
+    // Corregido, no rige hasta que alguien lo acepte.
     shared.write(TWENTY);
-    assert_eq!(shared.open(), State::InForce(rules(TWENTY)));
+    let state = State::Unaccepted { new: rules(TWENTY) };
+    assert_eq!(shared.open(), state);
+    assert_eq!(shared.read().in_force(), Err(Unknown::Unaccepted));
 }
 
 #[test]
@@ -1244,6 +1249,321 @@ fn terminal_anota_las_reglas_y_el_idioma_al_abrir() {
     fs::write(root.join(file::PATH), FORMAT).unwrap();
     let state = accepted.read(&root).unwrap().state;
     assert!(matches!(state, State::Pending { .. }), "{state:?}");
+}
+
+const MUST_ACCEPT: &str = "hay que aceptar las reglas en RepoDeck";
+
+/// Abierto con el archivo roto, lo primero que se pueda leer no rige por sí solo.
+#[test]
+fn archivo_roto_al_abrir_por_primera_vez_pide_aceptar_lo_que_llegue() {
+    for broken in [&b"{,"[..], b"{\n  \"types\": [\"\xff\"]\n}"] {
+        let ws = Guarded::new(None);
+        fs::create_dir_all(ws.root.join(".repodeck")).unwrap();
+        fs::write(ws.root.join(file::PATH), broken).unwrap();
+        ws.accepted().open(&ws.root).unwrap();
+        ws.stage(&ws.api, &["a"]);
+
+        ws.write_rules("{}");
+        for _ in 0..2 {
+            let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+            assert!(said.contains(MUST_ACCEPT), "{said}");
+            ws.accepted().open(&ws.root).unwrap();
+        }
+        // Borrarlo tampoco apaga nada.
+        fs::remove_file(ws.root.join(file::PATH)).unwrap();
+        ws.accepted().open(&ws.root).unwrap();
+        let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+        assert!(said.contains(MUST_ACCEPT), "{said}");
+
+        ws.write_rules("{}");
+        let shown = ws.accepted().open(&ws.root).unwrap();
+        // No hay adónde volver.
+        ws.accepted().reject(&ws.root, &shown).unwrap();
+        assert!(ws.root.join(file::PATH).exists());
+        ws.accepted().accept(&ws.root, &shown).unwrap();
+        ws.ok(&ws.api, &["commit", "-qm", "lo que sea"]);
+    }
+}
+
+#[test]
+fn archivo_que_no_es_utf8_no_apaga_las_aceptadas() {
+    let shared = Shared::new(Some(TWENTY));
+    shared.open();
+    fs::write(
+        shared.root.join(file::PATH),
+        b"{\n  \"types\": [\"\xff\"]\n}",
+    )
+    .unwrap();
+    let broken = State::Broken {
+        accepted: rules(TWENTY),
+        line: 2,
+    };
+    assert_eq!(shared.open(), broken);
+}
+
+#[test]
+fn archivo_roto_al_abrir_se_acepta_desde_la_pantalla_sin_poder_rechazar() {
+    let (setup, root) = taller(Some("{,"));
+    let mut harness = setup.open(&root);
+    harness.run_steps(3);
+    fs::write(root.join(file::PATH), FORMAT).unwrap();
+    click(&mut harness, "Configurar");
+    click(&mut harness, "Reglas");
+    expect(&mut harness, "Las reglas cambiaron fuera de Configurar");
+    assert!(
+        has(&harness, "Las reglas cambiaron. Revisar"),
+        "{:#?}",
+        on_screen(&harness)
+    );
+    assert!(!has(&harness, "Rechazar"));
+    click(&mut harness, "Aceptar el cambio");
+    gone(&mut harness, "Las reglas cambiaron fuera de Configurar");
+    let state = accepted(&setup).read(&root).unwrap().state;
+    assert_eq!(state, State::InForce(rules(FORMAT)));
+}
+
+#[test]
+fn commit_con_un_mensaje_que_parte_con_numeral() {
+    let ws = Guarded::new(Some(r#"{"signature": "remove"}"#));
+    ws.stage(&ws.api, &["a"]);
+    ws.ok(&ws.api, &["commit", "-qm", "#12 cambia el total"]);
+    assert_eq!(last_message(&ws.api), "#12 cambia el total");
+
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "#12 cambia el total"]);
+    assert!(said.contains("Tu mensaje:  #12 cambia el total"), "{said}");
+}
+
+#[test]
+fn commit_sin_la_firma_conserva_lo_que_no_la_toca() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    let args = ["commit", "-qm", "fix: x", "-m", "#123", "-m", SIGNATURE];
+    ws.ok(&ws.api, &args);
+    assert_eq!(last_message(&ws.api), "fix: x\n\n#123");
+}
+
+/// Antes de cualquier commit de las pruebas. Un número chico Git lo toma por «ahora».
+const SINCE: u64 = 1_000_000_000;
+
+/// Lo que no cumple según la fila de un agente, desde siempre.
+fn row(ws: &Guarded, rules_text: &str) -> history::Checked {
+    let workspace = Workspace::open(&ws.root).unwrap();
+    history::review(&workspace, &rules(rules_text), SINCE)
+}
+
+#[test]
+fn commit_y_subida_de_una_rama_huerfana_no_son_los_primeros() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.api, &["switch", "-q", "--orphan", "release"]);
+    ws.stage(&ws.api, &["a", "b", "c"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    assert!(said.contains("la rama release está protegida"), "{said}");
+    assert!(said.contains("lleva 3 archivos"), "{said}");
+
+    plain(&ws.api, &["switch", "-q", "--orphan", "suelta"]);
+    unchecked(&ws.api, &["a", "b", "c"], "feat: huérfano");
+    let said = ws.rejected(&ws.api, &["push", "origin", "suelta"]);
+    assert!(said.contains("feat: huérfano: lleva 3 archivos"), "{said}");
+    let found = row(&ws, RULES);
+    assert!(
+        found.commits.iter().any(|c| c.subject == "feat: huérfano"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn subida_de_un_repo_nuevo_con_varias_ramas_permite_su_primer_commit() {
+    let ws = Guarded::new(Some(RULES));
+    fs::remove_dir_all(&ws.api).unwrap();
+    empty(&ws.api, &ws.dir.path().join("nuevo.git"));
+    // Antes de su primer commit no hay ramas: se permite en main y con varios archivos.
+    ws.stage(&ws.api, &["a", "b", "c"]);
+    ws.ok(&ws.api, &["commit", "-qm", "feat: inicial"]);
+    plain(&ws.api, &["branch", "release"]);
+    plain(&ws.api, &["switch", "-q", "-c", "trabajo"]);
+    ws.ok(
+        &ws.api,
+        &["push", "-q", "origin", "main", "release", "trabajo"],
+    );
+    assert_eq!(row(&ws, RULES).commits, []);
+}
+
+#[test]
+fn subida_de_notas_de_git_pasa() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.api, &["notes", "add", "-m", "una nota"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "refs/notes/commits"]);
+}
+
+#[test]
+fn subida_y_fila_leen_los_commits_sin_reemplazos() {
+    let ws = Guarded::new(Some(RULES));
+    unchecked(&ws.api, &["a"], "sin forma");
+    let bad = head(&ws.api);
+    let tree = format!("{bad}^{{tree}}");
+    let parent = format!("{bad}^");
+    let args = ["commit-tree", &tree, "-p", &parent, "-m", "feat: x"];
+    let good = text(&ws.api, &args);
+    plain(&ws.api, &["replace", &bad, &good]);
+    let said = ws.rejected(&ws.api, &["push", "origin", "trabajo"]);
+    assert!(said.contains("sin forma"), "{said}");
+    let found = row(&ws, RULES);
+    assert!(
+        found.commits.iter().any(|c| c.subject == "sin forma"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn commit_de_un_repo_que_es_submodulo_del_workspace_usa_sus_reglas() {
+    let text = r#"{"types": ["feat"], "repos": {"api": {"types": ["fix"]}}}"#;
+    let ws = Guarded::new(Some(text));
+    plain(&ws.root, &["init", "-q", "-b", "main"]);
+    fs::remove_dir_all(&ws.api).unwrap();
+    let remote = ws.root.parent().unwrap().join("api.git");
+    let url = remote.to_str().unwrap();
+    let allow = "protocol.file.allow=always";
+    plain(
+        &ws.root,
+        &["-c", allow, "submodule", "add", "-q", url, "api"],
+    );
+    ws.stage(&ws.api, &["a"]);
+    ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    ws.ok(&ws.api, &["commit", "-qm", "fix: x"]);
+
+    unchecked(&ws.api, &["b"], "feat: de api");
+    let found = row(&ws, text);
+    let commit = found.commits.iter().find(|c| c.subject == "feat: de api");
+    let member = commit.and_then(|c| c.member.as_deref());
+    assert_eq!(member, Some("api"), "{found:?}");
+}
+
+#[test]
+fn commit_sin_el_programa_ni_el_archivo_se_rechaza_si_habia_reglas_aceptadas() {
+    let ws = Guarded::new(Some(RULES));
+    ws.accepted().open(&ws.root).unwrap();
+    fs::remove_file(&ws.program).unwrap();
+    fs::remove_file(ws.root.join(file::PATH)).unwrap();
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    assert!(said.contains("Vuelve a abrir la terminal"), "{said}");
+    ws.rejected(&ws.api, &["push", "origin", "main:otra"]);
+    ws.accepted().erase().unwrap();
+    ws.ok(&ws.api, &["commit", "-qm", "lo que sea"]);
+}
+
+/// Deshace lo que la fila ofrece, después de `between`, y responde por qué no se pudo.
+fn undo_after(ws: &Guarded, between: impl FnOnce()) -> Vec<(String, Stopped)> {
+    let accepted = ws.accepted();
+    accepted.open(&ws.root).unwrap();
+    let cuts = undo_commits::review(&accepted, &ws.root, SINCE).cuts;
+    assert_eq!(cuts.len(), 1);
+    between();
+    undo_commits::undo(&accepted, &ws.root, SINCE, &cuts)
+}
+
+/// Un commit que no cumple en `trabajo`, encima de uno que sí y ya está subido.
+fn one_to_undo(ws: &Guarded) -> String {
+    unchecked(&ws.api, &["f"], "chore: base");
+    plain(&ws.api, &["push", "-q", "origin", "trabajo"]);
+    fs::write(ws.api.join("f"), "del commit").unwrap();
+    unchecked(&ws.api, &[], "sin forma");
+    head(&ws.api)
+}
+
+#[test]
+fn deshacer_no_toca_un_repo_con_conflictos_sin_resolver() {
+    let ws = Guarded::new(Some(RULES));
+    unchecked(&ws.api, &["g"], "chore: otro");
+    let tip = one_to_undo(&ws);
+    let stopped = undo_after(&ws, || {
+        fs::write(ws.api.join("f"), "guardado").unwrap();
+        plain(&ws.api, &["stash"]);
+        fs::write(ws.api.join("f"), "nuevo").unwrap();
+        plain(&ws.api, &["add", "f"]);
+        let popped = plain_command(&ws.api, &["stash", "pop"]).output().unwrap();
+        assert!(!popped.status.success());
+    });
+    // Sin `add`, el conflicto queda solo en el índice.
+    assert_eq!(stopped, [("api".to_owned(), Stopped::Unfinished)]);
+    assert_eq!(head(&ws.api), tip);
+}
+
+#[test]
+fn deshacer_no_toca_un_cherry_pick_sin_terminar_en_un_repo_reftable() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.api, &["refs", "migrate", "--ref-format=reftable"]);
+    let tip = one_to_undo(&ws);
+    let stopped = undo_after(&ws, || {
+        plain(&ws.api, &["switch", "-q", "-c", "lado", "HEAD~1"]);
+        fs::write(ws.api.join("f"), "del lado").unwrap();
+        plain(&ws.api, &["commit", "-qam", "chore: lado"]);
+        plain(&ws.api, &["switch", "-q", "trabajo"]);
+        let picked = plain_command(&ws.api, &["cherry-pick", "lado"]).output();
+        assert!(!picked.unwrap().status.success());
+        fs::write(ws.api.join("f"), "resuelto").unwrap();
+        plain(&ws.api, &["add", "f"]);
+    });
+    assert_eq!(stopped, [("api".to_owned(), Stopped::Unfinished)]);
+    assert_eq!(head(&ws.api), tip);
+}
+
+#[test]
+fn deshacer_no_se_ofrece_si_el_clon_no_trae_la_rama() {
+    let ws = Guarded::new(Some(RULES));
+    let remote = ws.root.parent().unwrap().join("api.git");
+    fs::remove_dir_all(&ws.api).unwrap();
+    let (url, to) = (remote.to_str().unwrap(), ws.api.to_str().unwrap());
+    plain(
+        &ws.root,
+        &["clone", "-q", "--single-branch", "-b", "main", url, to],
+    );
+    plain(&ws.api, &["switch", "-q", "-c", "trabajo"]);
+    unchecked(&ws.api, &["a"], "sin forma");
+    // Pudo subirse sin que la copia lo anote.
+    plain(&ws.api, &["push", "-q", "origin", "trabajo"]);
+    let found = row(&ws, RULES);
+    assert_eq!(found.cuts, []);
+    assert_eq!(found.commits[0].fate, Fate::Unknown);
+
+    // Sin remotos no hay adónde haberlo subido.
+    plain(&ws.api, &["remote", "remove", "origin"]);
+    assert_eq!(row(&ws, RULES).commits[0].fate, Fate::Undoable);
+}
+
+#[test]
+fn terminal_avisa_al_activar_las_reglas_con_un_git_anterior() {
+    let title = "Actualiza Git para usar las reglas";
+    let (setup, root) = taller(None);
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    click(&mut harness, "Configurar");
+    click(&mut harness, "Reglas");
+    click(&mut harness, "Activar reglas");
+    expect(&mut harness, title);
+    assert!(has(&harness, "Las reglas de este workspace lo necesitan."));
+    click(&mut harness, "Volver a revisar");
+    harness.run_steps(5);
+    assert!(has(&harness, title));
+    new_git(&setup);
+    click(&mut harness, "Volver a revisar");
+    gone(&mut harness, title);
+}
+
+#[test]
+fn terminal_avisa_al_aceptar_las_primeras_reglas_con_un_git_anterior() {
+    let (setup, root) = taller(None);
+    old_git(&setup);
+    let mut harness = setup.open(&root);
+    harness.run_steps(3);
+    fs::create_dir_all(root.join(".repodeck")).unwrap();
+    fs::write(root.join(file::PATH), FORMAT).unwrap();
+    click(&mut harness, "Configurar");
+    click(&mut harness, "Reglas");
+    click(&mut harness, "Aceptar el cambio");
+    expect(&mut harness, "Actualiza Git para usar las reglas");
 }
 
 /// Cuántas veces se mide cada commit.

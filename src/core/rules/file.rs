@@ -79,6 +79,23 @@ pub fn parse(text: &str) -> Result<Rules, Mistake> {
     Ok(rules.normalized())
 }
 
+/// El texto y las reglas de un archivo. Uno que no sea UTF-8 está mal escrito, como cualquier otro.
+pub fn decode(bytes: Vec<u8>) -> (String, Result<Rules, Mistake>) {
+    match String::from_utf8(bytes) {
+        Ok(text) => {
+            let rules = parse(&text);
+            (text, rules)
+        }
+        Err(err) => {
+            let valid = err.utf8_error().valid_up_to();
+            let bytes = err.into_bytes();
+            let line = bytes[..valid].iter().filter(|&&byte| byte == b'\n').count() + 1;
+            let text = String::from_utf8_lossy(&bytes).into_owned();
+            (text, Err(Mistake { line }))
+        }
+    }
+}
+
 /// Si el error de un archivo mal escrito es que falta una coma.
 pub fn misses_comma(text: &str) -> bool {
     let parsed = parse_to_ast(text, &CollectOptions::default(), &options());
