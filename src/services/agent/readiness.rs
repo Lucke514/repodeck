@@ -1,0 +1,205 @@
+//! Si un agente se puede usar: instalado, en una versión que sirve y con la sesión iniciada.
+//!
+//! Lo que escriben sus programas puede traer el correo de la cuenta. De la sesión solo se mira el
+//! código de salida y de la versión, el número: nada de ese texto sale de aquí.
+
+use rust_i18n::t;
+
+use crate::core::provider::Provider;
+use crate::services::guard;
+use crate::services::tools::{Failure, Output, Tool, Tools, probe};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    Ready,
+    /// Sin instalar.
+    Missing,
+    /// Sin sesión iniciada.
+    SignedOut,
+    Outdated {
+        found: [u32; 3],
+        needed: [u32; 3],
+    },
+    /// No se pudo comprobar.
+    Unknown(Reason),
+}
+
+/// Por qué no se pudo comprobar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason {
+    Slow,
+    /// Terminó con un código que no dice si hay sesión.
+    Code(i32),
+    /// Lo cerró una señal.
+    Stopped,
+    Shell,
+}
+
+impl Reason {
+    pub fn message(self) -> String {
+        match self {
+            Self::Slow => t!("readiness.slow"),
+            Self::Code(code) => t!("readiness.code", code = code),
+            Self::Stopped => t!("readiness.stopped"),
+            Self::Shell => t!("readiness.shell"),
+        }
+        .into_owned()
+    }
+}
+
+/// Corre el programa del agente, así que bloquea: se llama desde un `Task`.
+pub fn check(tools: &Tools, provider: Provider) -> Readiness {
+    check_against(tools, provider, minimum(provider))
+}
+
+/// La versión más antigua que sirve, si el agente pide una.
+fn minimum(provider: Provider) -> Option<[u32; 3]> {
+    match provider {
+        Provider::Claude => None,
+    }
+}
+
+/// Cómo preguntarle al programa si hay sesión: responde con su código de salida.
+fn session_question(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Claude => &["claude", "auth", "status"],
+    }
+}
+
+fn check_against(tools: &Tools, provider: Provider, needed: Option<[u32; 3]>) -> Readiness {
+    let version = match ask(tools, &probe(Tool::Agent(provider), false)) {
+        Ok(output) if output.ok() => version(&output.text()),
+        Ok(output) => return failed(&output),
+        Err(reason) => return Readiness::Unknown(reason),
+    };
+    let session = match ask(tools, session_question(provider)) {
+        Ok(output) if output.ok() => Readiness::Ready,
+        Ok(output) if output.code == Some(1) => Readiness::SignedOut,
+        Ok(output) => failed(&output),
+        Err(reason) => Readiness::Unknown(reason),
+    };
+    match (version, needed) {
+        // Sin sesión no sirve, sea cual sea su versión. Uno antiguo puede no entender la pregunta.
+        (Some(found), Some(needed)) if found < needed && session != Readiness::SignedOut => {
+            Readiness::Outdated { found, needed }
+        }
+        _ => session,
+    }
+}
+
+fn ask(tools: &Tools, argv: &[&str]) -> Result<Output, Reason> {
+    tools.run_brief(argv).map_err(|failure| match failure {
+        Failure::Silent | Failure::Dropped => Reason::Slow,
+        // Su texto es lo que escribió el shell: no se conserva.
+        Failure::Shell(_) => Reason::Shell,
+    })
+}
+
+/// Lo que dice un programa que no terminó bien.
+fn failed(output: &Output) -> Readiness {
+    if output.is_missing() {
+        return Readiness::Missing;
+    }
+    Readiness::Unknown(output.code.map_or(Reason::Stopped, Reason::Code))
+}
+
+/// El primer número de tres partes, como en `codex-cli 0.180.0`.
+fn version(text: &str) -> Option<[u32; 3]> {
+    text.split_whitespace().find_map(|word| {
+        let (major, minor, patch) = guard::dotted(word)?;
+        Some([major, minor, patch?])
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::services::tools::tests::{script, tools};
+
+    const EMAIL: &str = "persona@example.com";
+
+    /// Un `claude` de mentira que escribe el correo en las dos salidas, haga lo que haga.
+    fn claude(dir: &Path, version: &str, session: &str) {
+        script(
+            &dir.join("bin/claude"),
+            &format!(
+                "echo {EMAIL}; echo {EMAIL} >&2\n\
+                 case \"$*\" in\n\
+                 --version) {version} ;;\n\
+                 'auth status') {session} ;;\n\
+                 *) exit 2 ;;\n\
+                 esac"
+            ),
+        );
+    }
+
+    fn checked(tools: &Tools, needed: Option<[u32; 3]>) -> Readiness {
+        let readiness = check_against(tools, Provider::Claude, needed);
+        assert!(!format!("{readiness:?}").contains('@'), "{readiness:?}");
+        readiness
+    }
+
+    #[test]
+    fn only_the_exit_code_says_if_there_is_a_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        assert_eq!(checked(&tools, None), Readiness::Missing);
+        for (session, readiness) in [
+            ("exit 0", Readiness::Ready),
+            ("exit 1", Readiness::SignedOut),
+            ("exit 127", Readiness::Missing),
+            ("exit 3", Readiness::Unknown(Reason::Code(3))),
+            ("kill -9 $$", Readiness::Unknown(Reason::Stopped)),
+        ] {
+            claude(dir.path(), "echo '2.1.0 (Claude Code)'", session);
+            assert_eq!(checked(&tools, None), readiness, "{session}");
+        }
+        claude(dir.path(), "exit 4", "exit 0");
+        assert_eq!(checked(&tools, None), Readiness::Unknown(Reason::Code(4)));
+    }
+
+    #[test]
+    fn an_old_version_is_said_only_if_it_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let needed = [0, 180, 0];
+        let old = Readiness::Outdated {
+            found: [0, 179, 9],
+            needed,
+        };
+        for (said, readiness) in [
+            ("codex-cli 0.179.9", old),
+            ("codex-cli 0.180.0", Readiness::Ready),
+            ("codex-cli 1.0.0", Readiness::Ready),
+            ("codex-cli 0.1", Readiness::Ready),
+            ("sin número", Readiness::Ready),
+        ] {
+            claude(dir.path(), &format!("echo '{said}'"), "exit 0");
+            assert_eq!(checked(&tools, Some(needed)), readiness, "{said}");
+        }
+        for (session, readiness) in [("exit 1", Readiness::SignedOut), ("exit 2", old)] {
+            claude(dir.path(), "echo 'codex-cli 0.179.9'", session);
+            assert_eq!(checked(&tools, Some(needed)), readiness, "{session}");
+        }
+    }
+
+    #[test]
+    fn one_that_does_not_answer_is_unknown() {
+        let dir = tempfile::tempdir().unwrap();
+        // El límite es holgado, para que el arranque de un programa nuevo no lo agote.
+        tools(dir.path());
+        let shell = dir.path().join("bash").display().to_string();
+        let tools = Tools::new(shell, Duration::from_secs(2));
+        claude(dir.path(), "echo 2.1.0", "sleep 60");
+        assert_eq!(checked(&tools, None), Readiness::Unknown(Reason::Slow));
+    }
+
+    #[test]
+    fn a_shell_that_does_not_open_is_unknown() {
+        let tools = Tools::new("/no/existe/bash".into(), Duration::from_secs(20));
+        assert_eq!(checked(&tools, None), Readiness::Unknown(Reason::Shell));
+    }
+}

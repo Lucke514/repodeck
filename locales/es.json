@@ -427,6 +427,12 @@
     "shell": "No se pudo usar tu shell: %{err}",
     "how_to": "Se instala desde %{url}"
   },
+  "readiness": {
+    "slow": "No respondió a tiempo.",
+    "code": "Terminó con el código %{code}.",
+    "stopped": "Terminó antes de responder.",
+    "shell": "No se pudo abrir el shell."
+  },
   "git_gate": {
     "title_agent": "Actualiza Git para abrir un agente",
     "title_script": "Actualiza Git para correr el script",

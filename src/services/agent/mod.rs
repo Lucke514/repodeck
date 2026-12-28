@@ -9,6 +9,7 @@ mod ask;
 // Las pantallas no lo ven: usan la sesión común.
 pub(super) mod claude;
 mod options;
+pub mod readiness;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
