@@ -4,8 +4,10 @@ use std::fs;
 use std::time::Duration;
 
 use eframe::egui;
+use repodeck::core::provider::Provider;
 use repodeck::core::workspace::Workspace;
 
+use super::comun::agentes::{install, saved};
 use super::comun::reglas::real_git;
 use super::comun::taller::{Setup, asks, sample, talk};
 use super::comun::{Saved, click, expect, git, start_agent, wait};
@@ -283,4 +285,21 @@ fn the_agent_header_in_the_smallest_window() {
     screen.run_steps(3);
     screen.key_press(egui::Key::Enter);
     both(&mut screen, "TallerNoBorra", "sigue con web");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn choosing_the_agent() {
+    let _theme = usual();
+    let setup = Setup::new();
+    install(&setup);
+    let design = design(&setup);
+    fs::write(design.root.join("CLAUDE.md"), "reglas").unwrap();
+    let saved = saved(&design.root, Provider::Codex, "es");
+    let environment = setup.computer.environment();
+    let mut screen = open(&saved, Some(design.root), environment);
+    let workspace = "Recomendamos Codex: es el último que usaste en este workspace.";
+    shot(&mut screen, "AgentesInicio", workspace);
+    click(&mut screen, "Nuevo agente");
+    shot(&mut screen, "AgentesNuevo", "Codex, Recomendado");
 }

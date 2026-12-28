@@ -4,32 +4,52 @@
 use std::borrow::Cow;
 
 use eframe::egui::{
-    self, Align, Context, Id, Key, Layout, Modifiers, Response, RichText, TextEdit, Ui,
-    accesskit::Role,
+    self, Align, Context, Id, Key, Label, Layout, Modifiers, Response, RichText, TextEdit, Ui,
+    UiBuilder, accesskit::Role,
 };
 use rust_i18n::t;
 
 use super::{Desk, settings};
+use crate::core::conversations::Conversations;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
 use crate::core::git::RepoState;
 use crate::core::i18n;
 use crate::core::provider::Provider;
+use crate::core::recommendation::{Reason, Recommendation, State, recommend};
 use crate::features::action::{Action, AgentAction};
-use crate::services::agent::{Catalog, Options, Start, catalog, defaults, modes};
+use crate::services::agent::readiness::{Readiness, Statuses};
+use crate::services::agent::{Catalog, Catalogs, Options, Start, defaults, modes};
+use crate::services::tools::Tools;
+use crate::ui::icons::Icon;
 use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
+
+/// Lo que el formulario necesita saber de los agentes.
+pub struct Agents<'a> {
+    pub readiness: &'a Statuses,
+    pub catalogs: &'a mut Catalogs,
+    pub conversations: &'a Conversations,
+    pub tools: &'a Tools,
+}
+
+/// Con qué agente se empezaría, si alguno sirve, y cuál se recomienda.
+#[derive(Clone, Copy)]
+struct Pick {
+    agent: Option<Provider>,
+    recommended: Option<Recommendation>,
+}
 
 /// Lo que se va llenando.
 #[derive(Debug, Default)]
 pub struct Form {
     prompt: String,
-    /// Con qué agente se empieza.
+    /// El que eligió la persona. Sin elección, se sigue la recomendación.
+    chosen: Option<Provider>,
+    /// De cuál son los ajustes.
     provider: Provider,
     repo: Option<String>,
     options: Options,
-    /// Los modelos de ese agente.
-    catalog: Catalog,
     /// Lo que rige si no se elige otra cosa.
     defaults: Options,
     /// La ventana ya le dio el foco al pedido.
@@ -42,10 +62,31 @@ impl Form {
         Self {
             provider,
             repo,
-            catalog: catalog(provider),
             defaults: defaults(provider, &desk.workspace.root),
             ..Self::default()
         }
+    }
+
+    /// Pone el formulario en el agente que corresponde ahora. Los ajustes de otro no quedan.
+    fn follow(&mut self, ctx: &Context, desk: &Desk, agents: &mut Agents<'_>) -> Pick {
+        let folder = self.repo.as_deref().map(|repo| desk.place(Some(repo)).cwd);
+        let state = |provider| agents.readiness.state(provider);
+        let root = &desk.workspace.root;
+        let recommended = recommend(agents.conversations, root, folder.as_deref(), state);
+        // Lo que eligió se respeta, mientras se pueda abrir.
+        let chosen = self
+            .chosen
+            .filter(|chosen| state(*chosen) != State::Unavailable);
+        let agent = chosen.or(recommended.map(|recommended| recommended.provider));
+        if let Some(agent) = agent {
+            if agent != self.provider {
+                self.provider = agent;
+                self.options = Options::default();
+                self.defaults = defaults(agent, root);
+            }
+            agents.catalogs.load(ctx, agents.tools, agent);
+        }
+        Pick { agent, recommended }
     }
 
     #[expect(
@@ -63,6 +104,8 @@ impl Form {
             options: std::mem::take(&mut self.options),
             start: Start::New(std::mem::take(&mut self.prompt)),
         }));
+        // El siguiente parte de la recomendación.
+        self.chosen = None;
     }
 
     fn prompt(&mut self, ui: &mut Ui, id: &'static str, hint: &str) -> Response {
@@ -95,17 +138,17 @@ impl Form {
         })
     }
 
-    fn model(&mut self, ui: &mut Ui, width: f32) -> Response {
-        let shown = self.model_name();
+    fn model(&mut self, ui: &mut Ui, catalog: &Catalog, width: f32) -> Response {
+        let shown = self.model_name(catalog);
         style::list(ui, "modelo", Closed::Field(width), shown, |ui| {
-            self.models(ui);
+            self.models(ui, catalog);
         })
     }
 
-    fn effort(&mut self, ui: &mut Ui, width: f32) -> Response {
+    fn effort(&mut self, ui: &mut Ui, catalog: &Catalog, width: f32) -> Response {
         let shown = self.effort_name();
         style::list(ui, "esfuerzo", Closed::Field(width), shown, |ui| {
-            self.efforts(ui);
+            self.efforts(ui, catalog);
         })
     }
 
@@ -117,7 +160,7 @@ impl Form {
     }
 
     /// El modelo, el esfuerzo y los permisos en una sola lista, que cerrada los resume.
-    fn all(&mut self, ui: &mut Ui, width: f32) -> Response {
+    fn all(&mut self, ui: &mut Ui, catalog: &Catalog, width: f32) -> Response {
         let Options {
             model,
             effort,
@@ -126,7 +169,7 @@ impl Form {
         let known = [
             model
                 .as_deref()
-                .map(|id| settings::model(self.provider, &self.catalog, id)),
+                .map(|id| settings::model(self.provider, catalog, id)),
             effort.map(|effort| {
                 let effort = settings::effort(effort).to_lowercase();
                 t!("agent.effort", effort = effort).into_owned()
@@ -141,35 +184,40 @@ impl Form {
         style::list(ui, "ajustes", Closed::Several(width), shown, |ui| {
             ui.set_min_width(260.0);
             ui.label(t!("settings.model"));
-            self.models(ui);
+            self.models(ui, catalog);
             ui.separator();
             ui.label(t!("settings.effort_title"));
-            self.efforts(ui);
+            self.efforts(ui, catalog);
             ui.separator();
             ui.label(t!("settings.mode_title"));
             self.modes(ui);
         })
     }
 
-    fn models(&mut self, ui: &mut Ui) {
-        let default = usual(self.default_model());
-        let options: Vec<_> = self
-            .catalog
+    fn models(&mut self, ui: &mut Ui, catalog: &Catalog) {
+        let default = usual(self.default_model(catalog));
+        let options: Vec<_> = catalog
             .models
             .iter()
             .map(|model| {
-                let name = settings::model(self.provider, &self.catalog, &model.id);
+                let name = settings::model(self.provider, catalog, &model.id);
                 (model.id.clone(), name)
             })
             .collect();
+        let before = self.options.model.clone();
         pick(ui, &mut self.options.model, &options, &default);
+        if self.options.model != before {
+            // El esfuerzo elegido puede no servir con este.
+            let offered = catalog.efforts(self.provider, self.options.model.as_deref());
+            let accepted = |effort: &_| offered.contains(effort);
+            self.options.effort = self.options.effort.filter(accepted);
+        }
     }
 
-    fn efforts(&mut self, ui: &mut Ui) {
+    fn efforts(&mut self, ui: &mut Ui, catalog: &Catalog) {
         let default = usual(self.defaults.effort.map(settings::effort));
         let chosen = self.options.model.as_deref();
-        let options: Vec<_> = self
-            .catalog
+        let options: Vec<_> = catalog
             .efforts(self.provider, chosen)
             .into_iter()
             .map(|effort| (effort, settings::effort(effort)))
@@ -187,15 +235,15 @@ impl Form {
     }
 
     /// El modelo que define el workspace, con su nombre.
-    fn default_model(&self) -> Option<String> {
+    fn default_model(&self, catalog: &Catalog) -> Option<String> {
         let id = self.defaults.model.as_deref()?;
-        Some(settings::model(self.provider, &self.catalog, id))
+        Some(settings::model(self.provider, catalog, id))
     }
 
-    fn model_name(&self) -> String {
-        let default = || usual(self.default_model()).into_owned();
+    fn model_name(&self, catalog: &Catalog) -> String {
+        let default = || usual(self.default_model(catalog)).into_owned();
         let chosen = self.options.model.as_deref();
-        let name = |id| settings::model(self.provider, &self.catalog, id);
+        let name = |id| settings::model(self.provider, catalog, id);
         chosen.map_or_else(default, name)
     }
 
@@ -215,6 +263,184 @@ impl Form {
             None => t!("new_agent.usual_mode"),
         }
     }
+
+    /// Los tres agentes a la vista, con su estado.
+    fn agent_cards(&mut self, ui: &mut Ui, readiness: &Statuses, pick: Pick) {
+        const GAP: f32 = 6.0;
+        const LEAST: f32 = 170.0;
+        let width = ((ui.available_width() - 2.0 * GAP) / 3.0)
+            .floor()
+            .max(LEAST);
+        let label = ui.label(style::strong(t!("new_agent.agent")));
+        let group = UiBuilder::new().accessibility_role(Role::RadioGroup);
+        ui.scope_builder(group, |ui| {
+            ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+                node.push_labelled_by(label.id.accesskit_id());
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = GAP;
+                for provider in Provider::ALL {
+                    let recommended = pick.recommended.map(|it| it.provider) == Some(provider);
+                    let state = status(readiness.of(provider), recommended);
+                    let on = pick.agent == Some(provider);
+                    let enabled = readiness.state(provider) != State::Unavailable;
+                    let card = style::state_card(ui, width, on, enabled, provider.name(), &state);
+                    if card.clicked() {
+                        self.chosen = Some(provider);
+                    }
+                }
+            });
+        });
+    }
+
+    /// Los agentes en una lista.
+    fn agent_list(
+        &mut self,
+        ui: &mut Ui,
+        readiness: &Statuses,
+        pick: Pick,
+        width: f32,
+    ) -> Response {
+        let shown = match pick.agent {
+            Some(agent) => agent.name().to_owned(),
+            None => t!("new_agent.agent").into_owned(),
+        };
+        style::list(ui, "agente", Closed::Field(width), shown, |ui| {
+            for provider in Provider::ALL {
+                let enabled = readiness.state(provider) != State::Unavailable;
+                let text = match enabled {
+                    true => provider.name().to_owned(),
+                    false => {
+                        let state = status(readiness.of(provider), false);
+                        format!("{}, {state}", provider.name())
+                    }
+                };
+                let on = pick.agent == Some(provider);
+                let option = egui::Button::selectable(on, text);
+                if ui.add_enabled(enabled, option).clicked() {
+                    self.chosen = Some(provider);
+                }
+            }
+        })
+    }
+
+    /// Por qué está elegido ese agente, o qué pasa con él. En la ventana el agente ya se ve, y en
+    /// el inicio (`named`) la frase lo nombra.
+    fn explain(&self, ui: &mut Ui, readiness: &Statuses, pick: Pick, named: bool) {
+        let Some(agent) = pick.agent else {
+            warn(ui, t!("new_agent.none_ready"));
+            return;
+        };
+        let name = agent.name();
+        let found = readiness.of(agent);
+        if matches!(found, Some(Readiness::Unknown(_))) {
+            warn(ui, t!("new_agent.unchecked", agent = name));
+        } else if self.chosen == Some(agent) {
+            ui.label(t!("new_agent.chosen", agent = name));
+        } else if let Some(recommended) = pick.recommended {
+            let group = if named { "recommend" } else { "reason" };
+            let key = match recommended.reason {
+                Reason::Repo => "repo",
+                Reason::Workspace => "workspace",
+                Reason::Order => "order",
+            };
+            let repo = self.repo.as_deref().unwrap_or_default();
+            let text = t!(format!("new_agent.{group}.{key}"));
+            ui.label(text.replace("%{agent}", name).replace("%{repo}", repo));
+        }
+        if let Some(Readiness::Outdated { found, needed }) = found {
+            let (found, needed) = (dotted(found), dotted(needed));
+            warn(ui, t!("new_agent.outdated", found = found, needed = needed));
+        }
+    }
+}
+
+fn dotted(version: [u32; 3]) -> String {
+    version.map(|part| part.to_string()).join(".")
+}
+
+fn warn(ui: &mut Ui, text: Cow<'_, str>) {
+    ui.label(RichText::new(text).color(colors().warn));
+}
+
+/// El renglón de un agente en el selector.
+fn status(readiness: Option<Readiness>, recommended: bool) -> Cow<'static, str> {
+    match readiness {
+        None => t!("new_agent.state.checking"),
+        Some(Readiness::Missing) => t!("new_agent.state.missing"),
+        Some(Readiness::SignedOut) => t!("new_agent.state.signed_out"),
+        Some(Readiness::Unknown(_)) => t!("new_agent.state.unknown"),
+        Some(Readiness::Ready | Readiness::Outdated { .. }) if recommended => {
+            t!("new_agent.state.recommended")
+        }
+        Some(Readiness::Ready | Readiness::Outdated { .. }) => t!("new_agent.state.ready"),
+    }
+}
+
+/// Lo que falta para usar los demás, con el botón para resolverlo. Responde dónde quedó el botón
+/// si la persona lo pulsa. Sin ninguno listo no aparece: ya lo dice el formulario.
+fn unavailable(ui: &mut Ui, readiness: &Statuses, pick: Pick) -> Option<Id> {
+    pick.agent?;
+    let lacking = |lack| {
+        let agents = Provider::ALL.into_iter();
+        let names: Vec<_> = agents
+            .filter(|agent| readiness.of(*agent) == Some(lack))
+            .map(Provider::name)
+            .collect();
+        let count = names.len();
+        let joined = match names[..] {
+            [first, second] => t!("new_agent.and", first = first, second = second).into_owned(),
+            _ => names.concat(),
+        };
+        (count, joined)
+    };
+    let (missing, install) = lacking(Readiness::Missing);
+    let (signed_out, sign_in) = lacking(Readiness::SignedOut);
+    let text = match (missing, signed_out) {
+        (0, 0) => return None,
+        (count, 0) => i18n::count("new_agent.install", count).replace("%{names}", &install),
+        (0, count) => i18n::count("new_agent.sign_in", count).replace("%{names}", &sign_in),
+        _ => t!(
+            "new_agent.install_or_sign_in",
+            install = install,
+            sign_in = sign_in
+        )
+        .into_owned(),
+    };
+    let open = t!("new_agent.open_settings");
+    let room = style::width_of(ui, &[&open]);
+    let content = |ui: &mut Ui| {
+        ui.label(text);
+    };
+    style::entry(ui, room, content, |ui| {
+        let button = style::secondary(ui, open);
+        button.clicked().then_some(button.id)
+    })
+}
+
+/// El aviso de que Codex y Antigravity no reciben el `CLAUDE.md` del workspace.
+fn claude_md(ui: &mut Ui, desk: &Desk, pick: Pick) {
+    let Some(agent) = pick.agent.filter(|agent| *agent != Provider::Claude) else {
+        return;
+    };
+    if !desk.has_claude_md {
+        return;
+    }
+    ui.horizontal_top(|ui| {
+        Icon::Document.show(ui);
+        let text = t!("new_agent.no_claude_md", agent = agent.name());
+        ui.add(Label::new(text).wrap());
+    });
+}
+
+/// Un control de la ventana con su nombre arriba.
+fn labeled(ui: &mut Ui, width: f32, name: Cow<'_, str>, control: impl FnOnce(&mut Ui) -> Response) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let label = ui.label(style::strong(name));
+        control(ui).labelled_by(label.id);
+    });
 }
 
 /// Lo que rige sin elegir nada: lo del workspace o lo de la persona.
@@ -238,73 +464,97 @@ fn pick<T: Clone + PartialEq>(
     }
 }
 
-/// Uno de los ajustes del formulario, del ancho que se le dé.
-type Control = fn(&mut Form, &mut Ui, &Desk, f32) -> Response;
-
 /// La ventana. Responde `true` cuando hay que cerrarla.
-pub fn dialog(ctx: &Context, form: &mut Form, desk: &Desk, actions: &mut Vec<Action>) -> bool {
+pub fn dialog(
+    ctx: &Context,
+    form: &mut Form,
+    desk: &Desk,
+    mut agents: Agents<'_>,
+    actions: &mut Vec<Action>,
+) -> bool {
     let modal = style::modal(ctx, "nuevo-agente", 640.0, |ui| {
         ui.spacing_mut().item_spacing.y = 14.0;
-        ui.label(
-            RichText::new(t!("work.new_agent"))
-                .size(22.0)
-                .color(colors().strong),
-        );
-        let prompt = ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            let label = ui.label(style::strong(t!("new_agent.what")));
-            form.prompt(ui, "pedido", &t!("new_agent.example"))
-                .labelled_by(label.id)
-        });
-        let prompt = prompt.inner;
-        // El foco parte en el pedido, una sola vez.
-        if prompt.has_focus() {
-            form.is_ready = true;
-        } else if !form.is_ready {
-            prompt.request_focus();
-        }
-        let width = (ui.available_width() - 14.0) / 2.0;
-        let mut row = |controls: [(Cow<'_, str>, Control); 2]| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                for (name, control) in controls {
-                    ui.vertical(|ui| {
-                        ui.set_width(width);
-                        ui.spacing_mut().item_spacing.y = 6.0;
-                        let label = ui.label(style::strong(name));
-                        control(form, ui, desk, width).labelled_by(label.id);
-                    });
-                }
-            });
-        };
-        row([
-            (t!("new_agent.where"), Form::place),
-            (t!("settings.model"), |form, ui, _, width| {
-                form.model(ui, width)
-            }),
-        ]);
-        row([
-            (t!("settings.effort_title"), |form, ui, _, width| {
-                form.effort(ui, width)
-            }),
-            (t!("settings.mode_title"), |form, ui, _, width| {
-                form.mode(ui, width)
-            }),
-        ]);
-        let note = i18n::count("new_agent.note", desk.workspace.repos.len());
-        ui.label(note.replace("%{agent}", form.provider.short_name()));
+        // En una ventana baja se desplaza lo de arriba: los botones quedan siempre a la vista.
+        let room = ui.ctx().content_rect().height() - 144.0;
+        let (pick, mut open_settings) = egui::ScrollArea::vertical()
+            .max_height(room)
+            // Sin esto, una ventana recién abierta se queda con un alto menor.
+            .min_scrolled_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| dialog_form(ui, form, desk, &mut agents))
+            .inner;
         ui.add_space(8.0);
-        let (mut start, mut cancel) = (submitted(ui), false);
+        let can_start = pick.agent.is_some();
+        let (mut start, mut cancel) = (submitted(ui) && can_start, false);
         style::trailing(ui, |ui| {
-            start |= style::primary(ui, true, t!("new_agent.start")).clicked();
+            if !can_start {
+                open_settings |= style::primary(ui, true, t!("new_agent.open_settings")).clicked();
+            }
+            start |= style::primary(ui, can_start, t!("new_agent.start")).clicked();
             cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
         });
         if start {
             form.start(desk, actions);
         }
-        start || cancel
+        if open_settings {
+            actions.push(Action::OpenSettings(None));
+        }
+        start || cancel || open_settings
     });
     modal.inner || modal.should_close()
+}
+
+/// Lo que va sobre los botones de la ventana. Responde además si pidieron abrir Ajustes.
+fn dialog_form(ui: &mut Ui, form: &mut Form, desk: &Desk, agents: &mut Agents<'_>) -> (Pick, bool) {
+    ui.spacing_mut().item_spacing.y = 14.0;
+    ui.label(
+        RichText::new(t!("work.new_agent"))
+            .size(22.0)
+            .color(colors().strong),
+    );
+    let prompt = ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        let label = ui.label(style::strong(t!("new_agent.what")));
+        form.prompt(ui, "pedido", &t!("new_agent.example"))
+            .labelled_by(label.id)
+    });
+    let prompt = prompt.inner;
+    // El foco parte en el pedido, una sola vez.
+    if prompt.has_focus() {
+        form.is_ready = true;
+    } else if !form.is_ready {
+        prompt.request_focus();
+    }
+    let width = ui.available_width();
+    labeled(ui, width, t!("new_agent.where"), |ui| {
+        form.place(ui, desk, width)
+    });
+    // Después del repo, que cambia la recomendación.
+    let pick = form.follow(ui.ctx(), desk, agents);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        form.agent_cards(ui, agents.readiness, pick);
+    });
+    let pick = form.follow(ui.ctx(), desk, agents);
+    form.explain(ui, agents.readiness, pick, false);
+    let open_settings = unavailable(ui, agents.readiness, pick).is_some();
+    let width = (ui.available_width() - 28.0) / 3.0;
+    let catalog = agents.catalogs.of(form.provider);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 14.0;
+        labeled(ui, width, t!("settings.model"), |ui| {
+            form.model(ui, catalog, width)
+        });
+        labeled(ui, width, t!("settings.effort_title"), |ui| {
+            form.effort(ui, catalog, width)
+        });
+        labeled(ui, width, t!("settings.mode_title"), |ui| {
+            form.mode(ui, width)
+        });
+    });
+    claude_md(ui, desk, pick);
+    ui.label(t!("new_agent.note"));
+    (pick, open_settings)
 }
 
 /// Ctrl o Cmd con Enter, desde cualquier parte de la ventana.
@@ -313,23 +563,18 @@ fn submitted(ui: &Ui) -> bool {
 }
 
 /// Lo que se ve en un workspace cuando no hay nada elegido.
-pub fn start_view<'a>(
-    ui: &mut Ui,
-    desk: &mut Desk,
-    last: impl Iterator<Item = &'a Conversation>,
-    actions: &mut Vec<Action>,
-) {
+pub fn start_view(ui: &mut Ui, desk: &mut Desk, mut agents: Agents<'_>, actions: &mut Vec<Action>) {
     // El formulario es del workspace: se aparta mientras se dibuja, que también lo lee.
     let mut form = std::mem::take(&mut desk.form);
-    start_form(ui, &mut form, desk, last, actions);
+    start_form(ui, &mut form, desk, &mut agents, actions);
     desk.form = form;
 }
 
-fn start_form<'a>(
+fn start_form(
     ui: &mut Ui,
     form: &mut Form,
     desk: &Desk,
-    last: impl Iterator<Item = &'a Conversation>,
+    agents: &mut Agents<'_>,
     actions: &mut Vec<Action>,
 ) {
     egui::ScrollArea::vertical().show(ui, |ui| {
@@ -346,29 +591,8 @@ fn start_form<'a>(
                     ui.label(t!("new_agent.none_open"));
                 }
                 ui.add_space(12.0);
-                style::card(ui, |ui| {
-                    let hint = t!("new_agent.hint", agent = form.provider.short_name());
-                    let prompt = form.prompt(ui, "pedido-inicio", &hint);
-                    style::name(&prompt, Role::MultilineTextInput, &t!("new_agent.what"));
-                    let start = t!("new_agent.start");
-                    let room = style::width_of(ui, &[&start]);
-                    let lists = |ui: &mut Ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            let place = form.place(ui, desk, 210.0);
-                            style::name(&place, Role::ComboBox, &t!("new_agent.where"));
-                            let settings = form.all(ui, 210.0);
-                            style::name(&settings, Role::ComboBox, &t!("new_agent.settings"));
-                        });
-                    };
-                    let start = style::entry(ui, room, lists, |ui| {
-                        style::primary(ui, true, start.clone()).clicked()
-                    });
-                    // Con una ventana encima, el atajo es de ella.
-                    let alone = ui.memory(|memory| memory.top_modal_layer().is_none());
-                    if start || (alone && submitted(ui)) {
-                        form.start(desk, actions);
-                    }
-                });
+                style::card(ui, |ui| start_card(ui, form, desk, agents, actions));
+                let last = agents.conversations.of_workspace(&desk.workspace.root);
                 let last: Vec<_> = last.take(3).collect();
                 if last.is_empty() {
                     return;
@@ -386,6 +610,57 @@ fn start_form<'a>(
                 });
             });
     });
+}
+
+fn start_card(
+    ui: &mut Ui,
+    form: &mut Form,
+    desk: &Desk,
+    agents: &mut Agents<'_>,
+    actions: &mut Vec<Action>,
+) {
+    let prompt = form.prompt(ui, "pedido-inicio", &t!("new_agent.hint"));
+    style::name(&prompt, Role::MultilineTextInput, &t!("new_agent.what"));
+    let can_start = form.follow(ui.ctx(), desk, agents).agent.is_some();
+    let start = t!("new_agent.start");
+    let open = t!("new_agent.open_settings");
+    let buttons: &[&str] = match can_start {
+        true => &[&start],
+        false => &[&start, &open],
+    };
+    let room = style::width_of(ui, buttons);
+    let lists = |ui: &mut Ui| {
+        ui.horizontal_wrapped(|ui| {
+            let place = form.place(ui, desk, 190.0);
+            style::name(&place, Role::ComboBox, &t!("new_agent.where"));
+            let pick = form.follow(ui.ctx(), desk, agents);
+            let agent = form.agent_list(ui, agents.readiness, pick, 150.0);
+            style::name(&agent, Role::ComboBox, &t!("new_agent.agent"));
+            form.follow(ui.ctx(), desk, agents);
+            let catalog = agents.catalogs.of(form.provider);
+            let settings = form.all(ui, catalog, 200.0);
+            style::name(&settings, Role::ComboBox, &t!("new_agent.settings"));
+        });
+    };
+    let (start, mut settings) = style::entry(ui, room, lists, |ui| {
+        let start = style::primary(ui, can_start, start.clone()).clicked();
+        let settings = (!can_start)
+            .then(|| style::primary(ui, true, open.clone()))
+            .and_then(|button| button.clicked().then_some(button.id));
+        (start, settings)
+    });
+    let pick = form.follow(ui.ctx(), desk, agents);
+    form.explain(ui, agents.readiness, pick, true);
+    settings = settings.or(unavailable(ui, agents.readiness, pick));
+    claude_md(ui, desk, pick);
+    // Con una ventana encima, el atajo es de ella.
+    let alone = ui.memory(|memory| memory.top_modal_layer().is_none());
+    if start || (alone && submitted(ui) && pick.agent.is_some()) {
+        form.start(desk, actions);
+    }
+    if let Some(button) = settings {
+        actions.push(Action::OpenSettings(Some(button)));
+    }
 }
 
 /// Una conversación que se puede retomar o quitar de la lista.
@@ -410,7 +685,7 @@ pub fn conversation_row(
                     },
                 }));
             }
-            let forget = crate::ui::icons::Icon::Close.button(ui, &t!("agent.forget"));
+            let forget = Icon::Close.button(ui, &t!("agent.forget"));
             if forget.clicked() {
                 actions.push(Action::Agent(AgentAction::ForgetConversation(
                     conversation.id.clone(),
@@ -422,7 +697,7 @@ pub fn conversation_row(
             ui.label(conversation.provider.name());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let title = style::strong(&conversation.title);
-                ui.add(egui::Label::new(title).truncate());
+                ui.add(Label::new(title).truncate());
             });
         });
     });

@@ -3,11 +3,14 @@
 //! Lo que escriben sus programas puede traer el correo de la cuenta. De la sesión solo se mira el
 //! código de salida y de la versión, el número: nada de ese texto sale de aquí.
 
+use eframe::egui::Context;
 use rust_i18n::t;
 
 use super::{antigravity, codex};
 use crate::core::provider::Provider;
+use crate::core::recommendation::State;
 use crate::services::guard;
+use crate::services::task::Task;
 use crate::services::tools::{Failure, Output, Tool, Tools, probe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +48,49 @@ impl Reason {
             Self::Shell => t!("readiness.shell"),
         }
         .into_owned()
+    }
+}
+
+/// Lo último que se supo de cada agente, que se comprueba en segundo plano.
+#[derive(Debug, Default)]
+pub struct Statuses {
+    answers: [Option<Readiness>; Provider::ALL.len()],
+    asking: [Task<Readiness>; Provider::ALL.len()],
+}
+
+impl Statuses {
+    /// Vuelve a comprobar los tres a la vez. Del que ya se está preguntando no se pregunta de
+    /// nuevo, y la respuesta anterior vale hasta que llegue la otra.
+    pub fn check(&mut self, ctx: &Context, tools: &Tools) {
+        for (provider, task) in Provider::ALL.into_iter().zip(&mut self.asking) {
+            if !task.is_running() {
+                let tools = tools.clone();
+                *task = Task::spawn(ctx, move || check(&tools, provider));
+            }
+        }
+    }
+
+    pub fn poll(&mut self) {
+        for (answer, task) in self.answers.iter_mut().zip(&mut self.asking) {
+            if let Some(read) = task.poll() {
+                *answer = Some(read);
+            }
+        }
+    }
+
+    /// Nada, mientras no haya una primera respuesta.
+    pub fn of(&self, provider: Provider) -> Option<Readiness> {
+        self.answers[provider as usize]
+    }
+
+    /// Lo que la recomendación necesita saber. Uno antiguo se puede abrir.
+    pub fn state(&self, provider: Provider) -> State {
+        match self.of(provider) {
+            None => State::Checking,
+            Some(Readiness::Ready | Readiness::Outdated { .. }) => State::Ready,
+            Some(Readiness::Unknown(_)) => State::Unknown,
+            Some(Readiness::Missing | Readiness::SignedOut) => State::Unavailable,
+        }
     }
 }
 

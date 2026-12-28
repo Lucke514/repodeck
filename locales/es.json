@@ -1324,14 +1324,11 @@
     "title": "¿En qué trabajamos?",
     "none_open": "No hay agentes abiertos en este workspace.",
     "what": "¿Qué quieres que haga?",
-    "hint": "Cuéntale a %{agent} qué necesitas",
+    "hint": "Cuéntale qué necesitas",
     "example": "Agrega el campo moneda a los pedidos y muéstralo en la web",
     "settings": "Modelo, esfuerzo y permisos",
-    "usual_settings": "Los ajustes de siempre",
-    "note": {
-      "one": "Puedes dejar el pedido vacío y escribirlo en la sesión. En todo el workspace, %{agent} ve %{count} repo.",
-      "other": "Puedes dejar el pedido vacío y escribirlo en la sesión. En todo el workspace, %{agent} ve los %{count} repos."
-    },
+    "usual_settings": "El modelo de siempre",
+    "note": "Puedes dejar el pedido vacío y escribirlo en la sesión.",
     "where": "Dónde trabaja",
     "whole": "Todo el workspace",
     "from_workspace": "%{name}, el del workspace",
@@ -1339,7 +1336,42 @@
     "start": "Empezar",
     "resume": "O retoma una conversación",
     "usual_mode": "Los de siempre",
-    "from_workspace_mode": "%{name}, los del workspace"
+    "from_workspace_mode": "%{name}, los del workspace",
+    "agent": "Agente",
+    "state": {
+      "checking": "Comprobando",
+      "ready": "Listo",
+      "recommended": "Recomendado",
+      "missing": "No está instalado",
+      "signed_out": "Sin sesión",
+      "unknown": "No se pudo comprobar"
+    },
+    "reason": {
+      "repo": "Es el último que usaste en %{repo}.",
+      "workspace": "Es el último que usaste en este workspace.",
+      "order": "Es el primero disponible."
+    },
+    "recommend": {
+      "repo": "Recomendamos %{agent}: es el último que usaste en %{repo}.",
+      "workspace": "Recomendamos %{agent}: es el último que usaste en este workspace.",
+      "order": "Recomendamos %{agent}: es el primero disponible."
+    },
+    "chosen": "Elegiste %{agent}. Si cambias de repo, lo mantenemos.",
+    "none_ready": "Ningún agente está listo. Inicia sesión en uno para empezar.",
+    "unchecked": "%{agent} no respondió. Puedes abrirlo igual: si falta la sesión, te la pedirá en su terminal.",
+    "outdated": "Tienes la %{found}. Desde la %{needed} te mostramos su estado.",
+    "install": {
+      "one": "Instala %{names} para usarlo.",
+      "other": "Instala %{names} para usarlos."
+    },
+    "sign_in": {
+      "one": "Inicia sesión en %{names} para usarlo.",
+      "other": "Inicia sesión en %{names} para usarlos."
+    },
+    "install_or_sign_in": "Instala %{install} o inicia sesión en %{sign_in} para usarlos.",
+    "and": "%{first} y %{second}",
+    "open_settings": "Abrir Ajustes",
+    "no_claude_md": "No recibe el CLAUDE.md de este workspace. %{agent} lee sus propias instrucciones, como AGENTS.md."
   },
   "dates": {
     "today": "hoy",

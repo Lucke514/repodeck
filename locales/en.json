@@ -1324,14 +1324,11 @@
     "title": "What are we working on?",
     "none_open": "There are no open agents in this workspace.",
     "what": "What do you want it to do?",
-    "hint": "Tell %{agent} what you need",
+    "hint": "Say what you need",
     "example": "Add the currency field to orders and show it on the web",
     "settings": "Model, effort and permissions",
-    "usual_settings": "The usual settings",
-    "note": {
-      "one": "You can leave the request empty and write it in the session. In the whole workspace, %{agent} sees %{count} repo.",
-      "other": "You can leave the request empty and write it in the session. In the whole workspace, %{agent} sees all %{count} repos."
-    },
+    "usual_settings": "The usual model",
+    "note": "You can leave the prompt empty and write it in the session.",
     "where": "Where it works",
     "whole": "The whole workspace",
     "from_workspace": "%{name}, from the workspace",
@@ -1339,7 +1336,42 @@
     "start": "Start",
     "resume": "Or resume a conversation",
     "usual_mode": "Your default",
-    "from_workspace_mode": "%{name}, from the workspace"
+    "from_workspace_mode": "%{name}, from the workspace",
+    "agent": "Agent",
+    "state": {
+      "checking": "Checking",
+      "ready": "Ready",
+      "recommended": "Recommended",
+      "missing": "Not installed",
+      "signed_out": "Not signed in",
+      "unknown": "Couldn't check"
+    },
+    "reason": {
+      "repo": "It's the last one you used in %{repo}.",
+      "workspace": "It's the last one you used in this workspace.",
+      "order": "It's the first one available."
+    },
+    "recommend": {
+      "repo": "We recommend %{agent}: it's the last one you used in %{repo}.",
+      "workspace": "We recommend %{agent}: it's the last one you used in this workspace.",
+      "order": "We recommend %{agent}: it's the first one available."
+    },
+    "chosen": "You picked %{agent}. We'll keep it if you change repos.",
+    "none_ready": "No agent is ready. Sign in to one to get started.",
+    "unchecked": "%{agent} didn't respond. You can still open it: if you need to sign in, it will ask in its terminal.",
+    "outdated": "You have %{found}. From %{needed} on, we show its state.",
+    "install": {
+      "one": "Install %{names} to use it.",
+      "other": "Install %{names} to use them."
+    },
+    "sign_in": {
+      "one": "Sign in to %{names} to use it.",
+      "other": "Sign in to %{names} to use them."
+    },
+    "install_or_sign_in": "Install %{install} or sign in to %{sign_in} to use them.",
+    "and": "%{first} and %{second}",
+    "open_settings": "Open Settings",
+    "no_claude_md": "It doesn't get this workspace's CLAUDE.md. %{agent} reads its own instructions, such as AGENTS.md."
   },
   "dates": {
     "today": "today",

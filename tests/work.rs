@@ -1344,8 +1344,11 @@ fn nombra_al_agente_en_la_fila_y_la_cabecera_y_pide_en_su_terminal() {
         expect(&mut harness, &format!("{title}. {name}, trabajando, api"));
         assert!(!has(&harness, &permission));
 
-        // Junto a uno de Claude Code, solo este muestra su conversación.
-        start(&mut harness, "Pagos", None);
+        // Junto a uno de Claude Code, solo este muestra su conversación. Se recomienda el último
+        // que se usó, así que hay que elegirlo.
+        click(&mut harness, "Nuevo agente");
+        click(&mut harness, "Claude Code, Listo");
+        click(&mut harness, "Empezar");
         setup.arguments(&mut harness, "ws", 1);
         expect(&mut harness, "Conversación");
         click(&mut harness, "Ver dos a la vez");

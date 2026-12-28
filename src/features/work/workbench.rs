@@ -23,6 +23,7 @@ use crate::features::action::{
 };
 use crate::features::panel::{Panel, Section};
 use crate::features::specs::SpecsView;
+use crate::services::agent::readiness::Statuses;
 use crate::services::agent::{Catalogs, Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
@@ -69,6 +70,8 @@ pub struct Workbench {
     pub card: Option<Card>,
     /// Los modelos de cada agente.
     pub catalogs: Catalogs,
+    /// Si cada agente se puede usar.
+    pub readiness: Statuses,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
     /// Lo que se ve de un agente en lugar de la lista de todos.
@@ -552,6 +555,7 @@ impl Workbench {
                 // Desde la vista de todos puede no haber uno a la vista.
                 let first = (!self.desks.is_empty()).then_some(0);
                 self.screen.set_front(self.front().or(first));
+                self.readiness.check(ctx, tools);
                 if let Some(desk) = self.desk() {
                     let form = Form::new(desk, repo);
                     self.dialog = Some(Dialog::New(form));
@@ -696,6 +700,7 @@ impl Workbench {
     /// Pone al día cada workspace. Responde si quizás falta un programa.
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) -> bool {
         self.catalogs.poll();
+        self.readiness.poll();
         let visible = self.visible();
         let mut tool_failed = false;
         for desk in &mut self.desks {

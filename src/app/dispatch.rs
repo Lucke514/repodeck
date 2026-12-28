@@ -39,6 +39,7 @@ impl App {
             }
             Action::Checks(action) => self.bench.attend_checks(action),
             Action::PickRepos => self.pick_repos(ctx),
+            Action::OpenSettings(opener) => self.open_settings(ctx, opener),
             Action::Publish(request) => self.publish(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),
             Action::Update(Press::Install) => self.updater.install(),

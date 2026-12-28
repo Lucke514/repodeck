@@ -269,14 +269,40 @@ pub fn select(
 
 /// Una opción con su explicación, del ancho pedido.
 pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), Sense::click());
-    response.widget_info(|| {
-        let label = match detail {
-            "" => text.to_owned(),
-            _ => format!("{text}. {detail}"),
-        };
-        WidgetInfo::selected(Role::RadioButton, true, on, label)
-    });
+    let label = match detail {
+        "" => text.to_owned(),
+        _ => format!("{text}. {detail}"),
+    };
+    card_of(ui, width, (on, true), (text, detail), label)
+}
+
+/// Una opción con su estado debajo. La que no se puede elegir se ve atenuada.
+pub fn state_card(
+    ui: &mut Ui,
+    width: f32,
+    on: bool,
+    enabled: bool,
+    text: &str,
+    state: &str,
+) -> Response {
+    let label = format!("{text}, {state}");
+    card_of(ui, width, (on, enabled), (text, state), label)
+}
+
+fn card_of(
+    ui: &mut Ui,
+    width: f32,
+    (on, enabled): (bool, bool),
+    (text, detail): (&str, &str),
+    label: String,
+) -> Response {
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 52.0), sense);
+    response.widget_info(|| WidgetInfo::selected(Role::RadioButton, enabled, on, label.clone()));
     let (background, border) = if on {
         (colors().selected, colors().accent)
     } else {
@@ -292,7 +318,12 @@ pub fn choice_card(ui: &mut Ui, width: f32, on: bool, text: &str, detail: &str) 
     );
     focus_ring(ui, rect, &response);
     let room = width - 20.0;
-    for (at, text, color) in [(8.0, text, colors().strong), (26.0, detail, colors().text)] {
+    let title = if enabled {
+        colors().strong
+    } else {
+        colors().text
+    };
+    for (at, text, color) in [(8.0, text, title), (26.0, detail, colors().text)] {
         let text = line(ui, text, font_of(ui), color, room);
         painter.galley(rect.min + vec2(10.0, at), text, color);
     }

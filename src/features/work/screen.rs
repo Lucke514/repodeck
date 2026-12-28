@@ -112,9 +112,13 @@ pub fn show(
             repo::show(ui, desk, &name, &environment.tools, conversations, actions);
         }
         View::Start => {
-            let root = desk.workspace.root.clone();
-            let last = conversations.of_workspace(&root);
-            new_agent::start_view(ui, desk, last, actions);
+            let agents = new_agent::Agents {
+                readiness: &bench.readiness,
+                catalogs: &mut bench.catalogs,
+                conversations,
+                tools: &environment.tools,
+            };
+            new_agent::start_view(ui, desk, agents, actions);
         }
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
         View::Specs(view) => match view.show(ui) {
