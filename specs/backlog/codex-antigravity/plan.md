@@ -3,7 +3,7 @@
 # Plan: Codex y Antigravity
 
 > Spec: [spec.md](./spec.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 ## Approach
@@ -65,7 +65,7 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 
 - **Implements**: R1, R2, R5, R6, R8, E4, E5, E6, E7, E8, E9
 - **Where**: `src/services/agent/codex/mod.rs`, `src/services/agent/codex/options.rs`
-- **What**: abre `codex -C <carpeta>` con el pedido, y `codex resume <id> -C <carpeta>` para retomar. Permisos: «Pregunta antes» usa `-s read-only -a on-request`; «Acepta ediciones», `-s workspace-write -a on-request`; «Automático», `--approve-for-me`. La explicación de cada uno es propia de Codex, porque con el segundo también corre comandos dentro de la carpeta sin preguntar. No hay modo plan, y `danger-full-access` nunca se ofrece. Con `-c`, solo para la sesión, pide el identificador en el título de la terminal y define las variables de RepoDeck para los comandos, aunque la persona filtre las que llevan `KEY`. Si el título llega recortado, el identificador se completa con el nombre del archivo de la conversación, sin leer su contenido.
+- **What**: abre `codex --no-daemon -C <carpeta>` con el pedido, y `codex resume <id>` con las mismas opciones para retomar. Sin `--no-daemon`, un servidor ya abierto podría correr los comandos sin las variables de RepoDeck. Permisos: «Pregunta antes» usa `-s read-only -a on-request`; «Acepta ediciones», `-s workspace-write -a on-request`; «Automático», `--approve-for-me`. La explicación de cada uno es propia de Codex, porque con el segundo también corre comandos dentro de la carpeta sin preguntar. No hay modo plan, y `danger-full-access` nunca se ofrece. Con `-c`, solo para la sesión, pide el identificador en el título de la terminal y define una por una las variables de RepoDeck para los comandos, aunque la persona filtre las que llevan `KEY`. Si el título llega recortado, el identificador se completa con el nombre del archivo de la conversación, sin leer su contenido.
 - **Reuses**: `services/guard.rs::variables`, `Terminal::title`, el pedido copiado de `Session::take_refused_draft`
 - **Duplicates**: — none
 - **Depends on**: C2
@@ -74,7 +74,7 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 
 - **Implements**: R1, R2, R5, R6, R8, E4, E5, E6, E7, E8, E9
 - **Where**: `src/services/agent/antigravity/mod.rs`, `src/services/agent/antigravity/options.rs`, `src/services/agent_status.rs`, `src/main.rs`
-- **What**: abre `agy -i <pedido>` y retoma con `agy --conversation <id>`. `--settings` le pone, solo en esa sesión, una línea de estado que entrega el identificador, el título, el modelo y el contexto usado. Esos datos traen también el correo de la cuenta: los recibe `repodeck status`, un modo sin ventana que guarda solo los campos necesarios y descarta el resto antes de escribir nada. La línea de estado de la persona se conserva.
+- **What**: abre `agy --no-server -i <pedido>` y retoma con `agy --no-server --conversation <id>`, por el mismo motivo que en Codex. `--settings` le pone, solo en esa sesión, una línea de estado que entrega el identificador, el título, el modelo y el contexto usado. Esos datos traen también el correo de la cuenta: los recibe `repodeck status`, un modo sin ventana que guarda solo los campos necesarios y descarta el resto antes de escribir nada. La línea de estado de la persona se conserva.
 - **Reuses**: el orden de `src/services/agent/claude/status_line.rs` y el modo sin ventana de `repodeck hook` en `src/main.rs`
 - **Duplicates**: — none; la carpeta temporal y la línea de la persona se sacan de `claude/status_line.rs` a una parte común
 - **Depends on**: C2
@@ -148,8 +148,8 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 - **Delivery**: — ships with the normal release
 
 - **Dependencies**: ninguna nueva en el código. En ejecución, dos programas que instala la persona:
-  - `codex` · new · probado con 0.180.0; la versión mínima se fija en T1 · R1
-  - `agy` · new · la versión se fija en T1 · R1
+  - `codex` · new · 0.180.0 o más nuevo, el que se probó · R1
+  - `agy` · new · 1.6.4 o más nuevo, el que se probó · R1
   - **Stand-ins**: las pruebas automáticas usan un `codex` y un `agy` de mentira, como ya se hace con `claude`. T1 y T2 dejan escrito lo que respondió cada programa real, y `tests/agentes_reales.rs`, que se corre a mano antes de cada entrega, comprueba que siga igual. No corre en GitHub, porque necesita una cuenta.
 
 ## Risks
@@ -160,6 +160,6 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 | La línea de estado de Antigravity entrega el correo de la cuenta y R3 dice que RepoDeck no lo lee | `repodeck status` lo descarta sin guardarlo ni mostrarlo, y una prueba lo comprueba. Si OSC 7501 u otra vía entrega el identificador, se prefiere esa en T2 |
 | Codex marca `-c` como «Deprecated» | Se usa solo para el identificador y las variables. Si deja de existir, Codex abre igual y la app dice que no podrá retomar o que las reglas pueden no regir |
 | `codex debug models` cambia o falta | Queda «El de siempre», que usa lo que la persona tiene en Codex |
-| La persona ya define variables en su configuración de Codex | T1 comprueba que las suyas se conservan al sumar las de RepoDeck |
+| La persona ya define variables en su configuración de Codex | Comprobado en T1: definidas una por una, las suyas se conservan |
 | Dos sesiones de Codex abiertas a la vez en el mismo repo | El identificador sale del título de cada terminal; el nombre del archivo solo lo completa |
 | `feat/verificaciones-agente` tarda en llegar a `main` | T1, T2 y T3 no dependen de ella; el resto espera, para no resolver dos veces los mismos conflictos |
