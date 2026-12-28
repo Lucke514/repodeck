@@ -1,5 +1,6 @@
 //! Lo que habla con el mundo de afuera: GitHub, los agentes, procesos y actualizaciones.
 
+pub mod accepted_rules;
 pub mod agent;
 pub mod draft;
 pub(crate) mod draft_session;

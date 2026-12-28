@@ -128,7 +128,7 @@ fn edited(text: &str, edits: &[Edit]) -> Option<String> {
 }
 
 /// Con una clave repetida rige la última.
-fn find(object: &CstObject, key: &str) -> Option<CstObjectProp> {
+pub(crate) fn find(object: &CstObject, key: &str) -> Option<CstObjectProp> {
     let is_key = |prop: &CstObjectProp| prop.decoded_name().as_deref() == Some(key);
     object.properties().into_iter().rev().find(is_key)
 }
@@ -163,7 +163,7 @@ fn remove(object: &CstObject, path: &[&str]) {
     found.remove();
 }
 
-fn input(value: &Value) -> CstInputValue {
+pub(crate) fn input(value: &Value) -> CstInputValue {
     match value {
         Value::Null => CstInputValue::Null,
         Value::Bool(value) => CstInputValue::Bool(*value),

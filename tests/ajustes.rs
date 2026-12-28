@@ -14,6 +14,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
 use repodeck::core::profile::Profile;
+use repodeck::services::accepted_rules::AcceptedRules;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
@@ -166,7 +167,11 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     let root = workspace(dir.path(), "uno", &["api"]);
     let before = contents(&root);
     let mut saved = person(std::slice::from_ref(&root));
-    let mut harness = open(&saved, computer.environment());
+    let accepted = AcceptedRules::new(dir.path().join("datos"));
+    accepted.set_language("es").unwrap();
+    let mut environment = computer.environment();
+    environment.data_file = Some(dir.path().join("datos/app.ron"));
+    let mut harness = open(&saved, environment);
     click(&mut harness, "Ajustes de Ana");
     click(&mut harness, DELETE);
     expect(&mut harness, "¿Borrar tus datos de este computador?");
@@ -177,6 +182,7 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     assert!(is_focused(&mut harness, DELETE));
     save(&mut harness, &mut saved);
     assert!(saved.dump().contains("ana") && saved.dump().contains("Nord"));
+    assert!(accepted.path().exists());
 
     click(&mut harness, DELETE);
     click(&mut harness, "Borrar mis datos");
@@ -190,6 +196,7 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
         let left = eframe::Storage::get_string(&saved, key);
         assert_eq!(left, None, "{key}");
     }
+    assert!(!accepted.path().exists());
     assert_eq!(contents(&root), before);
 }
 
