@@ -58,6 +58,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
   - Given el mismo repo abierto fuera de RepoDeck, when se hace un commit, then no queda rastro de las reglas.
 - **R10** — Cuando un agente termina, su fila muestra los commits de esa sesión que no cumplen.
   - Given un commit que no cumple, when el agente termina, then la fila dice cuántos hay y, al abrirla, cuáles son, qué regla falla en cada uno y si ya se subieron.
+  - Given que ya vi esos commits, when pulso la fila otra vez, then voy directo al agente, y la lista sigue en «Todos los agentes».
   - Given que todos cumplen, when termina, then la fila se ve como hoy.
 - **R11** — Desde ese aviso se pueden deshacer los commits que no cumplen sin perder sus cambios.
   - Given que son los últimos de la rama y no se han subido, when elijo deshacerlos y confirmo, then salen del historial y sus cambios quedan listos para un commit nuevo.
@@ -127,6 +128,8 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 ## Open questions
 
 Ninguna.
+- 2026-12-28 Pulsar la fila abre la lista de commits solo la primera vez, y otra vez si aparece uno nuevo que no cumple (respuesta del usuario) — because un commit ya subido no se puede deshacer y el paso extra se repetiría en cada clic.
+- 2026-12-28 No se deshace un commit en un repo donde trabaja un agente — because podría mezclar sus cambios con los del agente.
 
 ## Success criteria
 
