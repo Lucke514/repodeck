@@ -63,6 +63,23 @@ Las terminales de un workspace se abren solo con `Guard::spawn`, que les pone la
 reglas o no. `tests/arquitectura.rs` falla si otro archivo usa `Terminal::spawn`; la excepción es
 `ui/signin.rs`, la de iniciar sesión en GitHub.
 
+## Las verificaciones
+
+Qué hacen está en [Verificaciones de cada repo](verificaciones-agente.md). Cada comando corre sin terminal, en su
+propio grupo de procesos. Para saber si un repo cambió se calcula una huella de su contenido con un índice y unos
+objetos de Git en una carpeta temporal.
+
+| Pieza | Dónde |
+| --- | --- |
+| Leer y guardar `.repodeck/checks.json` y el mensaje para el agente | `core/checks.rs` |
+| Lo común con el archivo de reglas | `core/shared_file.rs` |
+| Los comandos aceptados en este computador | `services/accepted_checks.rs` |
+| La huella del contenido | `services/fingerprint.rs` |
+| Correr y detener un comando | `services/check_run.rs` |
+| Cuándo se verifica, la cola y los resultados | `features/work/checks.rs` |
+| La fila, la pantalla de resultados y el envío | `features/work/check_results.rs` |
+| La sección «Verificaciones» y la pregunta para aceptar | `features/panel/checks.rs` |
+
 ## Dónde va un agente nuevo
 
 1. Una variante de `Provider` y su nombre, en `core/provider.rs`. El compilador señala los `match` que

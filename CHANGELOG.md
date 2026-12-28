@@ -7,6 +7,9 @@
 - Un cambio de las reglas hecho fuera de Configurar no rige hasta que lo aceptas.
 - La fila de un agente avisa los commits que no cumplen, y puedes deshacer los últimos sin subir sin perder sus cambios.
 - Con reglas activas se necesita Git 2.54 o más nuevo para abrir agentes, terminales y scripts en ese workspace.
+- Verificaciones de cada repo, como sus pruebas: corren cuando un agente termina y cambió el repo, y su fila dice si pasaron. Se configuran en Configurar, en «Verificaciones».
+- Los comandos de las verificaciones no corren hasta que los aceptas en tu computador. Aceptados, corren con tus permisos, también sobre el código que escribió el agente.
+- Puedes ver la salida de cada verificación y enviarle los fallos al agente.
 - El ícono de «Trabajando» gira, y las esperas que solo tenían texto, como «Trayendo cambios…», lo muestran.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
 

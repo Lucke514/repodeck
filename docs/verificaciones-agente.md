@@ -1,0 +1,148 @@
+# Verificaciones de cada repo
+
+> Historial de la spec: [specs/in-progress/verificaciones-agente](../specs/in-progress/verificaciones-agente/)
+> Estado: activa
+> Última actualización: 2026-12-28
+
+## Qué hace
+
+Cada repo dice con qué comandos se comprueba su trabajo, como `npm test`. Cuando un agente termina y cambió el
+repo, RepoDeck los corre y su fila dice si pasaron.
+
+**Ojo: al aceptar los comandos, corren solos en tu computador, con tus permisos. También corren código que escribió
+el agente.** Por ejemplo, `npm test` ejecuta las pruebas que el agente acaba de escribir, sin pedirte permiso.
+Acepta solo en workspaces en los que confíes.
+
+## Activar
+
+1. En la barra lateral, entra a **Configurar** y abre **Verificaciones**.
+2. En la tarjeta de un repo, pulsa **Agregar verificación**.
+3. Escribe un nombre y un comando. Cada repo puede tener varias, y las flechas cambian su orden.
+4. Pulsa **Guardar**.
+
+Lo que escribes ahí queda aceptado en tu computador. Para que le llegue a tu equipo, sube el workspace con su
+[archivo de verificaciones](#el-archivo-de-verificaciones).
+
+Para que corran solas necesitas
+[Claude Code 2.1.295 o posterior](pantalla-trabajo.md#lo-que-conviene-saber). Con uno anterior, RepoDeck no sabe
+cuándo termina el agente: usa **Verificar ahora** después de cerrar su sesión.
+
+## El archivo de verificaciones
+
+Las verificaciones se guardan en `.repodeck/checks.json`, en la raíz del workspace. Admite comentarios y comas al
+final. Este ejemplo sirve si el `package.json` de cada repo tiene esos scripts:
+
+```jsonc
+{
+  "repos": {
+    "api": [
+      { "name": "Pruebas", "command": "npm test" },
+      { "name": "Lint", "command": "npm run lint" }
+    ],
+    "web": [
+      { "name": "Pruebas", "command": "npm test" },
+      { "name": "Compilación", "command": "npm run build" }
+    ]
+  }
+}
+```
+
+- `repos` usa el nombre de la carpeta de cada repo.
+- Cada verificación lleva `name` y `command`, los dos con texto.
+- En un mismo repo no se repiten los nombres.
+- El orden de la lista es el orden en que corren.
+- Lo declarado para un repo que no está en el workspace se conserva.
+
+Cada comando corre con `/bin/sh` en la carpeta de su repo, con el entorno que carga tu shell, como en una terminal
+de RepoDeck. No recibe lo que escribas: si pide algo, termina solo o por tiempo. Lleva `NO_COLOR=1`.
+
+Si el archivo está mal escrito, **Verificaciones** muestra **No pudimos leer las verificaciones**, con la línea del
+error, y la barra lateral lo avisa. No corre ninguna nueva ni se guarda encima.
+
+## Aceptar los comandos
+
+Un comando no corre en un computador hasta que alguien lo acepta ahí, también la primera vez. Así, abrir un
+workspace que clonaste no ejecuta nada.
+
+Cuando falta aceptar, la barra lateral muestra **Comandos por aceptar**. Pulsa **Revisar**. Ves cada comando y por
+qué se pregunta: llegó con el workspace, cambió o se quitó fuera de Configurar, o cambió de lugar.
+
+- **Aceptar estos comandos**: desde ahí corren solos.
+- **No aceptar**: no corre nada de los repos que se preguntaban y el archivo queda igual.
+
+Se vuelve a pedir si un comando cambia, se agrega, se quita o cambia de lugar. Cambiar solo el nombre no pide nada.
+Si guardas en Configurar un repo que todavía tiene un comando que llegó por fuera y no aceptaste, ese repo sigue
+sin aceptar.
+
+## Cuándo corren
+
+RepoDeck compara el contenido de cada repo con verificaciones al empezar y al terminar el turno de un agente.
+Cuentan los commits nuevos, los cambios sin commit y los archivos nuevos que Git no ignora. Si cambió, corren sus
+verificaciones. Lo que tú cambies mientras el agente trabaja también cuenta.
+
+- Si falla una, las demás del repo corren igual.
+- Si dos agentes cambiaron el mismo repo, se verifica una vez y los dos ven el resultado.
+- Si el contenido es igual al de la última verificación, no corren de nuevo y vale ese resultado.
+- Si el agente vuelve a trabajar, por lo general se detienen las de los repos que cambió, y corren cuando termina.
+  Una detenida no cuenta como fallo.
+- Si un agente trabajaba en el repo y el contenido cambió durante la verificación, se verifica de nuevo.
+
+No corren solas:
+
+- si el agente solo respondió y no cambió nada;
+- si el agente se cortó o se cerró antes de terminar;
+- si los cambios los hiciste tú, sin un agente trabajando;
+- en terminales y scripts;
+- en un repo sin aceptar, sin clonar o fuera del workspace.
+
+**Verificar ahora** corre las de los repos que cambió ese agente, aunque nada haya cambiado desde la última vez.
+
+## Lo que dice la fila
+
+El estado aparece en la fila del agente y en **Todos los agentes**, cuando el agente no está trabajando ni esperando
+una respuesta.
+
+| La fila dice | Qué significa |
+|---|---|
+| Verificando | Corren o esperan su turno |
+| Verificado | Pasaron todas |
+| Falla Pruebas | Falló esa verificación. Si fallan varias, se nombra una |
+| Comandos sin aceptar | Cambió un repo cuyos comandos faltan por aceptar |
+| (nada) | No cambió repos con verificaciones o no hay un resultado que valga |
+
+Bajo el encabezado del agente, **Ver resultados** abre la lista por repo. En cada verificación ves el comando, el
+código con que terminó, cuánto tardó y lo que escribió, también mientras corre. **Copiar salida** la copia. Si la
+salida es muy larga, se muestra el final y se avisa.
+
+Un comando que no existe cuenta como fallo. Si aparece **Al verificar cambiaron archivos del repo**, el resultado
+vale y no vuelve a correr solo. Ese aviso también sale si fuiste tú quien cambió algo mientras corría.
+
+## Enviar un fallo al agente
+
+En los resultados, pulsa **Enviar al agente**. Recibe, en un solo mensaje, todos los fallos vigentes: repo,
+nombre, comando, cómo terminó y el final de la salida. Entre todos se envían como máximo 200 líneas o 16 KB de
+salida. Con eso parte a trabajar. Si su sesión estaba cerrada, retoma la conversación.
+
+RepoDeck nunca lo envía solo. El botón espera si el agente trabaja o espera una respuesta, o si quedan
+verificaciones corriendo. Si el repo cambió después del resultado, pide verificar de nuevo.
+
+## Límites
+
+- **10 minutos por comando.** Después se detiene y cuenta como fallo.
+- **Dos repos a la vez**, entre todos los workspaces. Los comandos de un mismo repo corren uno tras otro.
+- **Los resultados no se guardan.** Se pierden al cerrar RepoDeck o el workspace, y ahí se detiene lo que corría.
+- **Procesos separados.** Al detener o terminar, se corta el grupo del comando. Un proceso que se separa de su
+  grupo puede quedar corriendo.
+- **Filtros de Git.** Para saber si un repo cambió, RepoDeck no toca el repo, pero los filtros como Git LFS sí
+  corren y pueden escribir lo suyo.
+- **Sin reglas de commits.** Los comandos no llevan las [reglas de commits](reglas-commits.md) de RepoDeck, porque
+  muchas pruebas crean repos.
+- **Un fallo no bloquea la subida.** Solo se avisa.
+- **Cambios tuyos entre turnos.** No se detectan: el resultado anterior sigue a la vista.
+- **Lo aceptado no está protegido.** Se guarda en `accepted-checks.json`, en
+  [los datos de la app](inicio.md#tus-datos). Cualquier programa con tus permisos puede cambiarlo, también un
+  agente.
+
+## Cómo funciona por dentro
+
+Está en [Arquitectura](arquitectura.md#las-verificaciones).
