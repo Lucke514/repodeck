@@ -1198,6 +1198,8 @@
     "trust": "Answer here. Claude Code asks you to trust this folder.",
     "only_there": "Answer here. Claude Code asks something that can only be answered in its terminal.",
     "back": "Back to the conversation",
+    "typed": "Something is typed in the agent’s terminal. Send it or delete it before sending this.",
+    "see_terminal": "View shell",
     "earlier": "Show earlier",
     "interrupted": "You interrupted Claude",
     "read": "Read",

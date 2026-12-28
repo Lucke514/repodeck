@@ -265,6 +265,28 @@ impl Session {
         }
     }
 
+    /// Hay algo a medio escribir en su terminal que un envío borraría. El pedido con que se abrió
+    /// no cuenta mientras siga igual: también está en la conversación.
+    pub fn has_typed(&self) -> bool {
+        if !self.terminal.is_running() {
+            return false;
+        }
+        let typed = match self.link {
+            Link::Claude(_) => claude::typed(&self.terminal.solid_text()),
+        };
+        let Some(typed) = typed else {
+            return false;
+        };
+        let Some(draft) = self.draft.as_deref().filter(|_| !self.talked) else {
+            return true;
+        };
+        // La terminal parte las líneas donde no caben.
+        let joined = |text: &str| text.split_whitespace().collect::<String>();
+        let (seen, draft) = (joined(&typed.text), joined(draft));
+        let is_same = seen == draft || (typed.is_cut && draft.contains(&seen));
+        !is_same
+    }
+
     /// Le envía un pedido, como si la persona lo escribiera en la terminal.
     pub fn say(&mut self, ctx: &Context, text: &str) {
         // Borra el pedido con que se abrió, si todavía está escrito.

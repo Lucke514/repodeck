@@ -41,6 +41,8 @@ El modo que nunca pregunta (`bypassPermissions`) no se ofrece.
 Muestra lo que pediste, lo que Claude respondió y lo que hizo: archivos que leyó, líneas que cambió y comandos.
 
 - Escribe abajo y presiona Enter para enviar (con Shift, agrega una línea). Con Esc interrumpes a Claude.
+- Si hay algo a medio escribir en la terminal del agente, tu mensaje no se envía para no borrarlo. Envíalo o
+  bórralo ahí y vuelve a presionar Enter.
 - Los permisos y las preguntas se responden ahí mismo: elige una opción o escribe tu respuesta.
 - Lo que solo se responde en Claude Code, como confiar en la carpeta, muestra la terminal. Después puedes volver.
 
