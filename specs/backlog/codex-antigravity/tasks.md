@@ -1,21 +1,21 @@
 # Tasks: Codex y Antigravity
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en `main`.
 
 ## T1 — Comprobar los programas sin una cuenta
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3, C4, C5 · **Implements**: R1, R2, R3, R8, E4, E5, E7
 - **Files**: `specs/backlog/codex-antigravity/comprobado.md`
 - **Do**: Correr `codex` y `agy` reales en una carpeta desechable: opciones, código de salida sin sesión, lista de modelos, qué pasa con una opción o conversación que no existe, y qué queda escrito en la carpeta. En Codex, además, con un servicio simulado: el identificador en el título, y que las variables de la persona se conservan.
 - **Acceptance**: Cada supuesto de C3, C4 y C5 queda con el comando, lo que respondió y la versión. Lo que no se cumple vuelve a la spec antes de seguir.
 - **Verify**: los comandos anotados en `comprobado.md`, corridos otra vez
-- **Notes**: —
+- **Notes**: `comprobado.md`. Los supuestos se cumplen. Se suman `--no-daemon` y `--no-server`, para que las reglas de commits rijan siempre. Clean-code: 0 hits · close calls: none
 
 ## T2 — Comprobar Antigravity con una sesión iniciada
 
@@ -31,7 +31,7 @@ T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en 
 ## T3 — Dibujar las pantallas en Claude Design
 
 - [ ] Done
-- **Owner**: —
+- **Owner**: claude/project-thread-w8gq60, desde 2026-12-28
 - **Component**: C7, C8, C9 · **Implements**: R3, R4, R9, R10, R11, E1, E2, E3, E4, E5
 - **Files**: el diseño de RepoDeck en Claude Design
 - **Do**: Dibujar en «Propuestas»: «Nuevo agente» con la recomendación y su motivo, el aviso de `CLAUDE.md`, un agente que no está listo y ninguno listo; «Agentes» en Ajustes con sus cinco estados; la bienvenida; la fila y las conversaciones con su agente; y lo que necesita Claude Code.
