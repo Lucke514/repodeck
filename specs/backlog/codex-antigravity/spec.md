@@ -2,7 +2,7 @@
 
 # Spec: Codex y Antigravity
 
-> Status: draft
+> Status: in-review
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these: el contenido de la spec · lo que toca el inicio de sesión de cada agente (R3)
 > Tracking: — this project tracks work in the repo only
@@ -19,7 +19,7 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 - **Quien vuelve otro día**: quiero retomar una conversación con el mismo agente con que la tuve.
 - **Quien prueba un agente nuevo**: quiero saber si está instalado y con sesión iniciada, y qué hacer si no.
 - **Surfaces**: UI («Nuevo agente», Ajustes, la bienvenida, la fila del agente y las conversaciones guardadas) y configuración (lo que la app guarda en el computador).
-- **Operational criteria**: Text & locale: R4, R9 · Operational signal: R5 · Degradation: E3, E4, E5 · Configuration: R3, E1
+- **Operational criteria**: Text & locale: R4, R9, R10, R11 · Operational signal: R5 · Degradation: E3, E4, E5 · Configuration: R3, E1
   - Accessibility (UI surface only): el proyecto revisa el contraste de cada tema con una prueba y da nombre a cada control para los lectores de pantalla. Keyboard reach: R4 · Focus behavior: R4 · Contrast: R4 · Error announcement: E3
 - **Sensitive ground**: la sesión iniciada en cada agente
   - Access control: R3 · Traceability: non-goal · Data handling: R3 · Data lifecycle: non-goal · Repeat-request correctness: non-goal
@@ -38,6 +38,8 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
   - Given que inicié sesión fuera de RepoDeck, when vuelvo a Ajustes, then el estado se comprueba de nuevo.
   - RepoDeck no lee, no copia ni guarda claves, tokens ni el correo de la cuenta: solo le pregunta al programa si hay sesión.
 - **R4** — «Nuevo agente» muestra un agente recomendado, ya elegido y con el motivo en una frase, y nada se abre hasta que la persona confirma.
+  - Se recomienda, entre los que están listos, el último que usé en ese repo; si no hay, el último que usé en el workspace; si no hay, Claude Code, y si no está listo, Codex y después Antigravity.
+  - Given que lo último que usé en `api` fue Codex y en `web` fue Antigravity, when elijo `api`, then recomienda Codex y el motivo dice que es el último que usé ahí.
   - Given que Codex es el recomendado, when abro «Nuevo agente», then está elegido, veo el motivo y puedo cambiarlo antes de empezar.
   - Given que elegí otro, when confirmo, then se abre el que elegí.
   - Given que cambio de repo y la persona no ha elegido agente, then la recomendación se actualiza. Si ya eligió, se respeta su elección.
@@ -45,6 +47,7 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
   - El foco sigue partiendo en el pedido. Todo se puede usar con el teclado, está en español y en inglés, y pasa la prueba de contraste en los seis temas.
 - **R5** — La fila de cada agente dice si está libre, trabaja, espera a la persona, terminó o se cortó, sea del agente que sea.
   - Given Codex pidiendo permiso para un comando, then su fila dice que espera un permiso, y al responder vuelve a decir que trabaja.
+  - Given Codex o Antigravity esperando un permiso o una respuesta, when abro su fila, then veo su terminal, que es donde se responde.
   - Given Antigravity que termina su respuesta, then su fila dice «Terminó».
 - **R6** — Una conversación guardada se retoma con el agente con que se tuvo.
   - Given una conversación de Codex, when pulso «Retomar» en el inicio del workspace o en las conversaciones del repo, then se abre Codex con ella, aunque el recomendado sea otro.
@@ -61,8 +64,15 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
   - Given un Codex recién abierto y sin título, then su fila dice «Codex» y no «Claude».
   - Given cualquier aviso, botón o confirmación sobre una sesión, then nombra a su agente, en español y en inglés.
   - Lo que solo existe en Claude Code, como los subagentes de `.claude/`, sigue nombrándolo.
+- **R10** — RepoDeck se puede usar con uno solo de los tres agentes, sea cual sea.
+  - Given solo Codex instalado, when paso por la bienvenida, then puedo seguir, y Claude Code y Antigravity aparecen como opcionales.
+  - Given ningún agente instalado, when paso por la bienvenida, then pide al menos uno y enlaza a la instalación de los tres.
+  - Given que falta Claude Code, when llego a algo que solo funciona con él, como el asistente de Configurar, then lo dice y enlaza a su instalación, en vez de fallar al abrirlo.
+- **R11** — «Nuevo agente» avisa que Codex y Antigravity no reciben el `CLAUDE.md` del workspace.
+  - Given un workspace con `CLAUDE.md`, when elijo Codex o Antigravity, then veo que ese agente lee sus propias instrucciones, como `AGENTS.md`.
+  - Given Claude Code, o un workspace sin `CLAUDE.md`, then no aparece el aviso.
 
-**Minimum shippable**: R1, R2, R3, R4, R5, R6, R7, R8, R9, E1, E2, E3, E4, E5, E6
+**Minimum shippable**: R1, R2, R3, R4, R5, R6, R7, R8, R9, R10, E1, E2, E3, E4, E5, E6
 
 ## Non-goals
 
@@ -74,6 +84,10 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 - Llevar a Codex o Antigravity las skills, los subagentes y los permisos de `.claude/`.
 - Que el asistente de Configurar y los botones que hoy dicen «con Claude» usen otro agente. Siguen abriendo Claude Code.
 - Registrar quién inició sesión y cuándo, y borrar o exportar esos datos: cada programa administra los suyos. Aquí no hay cobros ni pedidos que se puedan repetir.
+- Mostrar la conversación de Codex y Antigravity como la de Claude Code: en esta entrega se ve su terminal.
+- Responder sus permisos con los botones de RepoDeck.
+- Pasarles las instrucciones del `CLAUDE.md` del workspace, o crear un `AGENTS.md` por la persona.
+- Recomendar según lo que dice el pedido, o según una preferencia del equipo.
 - Ofrecer otros agentes además de estos tres.
 
 ## Edge cases & error behavior
@@ -92,7 +106,7 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 
 - 2026-12-28 La app recomienda qué agente usar y la persona confirma (respuesta del usuario, recogida en la hoja de ruta).
 - 2026-12-28 Los commits van sin coautoría de IA (respuesta del usuario; ya está en `AGENTS.md`).
-- 2026-12-28 Propuesta: la etapa 3 se reparte en dos entregas, según `specs/backlog/otros-agentes/scope.md` — because abrir y recomendar agentes sirve por sí solo, y pasar un trabajo a otro depende de eso.
+- 2026-12-28 La etapa 3 se reparte en dos entregas (respuesta del usuario), según `specs/backlog/otros-agentes/scope.md` — because abrir y recomendar agentes sirve por sí solo, y pasar un trabajo a otro depende de eso.
 - 2026-12-28 Propuesta: esta spec se aprueba antes del plan y las tareas, como `reglas-commits`. Los cambios visuales se dibujan en Claude Design y se aprueban antes del código — because lo pide `AGENTS.md`.
 - 2026-12-28 Comprobado, inicio de sesión — `codex login status` termina con 0 si hay sesión y con 1 si no (corrido con Codex 0.180.0, y en <https://learn.chatgpt.com/docs/developer-commands?surface=cli>). `agy login --status` hace lo mismo según <https://antigravity.google/docs/install/>.
 - 2026-12-28 Comprobado, retomar — Codex usa `codex resume <id>` y responde «No saved session found with ID» si no la tiene; si la carpeta es otra, pregunta cuál usar, salvo que se le indique (corrido). Antigravity usa `agy --conversation <id>` según <https://antigravity.google/docs/cli/reference/>. Los dos crean su propio identificador, y RepoDeck lo conoce recién con la sesión abierta.
@@ -103,14 +117,16 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 - 2026-12-28 Comprobado, retomar con el agente guardado (R6) — las dos listas de conversaciones ya pasan el agente guardado; falta que exista más de uno. En cambio, los demás botones que abren un agente usan siempre el predeterminado.
 - 2026-12-28 Comprobado, variables con `KEY` (R8) — Codex no las quita por defecto; las quita si la persona pone `ignore_default_excludes = false`. En ese caso se pierden las `GIT_CONFIG_KEY_n` con que RepoDeck aplica las reglas y todo comando de Git falla con «missing config key GIT_CONFIG_KEY_0» (corrido). Definirlas de nuevo con `shell_environment_policy.set`, solo para esa sesión, lo resuelve (corrido). La documentación de Antigravity no dice que las quite.
 - 2026-12-28 Lo de Antigravity se comprobó en su documentación, sin correr el programa — because su descarga está en un sitio que el entorno de esta sesión no permite. La primera tarea del plan lo comprueba con el programa real antes de escribir código, y lo que no se cumpla vuelve a esta spec.
+- 2026-12-28 Se recomienda el último agente usado en el repo, después el último del workspace y, si no hay, Claude Code (respuesta del usuario) — because el motivo siempre se explica en una frase y no agrega nada que configurar.
+- 2026-12-28 Los permisos de Codex y Antigravity se responden en su terminal, con aviso de RepoDeck (respuesta del usuario) — because los dos funcionan igual y no hay que aceptar un hook en Codex.
+- 2026-12-28 De Codex y Antigravity se ve solo la terminal en esta entrega (respuesta del usuario) — because la documentación de Codex avisa que el formato de sus conversaciones puede cambiar.
+- 2026-12-28 El `CLAUDE.md` del workspace no se les pasa por ahora, y la app lo avisa (respuesta del usuario) — because no se comprobó cómo hacerlo en Antigravity sin escribir en los repos.
+- 2026-12-28 RepoDeck se puede usar sin Claude Code, con al menos uno de los tres agentes (respuesta del usuario) — because, si no, quien solo paga otro agente no pasa de la bienvenida.
+- 2026-12-28 Si el que tocaría recomendar no está listo, se sigue con el siguiente del mismo orden, y sin Claude Code, con Codex y después Antigravity — because la recomendación siempre tiene que servir para empezar.
 
 ## Open questions
 
-- [NEEDS CLARIFICATION: ¿Con qué criterio se recomienda un agente? A) el último que usaste en ese repo; si no hay, el último del workspace, y si no, Claude Code. B) uno que el equipo define por repo en el workspace, y si no hay, lo de A. C) según el tipo de tarea que describe el pedido. Propongo A: el motivo siempre se puede explicar en una frase y no agrega nada que configurar.]
-- [NEEDS CLARIFICATION: ¿Dónde se responden los permisos de Codex y Antigravity? A) en la terminal de cada uno; RepoDeck avisa que esperan y te lleva ahí. B) con los botones de RepoDeck en Codex, después de que aceptes una vez su hook, y en la terminal en Antigravity. Propongo A: los dos funcionan igual y no hay que aceptar nada en Codex.]
-- [NEEDS CLARIFICATION: ¿Se ve la conversación de Codex y Antigravity como la de Claude Code o solo su terminal? A) solo su terminal en esta entrega. B) también la conversación. Propongo A: la documentación de Codex avisa que el formato de sus conversaciones puede cambiar sin aviso, y la de Antigravity no describe el suyo.]
-- [NEEDS CLARIFICATION: ¿Reciben Codex y Antigravity las instrucciones del `CLAUDE.md` del workspace? A) no: cada uno lee las suyas, como `AGENTS.md`, y «Nuevo agente» lo avisa. B) sí, sin escribir nada en los repos. Propongo A: B es fácil en Codex, pero todavía no está comprobado en Antigravity.]
-- [NEEDS CLARIFICATION: ¿Se puede usar RepoDeck sin Claude Code? A) sí, basta con uno de los tres agentes, y lo que solo funciona con Claude Code lo dice. B) no, sigue siendo obligatorio en la bienvenida. Propongo A: si no, quien solo paga Codex no pasa de la primera pantalla.]
+Ninguna.
 
 ## Success criteria
 
