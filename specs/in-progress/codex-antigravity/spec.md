@@ -127,6 +127,7 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 - 2026-12-28 Comprobado, modelos (R2) — `codex debug models` entrega los modelos de Codex y los esfuerzos de cada uno, también sin sesión iniciada (corrido con Codex 0.180.0). `agy models` lista los de Antigravity según <https://antigravity.google/docs/cli/reference/>.
 - 2026-12-28 El plan y las 16 tareas quedan aprobados (respuesta del usuario). El código va en `feat/codex-antigravity`, cuando `feat/verificaciones-agente` esté en `main`.
 - 2026-12-28 Las pantallas quedan aprobadas (respuesta del usuario): Claude Design, «Propuestas», F1 a F8, con su versión en inglés.
+- 2026-12-28 El código avanza en paralelo con las verificaciones, sobre `feat/verificaciones-agente` y sin editarla (respuesta del usuario: «porque no avanzas en paralelo con todo?»). Reemplaza la espera a que esa rama esté en `main`.
 
 ## Open questions
 

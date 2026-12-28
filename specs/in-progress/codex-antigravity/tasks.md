@@ -4,14 +4,14 @@
 > Status: approved
 > Last updated: 2026-12-28
 
-T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en `main`.
+T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-agente`, sin editarla.
 
 ## T1 — Comprobar los programas sin una cuenta
 
 - [x] Done
 - **Owner**: —
 - **Component**: C3, C4, C5 · **Implements**: R1, R2, R3, R8, E4, E5, E7
-- **Files**: `specs/backlog/codex-antigravity/comprobado.md`
+- **Files**: `specs/in-progress/codex-antigravity/comprobado.md`
 - **Do**: Correr `codex` y `agy` reales en una carpeta desechable: opciones, código de salida sin sesión, lista de modelos, qué pasa con una opción o conversación que no existe, y qué queda escrito en la carpeta. En Codex, además, con un servicio simulado: el identificador en el título, y que las variables de la persona se conservan.
 - **Acceptance**: Cada supuesto de C3, C4 y C5 queda con el comando, lo que respondió y la versión. Lo que no se cumple vuelve a la spec antes de seguir.
 - **Verify**: los comandos anotados en `comprobado.md`, corridos otra vez
@@ -22,7 +22,7 @@ T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en 
 - [ ] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R1, R5, R6, R8, E5, E6
-- **Files**: `specs/backlog/codex-antigravity/comprobado.md`
+- **Files**: `specs/in-progress/codex-antigravity/comprobado.md`
 - **Do**: Con la cuenta del usuario, en su computador y en un repo desechable: estados que informa, espera de permiso, confiar en la carpeta, identificador, retomar, variables de Git y la firma de sus commits. Consume un poco de su cupo, así que se hace con su permiso.
 - **Acceptance**: Se ve cada estado de R5, y se sabe de dónde sale el identificador sin guardar el correo.
 - **Verify**: la salida de cada paso, anotada sin datos de la cuenta
@@ -41,14 +41,14 @@ T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en 
 
 ## T4 — Guardar conversaciones de cualquier agente sin perder ninguna
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R6, R7
 - **Files**: `src/core/conversations.rs`, `src/services/storage/conversations.rs`, `src/services/storage/mod.rs`
 - **Do**: Sumar la clave `agent_conversations`, conservar las de un agente desconocido y las entradas que no se entienden, y agregar la clave a lo que se revisa al borrar.
 - **Acceptance**: Dos de Claude Code y una desconocida siguen después de abrir y cerrar. Una lista escrita por la versión nueva se lee con la forma anterior y al volver están todas. Las guardadas antes son de Claude Code.
 - **Verify**: `cargo test --lib conversations`
-- **Notes**: —
+- **Notes**: Además `src/core/provider.rs`, con el código de cada agente, y `tests/ajustes.rs`. Cada conversación nueva va por separado, para que una que no se entiende no arrastre a las demás. Clean-code: 0 hits · close calls: none
 
 ## T5 — Que la sesión común no suponga Claude Code
 
