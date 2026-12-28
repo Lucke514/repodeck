@@ -92,7 +92,7 @@
 - **Do**: Medir la huella y una salida grande, y probar el envío a Claude Code real.
 - **Acceptance**: Las medidas quedan en el informe; el mensaje llega entero a Claude Code.
 - **Verify**: `cargo test --release --test verificaciones tiempo -- --ignored --nocapture && cargo test --test claude_real -- --ignored`
-- **Notes**: 2026-12-28, sin commit todavía. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`2953628`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Claude Code adjuntaba el archivo o el recurso MCP que nombrara una `@` de la salida: `checks::message` les pone `\` delante, y se comprobó que así no se adjunta. No se probó con un modelo de verdad (SC2).
+- **Notes**: 2026-12-28. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`2953628`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Claude Code adjuntaba el archivo o el recurso MCP que nombrara una `@` de la salida: `checks::message` les pone `\` delante, y se comprobó que así no se adjunta. No se probó con un modelo de verdad (SC2).
 
 ## T9 — Documentar y poner al día el diseño
 
@@ -109,6 +109,130 @@
 
 ## Gaps found in verification
 
+## G1 — Cumplir E3 y E4 si otro agente trabaja en otro repo
+
+- [x] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: E3, E4
+- **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
+- **Do**: Contar solo a quienes trabajan en ese repo, como dice la spec. Si otro agente trabajaba en otra parte, el resultado vale, y al terminar su turno se verifica de nuevo solo si el repo cambió mientras trabajaba (R3).
+- **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; un comando que cambia archivos mientras otro agente trabaja en otro repo muestra su resultado al terminar; lo que un agente cambia en un repo ajeno durante una corrida se verifica cuando termina.
+- **Verify**: `cargo test --test verificaciones agente`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Se sigue solo a los agentes de ese repo, a los de todo el workspace y a los que ya lo cambiaron. Si un resultado se tomó mientras el contenido cambiaba y después otro agente resulta haberlo cambiado, se corre una sola vez más; si vuelve a pasar durante esa vuelta, queda sin darse por bueno y no corre solo.
+
+## G2 — Volver a correr lo que se detuvo
+
+- [x] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R7
+- **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
+- **Do**: Dejar pendiente el repo cuya corrida se detuvo porque el agente volvió a trabajar.
+- **Acceptance**: Una corrida pedida con «Verificar ahora» y detenida corre de nuevo al terminar, aunque el turno no cambie nada.
+- **Verify**: `cargo test --test verificaciones agente`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Lo detenido queda pendiente y conserva lo pedido con «Verificar ahora». `agente_dos_comparten_una_corrida` ahora espera esa corrida. Un repo que sale del workspace queda en la cola y recupera su estado al volver.
+
+## G3 — No pisar una huella nueva con una vieja
+
+- [x] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R4
+- **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
+- **Do**: Ignorar, para cada repo, la mirada que empezó antes que la ya anotada.
+- **Acceptance**: Una mirada inicial lenta de otro agente no quita «Verificado».
+- **Verify**: `cargo test --test verificaciones agente`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada mirada lleva un número al partir.
+
+## G4 — Ordenar sin romper los comentarios
+
+- [x] Done
+- **Owner**: —
+- **Component**: C1 · **Implements**: R1
+- **Files**: `src/core/checks.rs`
+- **Do**: Que un elemento nunca quede detrás de un comentario `//` en la misma línea.
+- **Acceptance**: Los tres formatos del informe se guardan en el orden pedido, con sus comentarios y sin repetir nada.
+- **Verify**: `cargo test --lib core::checks`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Regresión de `67d37ca`. Si lo ordenado no se lee igual a lo pedido, se guarda con `sync_list`.
+
+## G5 — Cubrir lo que ninguna prueba nota
+
+- [x] Done
+- **Owner**: —
+- **Component**: C5, C7 · **Implements**: R4, R9, E5
+- **Files**: `tests/verificaciones.rs`, `tests/verificaciones/resultados.rs`
+- **Do**: Probar el estado en «Todos los agentes», el indicador que se mueve, el máximo de dos entre dos workspaces y el aviso de salida cortada.
+- **Acceptance**: Cada prueba falla al quitar lo que comprueba.
+- **Verify**: `cargo test --test verificaciones`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada prueba se comprobó rompiendo lo que cubre.
+
+## G6 — Quitar la regla repetida
+
+- [x] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R7
+- **Files**: `src/features/work/checks.rs`, `src/features/work/workbench.rs`
+- **Do**: Dejar en un solo lugar «otro agente lo espera» y la búsqueda del workspace de una sesión.
+- **Acceptance**: Cada regla está una vez; las pruebas pasan sin cambios.
+- **Verify**: `cargo test --test verificaciones`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Quedan `is_awaited` y `desk_of`. «Enviar al agente» y el cuadro de la conversación usan además una sola regla para lo que hay a medio escribir.
+
+## G7 — Ajustar la guía y el plazo de la huella
+
+- [x] Done
+- **Owner**: —
+- **Component**: C3 · **Implements**: R3, E6
+- **Files**: `docs/verificaciones-agente.md`, `src/services/fingerprint.rs`
+- **Do**: Completar las razones del botón apagado. Que el reintento respete `limit`, o que el comentario diga lo que hace.
+- **Acceptance**: La guía y el comentario coinciden con el código.
+- **Verify**: `cargo test --test verificaciones huella`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. El reintento respeta `limit` (`Tools::run_until`). El mensaje para el agente solo se arma si hay algo enviado con que compararlo.
+
 ---
 
 ## Verification reports
+
+### Verification report — verificaciones-agente — 2026-12-28 — pass 1
+
+Change set: `ee202ec`
+Converged: no — G1 a G7 abiertas, T9 sin marcar y «Revisión» pendiente
+
+| Req | Verdict | Evidence (case · assertion · clause) |
+|---|---|---|
+| R1 | partially met | `configurar_guardar_acepta_lo_que_se_escribio` — parte sin verificaciones, agrega y queda en el archivo compartido; `configurar_lo_que_la_persona_ordena_o_quita_con_el_teclado_queda_aceptado` — ordena y quita con teclado; `archivo_se_lee_en_su_orden_y_se_guarda_igual` — otra lectura ve lo mismo; `agente_sin_verificaciones_no_lanza_nada` — nada corre solo; `ui::theme::tests::everything_reads_well_in_every_theme` — contraste; runner: `ok` en cada una; CN: las dos `configurar_*` fallan. Falta: ordenar falla con ciertos comentarios (G4) |
+| R2 | met | `aceptar_lo_que_llega_la_primera_vez_no_esta_aceptado`, `aceptar_un_cambio_externo_deja_solo_ese_repo_sin_verificar`, `agente_sin_los_comandos_aceptados_no_corre_nada` — recién clonado o cambiado por fuera no corre; `configurar_guardar_acepta_lo_que_se_escribio` — lo escrito queda aceptado; `configurar_agregar_junto_a_un_comando_sin_aceptar_no_lo_acepta` — guardar no acepta lo ajeno; `configurar_la_pregunta_acepta_lo_que_muestra_y_corre_lo_pendiente` — el foco parte en «No aceptar»; runner: `ok`; CN: fallan las 4 que se corrieron con el cambio |
+| R3 | met | `agente_verifica_lo_que_cambio_y_no_repite_un_contenido` — corre solo lo cambiado, nada tras una pregunta y no repite; `huella_es_igual_antes_y_despues_del_commit_y_no_toca_el_repo` y `huella_cambia_con_un_archivo_editado_nuevo_o_borrado_y_no_con_uno_ignorado` — qué cuenta como cambio; runner: `ok`; CN: la primera falla sin detectar cambios. Al quitar «no repite» falla `agente_dos_comparten_una_corrida`, no la primera |
+| R4 | partially met | `resultados_un_fallo_se_ve_en_la_fila_en_el_agente_y_en_su_pantalla` — «Falla Pruebas» y el repo; `resultados_la_salida_se_lee_mientras_corre` — «Verificando»; `resultados_mientras_se_compara_un_turno_no_se_muestra_el_anterior` — «Verificado»; `agente_sin_verificaciones_no_lanza_nada` — sin verificaciones; runner: `ok`; CN: fallan las 3 `resultados_*`. Falta: una huella vieja quita «Verificado» (G3); nada comprueba «Todos los agentes» ni que el indicador se mueva: al romperlos pasan 107 de 107 (G5) |
+| R5 | met | `resultados_la_salida_se_lee_mientras_corre` — se lee mientras corre; `resultados_un_fallo_se_ve_en_la_fila_en_el_agente_y_en_su_pantalla` — comando, código y salida; runner: `ok`; CN: fallan las 2. Cuánto tardó solo se comprueba por el prefijo «Falló · » |
+| R6 | met | `resultados_enviar_al_agente_le_pega_lo_que_fallo_y_vuelve_a_el` — llega y parte a trabajar (agente de mentira); `core::checks::tests::each_failure_is_told_with_its_repo_command_and_ending` — repo, comando, código, final y varias juntas; `core::checks::tests::escape_sequences_are_removed_even_in_two_pieces` — sin colores; `claude_real::the_failures_arrive_whole_as_one_message_and_nothing_in_them_runs` — Claude Code 2.1.358 con modelo de mentira; runner: `ok`; CN: la primera falla. «Nunca por su cuenta»: CN con envío automático → 17 fallan. Sin probar con un modelo de verdad |
+| R7 | partially met | `agente_que_vuelve_a_trabajar_detiene_lo_suyo_sin_contarlo_como_fallo` — se detiene, no cuenta como fallo y corre de nuevo; `comando_muestra_la_salida_mientras_corre_y_se_detiene_con_todo` — sin procesos vivos; runner: `ok`; CN: la primera falla. Falta: lo pedido con «Verificar ahora» no corre de nuevo si el turno no cambia nada (G2) |
+| R8 | met | `agente_verifica_lo_que_cambio_y_no_repite_un_contenido` — segunda corrida sin cambios; `resultados_de_antes_de_un_cambio_lo_dicen_y_no_se_envian` — con el botón; runner: `ok`; CN: la primera falla |
+| R9 | partially met | `agente_corre_dos_repos_a_la_vez_en_toda_la_app_y_todas_las_de_cada_uno` — corren todas aunque falle la primera; `agente_un_repo_que_sale_del_workspace_deja_la_cola` — un tercero espera; `agente_que_vuelve_a_trabajar_detiene_lo_suyo_sin_contarlo_como_fallo` — el orden; runner: `ok`; CN: sin «corren todas» falla la primera, con tres lugares falla la segunda. Falta: el máximo entre dos workspaces no tiene prueba; se cumple, comprobado con una temporal (G5) |
+| R10 | met | `comando_corre_en_su_carpeta_con_el_path_del_shell` — carpeta y PATH del shell; runner: `ok`; CN: falla sin la carpeta y sin el PATH. A mano: el ejemplo de la guía usó el Node 22.24.0 del PATH del shell. Sin probar con un administrador de versiones real |
+| E1 | met | `comando_que_no_existe_o_no_se_puede_ejecutar_es_un_fallo` — fallo con lo que dijo la terminal; runner: `ok`; CN: falla |
+| E2 | met | `comando_se_corta_por_tiempo`, `agente_con_un_comando_que_se_pasa_del_tiempo_falla_y_no_deja_procesos` — fallo por tiempo y sin procesos, con un límite corto de prueba; runner: `ok`; CN: fallan las 2 |
+| E3 | spec drift | `agente_que_cambia_el_repo_mientras_se_verifica_deja_sin_valor_el_resultado` cumple la cláusula; runner: `ok`; CN: falla. El código también descarta el resultado si el otro agente trabaja en otro repo; la spec dice «ahí» (G1) |
+| E4 | spec drift | `agente_con_un_comando_que_cambia_archivos_vale_el_resultado` — vale, lo dice y no repite, sin otros agentes; runner: `ok`; CN: falla. Con un agente trabajando en otro repo, el resultado se descarta (G1) |
+| E5 | partially met | `comando_con_100_mb_de_salida_conserva_solo_el_final` — conserva el final; `core::checks::tests::only_the_end_is_sent_and_no_character_is_split` — límite de lo que se envía; `services::check_run::tests::only_the_end_of_a_long_output_is_kept` — memoria; runner: `ok`; CN: fallan las 3. Falta: ninguna prueba busca el aviso «se cortó» en pantalla (G5) |
+| E6 | met | `resultados_no_se_envia_si_el_agente_trabaja_o_espera` — no deja y dice por qué; `resultados_enviar_a_un_agente_cerrado_retoma_su_conversacion`; runner: `ok`; CN: la primera falla |
+| E7 | met | `agente_dos_comparten_una_corrida` — una corrida y los dos la muestran; runner: `ok`; CN: falla al quitar «no repite un contenido» |
+| E8 | met | `aceptar_con_un_archivo_roto_no_hay_nada_aceptado`, `agente_sin_los_comandos_aceptados_no_corre_nada`, `configurar_con_el_archivo_roto_dice_la_linea_y_no_guarda_encima`; runner: `ok`; CN: fallan las 3 |
+| E9 | met | `comando_no_recibe_entrada`; runner: `ok`; CN: falla |
+| E10 | met | `agente_al_cerrar_no_quedan_procesos`, `comando_al_soltarlo_no_queda_corriendo`, `comando_no_queda_corriendo_si_repodeck_muere_sin_cerrar`; runner: `ok`; CN: fallan las 3. Solo en Linux |
+| E11 | met | `agente_cortado_o_cerrado_no_verifica_solo` — no corre solo y «Verificar ahora» sirve; runner: `ok`; CN: falla |
+| E12 | met | `agente_no_corre_lo_de_un_repo_fuera_del_workspace_ni_sin_clonar`, `agente_en_un_repo_sin_clonar_no_corre_nada_ahi`, `archivo_al_guardar_conserva_comentarios_y_repos_ausentes`; runner: `ok`; CN: fallan las 2 primeras |
+
+Coverage: none — la spec no tiene líneas de cobertura
+Gates: tests, lint y format: los corrió la sesión principal en `ee202ec` (607 pasan, 88 ignoradas, 0 avisos, formato bien) · en esta pasada: `--test verificaciones` 107 pasan, 0 fallan, 5 ignoradas; `--lib` filtrado a verificaciones 23 pasan; `temas` 5; `arquitectura` 3; `claude_real` 6 de 7 (filtro `the_`); capturas de verificaciones 4 · types: no se corrió aparte, Clippy ya compila todo · base actual `d7f6382`: 484 pasan, 0 fallan, 77 ignoradas, 0 avisos · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
+Attribution: none — ningún fallo en las corridas
+Tests removed: none
+Clean-code sweep: 2 — regla repetida en `src/features/work/checks.rs:530` y `:553`; búsqueda del workspace repetida en `src/features/work/workbench.rs` (G6)
+Shortcuts declared: none
+Dead-code sweep: none (alcance: este árbol)
+Excluded from inventory: none
+Docs: `docs/verificaciones-agente.md` con dos imprecisiones (G2, G7) · `docs/arquitectura.md`, `README.md` y `CHANGELOG.md` coinciden · ejemplo corrido con npm · capturas sin comparar con los tableros (T9)
+Integration: pending — falta abrir el PR a `main` y que pase «Revisión»; lo fusiona el usuario
+Data & delivery: sin migraciones ni flags · medidas en release, Linux, mediana (p95) de 20: huella de 20.000 archivos 64,8 ms (72,1), 108,8 (110,5) con 100 cambiados y 111,1 (118,7) con un repo de 1.000 dentro; huella inicial de 20 repos 146,6 ms (157,5); comando de 100 MB 241 ms (272), retiene 256 KiB; cuadro de resultados con 256 KB 0,186 ms y 1,77 (2,13) con salida nueva; cuadro sin verificaciones 0,146 ms en un agente y 0,079 en «Todos los agentes»
+Success criteria: SC1 pendiente, 30 días de uso · SC2 pendiente, requiere un modelo de verdad
+Superseded: none
+Deferred: none
+Waived: none
+Gaps filed: G1 (E3 y E4, decide la persona), G2 (R7), G3 (R4), G4 (R1), G5 (pruebas de R4, R9 y E5), G6 (repetido), G7 (guía y plazo)

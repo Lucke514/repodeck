@@ -92,6 +92,12 @@ impl Workbench {
         self.desks.iter_mut().find_map(|desk| desk.session_mut(id))
     }
 
+    /// En qué workspace está la sesión.
+    pub(super) fn desk_of(&self, id: u64) -> Option<usize> {
+        let mut desks = self.desks.iter();
+        desks.position(|desk| desk.session(id).is_some())
+    }
+
     fn agent_mut(&mut self, id: u64) -> Option<&mut AgentSession> {
         self.session(id)?.agent_mut()
     }
@@ -242,11 +248,7 @@ impl Workbench {
             // Ya estaba a un lado: cambian de lugar.
             self.aside = self.pair().map(|(left, _)| left);
         }
-        let found = self
-            .desks
-            .iter()
-            .position(|desk| desk.session(id).is_some());
-        if let Some(index) = found {
+        if let Some(index) = self.desk_of(id) {
             self.screen = Screen::Desk(index);
             self.desks[index].view = View::Session(id);
         }
@@ -273,10 +275,7 @@ impl Workbench {
             Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
             Action::Nav(NavAction::Select(id))
             | Action::SendFailures(id)
-            | Action::Checks(ChecksAction::Review(id)) => self
-                .desks
-                .iter()
-                .position(|desk| desk.session(*id).is_some()),
+            | Action::Checks(ChecksAction::Review(id)) => self.desk_of(*id),
             Action::Agent(
                 AgentAction::StartAgent { .. }
                 | AgentAction::StartShell(_)
@@ -350,11 +349,7 @@ impl Workbench {
     }
 
     fn show_detail(&mut self, id: u64, from_row: bool, page: Page) -> Option<&mut Session> {
-        let found = self
-            .desks
-            .iter()
-            .position(|desk| desk.session(id).is_some());
-        let index = found?;
+        let index = self.desk_of(id)?;
         self.screen = Screen::Overview(Some(index));
         self.detail = Some(Detail { id, from_row, page });
         self.desks[index].session_mut(id)
@@ -384,11 +379,7 @@ impl Workbench {
                 }
             }
             ChecksAction::Review(id) => {
-                let found = self
-                    .desks
-                    .iter()
-                    .position(|desk| desk.session(id).is_some());
-                if let Some(index) = found {
+                if let Some(index) = self.desk_of(id) {
                     self.detail = None;
                     self.screen = Screen::Desk(index);
                     let desk = &mut self.desks[index];
@@ -408,10 +399,10 @@ impl Workbench {
         id: u64,
     ) {
         let is_sent = self.awaits_git(id);
-        let mut desks = self.desks.iter_mut();
-        let Some(desk) = desks.find(|desk| desk.session(id).is_some()) else {
+        let Some(index) = self.desk_of(id) else {
             return;
         };
+        let desk = &mut self.desks[index];
         let Some(text) = check_results::message(desk, id, is_sent) else {
             return;
         };
@@ -441,9 +432,8 @@ impl Workbench {
                 }
             }
             CommitsAction::Undo(id, cuts) => {
-                let mut desks = self.desks.iter_mut();
-                if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
-                    desk.undo_commits(ctx, id, cuts);
+                if let Some(index) = self.desk_of(id) {
+                    self.desks[index].undo_commits(ctx, id, cuts);
                 }
             }
         }

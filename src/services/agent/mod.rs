@@ -287,13 +287,10 @@ impl Session {
         self.dialogue()?.demand()
     }
 
-    /// Si se sabe que no hay nada a medio escribir en su terminal: enviarle algo lo borraría.
+    /// Si se sabe que enviarle algo no borra nada: la línea donde se escribe está a la vista y no
+    /// tiene nada a medio escribir.
     pub fn is_input_empty(&self) -> bool {
-        match self.link {
-            Link::Claude(_) => claude::is_input_empty(&self.terminal.solid_text()),
-            // No se sabe.
-            Link::Codex(_) => false,
-        }
+        !self.has_typed() && self.input().is_some()
     }
 
     /// Hay algo a medio escribir en su terminal que un envío borraría. El pedido con que se abrió
@@ -302,11 +299,7 @@ impl Session {
         if !self.terminal.is_running() {
             return false;
         }
-        let typed = match self.link {
-            Link::Claude(_) => claude::typed(&self.terminal.solid_text()),
-            Link::Codex(_) => None,
-        };
-        let Some(typed) = typed else {
+        let Some(typed) = self.input().filter(|typed| !typed.text.is_empty()) else {
             return false;
         };
         let Some(draft) = self.draft.as_deref().filter(|_| !self.talked) else {
@@ -317,6 +310,15 @@ impl Session {
         let (seen, draft) = (joined(&typed.text), joined(draft));
         let is_same = seen == draft || (typed.is_cut && draft.contains(&seen));
         !is_same
+    }
+
+    /// La línea donde se escribe, si está a la vista.
+    fn input(&self) -> Option<claude::Typed> {
+        match self.link {
+            Link::Claude(_) => claude::input(&self.terminal.solid_text()),
+            // No se sabe qué hay escrito en la de Codex.
+            Link::Codex(_) => None,
+        }
     }
 
     /// Le envía un pedido, como si la persona lo escribiera en la terminal.

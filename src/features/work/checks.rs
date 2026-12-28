@@ -32,6 +32,8 @@ pub type Declared = Result<BTreeMap<String, State>, Unknown>;
 
 /// Lo que se lee de un workspace en otro hilo.
 struct Look {
+    /// En qué orden partió: una que llega tarde no pisa a otra que partió después.
+    number: u64,
     declared: Declared,
     /// La huella de cada repo mirado que está clonado.
     prints: BTreeMap<String, Option<String>>,
@@ -43,7 +45,7 @@ fn look(
     accepted: &AcceptedChecks,
     tools: &Tools,
     root: &Path,
-    repos: Vec<(String, PathBuf)>,
+    (number, repos): (u64, Vec<(String, PathBuf)>),
 ) -> Look {
     let declared = accepted.read(root);
     let known = declared.as_ref().ok();
@@ -65,7 +67,11 @@ fn look(
         let found = lookers.into_iter().map(thread::ScopedJoinHandle::join);
         found.flat_map(Result::unwrap_or_default).collect()
     });
-    Look { declared, prints }
+    Look {
+        number,
+        declared,
+        prints,
+    }
 }
 
 /// Una mirada que llega de otro hilo.
@@ -80,6 +86,7 @@ impl Seen {
         accepted: &AcceptedChecks,
         tools: &Tools,
         workspace: &Workspace,
+        number: u64,
     ) -> Self {
         let (accepted, tools) = (accepted.clone(), tools.clone());
         let root = workspace.root.clone();
@@ -88,7 +95,7 @@ impl Seen {
             .iter()
             .map(|repo| (repo.name.clone(), workspace.path_of(repo)))
             .collect();
-        let look = move || look(&accepted, &tools, &root, repos);
+        let look = move || look(&accepted, &tools, &root, (number, repos));
         Self::Waiting(Task::spawn(ctx, look))
     }
 
@@ -133,6 +140,11 @@ impl Agent {
         matches!(self.activity, Activity::Working | Activity::Waiting(_))
     }
 
+    /// Trabaja ahí o ya lo cambió.
+    fn is_at(&self, repo: &str) -> bool {
+        self.is_in(repo) || self.touched.contains(repo)
+    }
+
     fn is_in(&self, repo: &str) -> bool {
         self.place.as_deref().is_none_or(|place| place == repo)
     }
@@ -152,6 +164,10 @@ pub struct Report {
     pub items: Vec<Item>,
     /// El comando cambió archivos del repo, sin un agente trabajando ahí.
     pub changed_files: bool,
+    /// Es la segunda vez que corre porque no se sabía si se había probado lo que hay.
+    is_recheck: bool,
+    /// Tampoco la segunda vez se supo: no se da por bueno.
+    is_doubted: bool,
     /// El contenido para el que vale. Sin saberlo, no se reutiliza.
     print: Option<String>,
 }
@@ -186,7 +202,8 @@ enum Step {
     Preparing(Task<Look>),
     Running,
     /// Con todo corrido, mirando si el contenido sigue igual.
-    Closing(Task<Option<String>>),
+    /// Con el número de la mirada.
+    Closing(u64, Task<Option<String>>),
 }
 
 /// La corrida de un repo. Ocupa uno de los lugares.
@@ -194,8 +211,10 @@ struct Job {
     path: PathBuf,
     step: Step,
     report: Report,
-    /// Los agentes que trabajaron en algún momento de la corrida, estén donde estén.
+    /// Los agentes que trabajaron ahí, o que ya lo habían cambiado, durante la corrida.
     workers: BTreeSet<u64>,
+    /// Terminó, mientras corría, un turno que cambió el repo.
+    is_disputed: bool,
     /// Se detuvo: queda hasta que no quede nada corriendo.
     cancelled: bool,
 }
@@ -206,6 +225,8 @@ struct Tracked {
     unverified: bool,
     /// Corre aunque haya un resultado que valga.
     forced: bool,
+    /// Lo que hay pudo no probarse: corre una vez más aunque el último resultado diga cubrirlo.
+    needs_recheck: bool,
     /// El contenido cambió mientras corría y había agentes trabajando: espera a que terminen.
     waits_for: BTreeSet<u64>,
     job: Option<Job>,
@@ -238,8 +259,10 @@ pub struct Verification {
     repos: BTreeMap<String, Tracked>,
     /// Los repos por verificar, en el orden en que se pidieron.
     queue: VecDeque<String>,
-    /// La última huella que se vio de cada repo.
-    known: BTreeMap<String, String>,
+    /// La huella de cada repo en la mirada que partió después entre las que llegaron, con su número.
+    known: BTreeMap<String, (u64, String)>,
+    /// Cuántas miradas han partido.
+    looks: u64,
     /// Los que cambiaron y ya no son del workspace.
     gone: BTreeSet<String>,
     /// Cuánto puede tardar cada comando.
@@ -256,6 +279,7 @@ impl Verification {
             repos: BTreeMap::new(),
             queue: VecDeque::new(),
             known: BTreeMap::new(),
+            looks: 0,
             gone: BTreeSet::new(),
             limit: check_run::LIMIT,
         }
@@ -297,8 +321,11 @@ impl Verification {
     pub(super) fn follow(&mut self, workspace: &Workspace) {
         let is_gone = |name: &&String| !workspace.repos.iter().any(|repo| repo.name == **name);
         self.gone = self.repos.keys().filter(is_gone).cloned().collect();
+        // Lo pedido queda en la cola, para cuando vuelva.
         for name in self.gone.clone() {
-            self.cancel(&name);
+            if self.hold(&name) {
+                enqueue(&mut self.queue, &name);
+            }
         }
     }
 
@@ -327,9 +354,13 @@ impl Verification {
         let is_working = agent.is_working();
         if is_working && !was_working {
             self.stop_for(id);
-            let jobs = self.repos.values_mut().filter_map(|it| it.job.as_mut());
-            for job in jobs {
-                job.workers.insert(id);
+            let agent = self.agents.get(&id);
+            for (name, tracked) in &mut self.repos {
+                if let Some(job) = &mut tracked.job
+                    && agent.is_some_and(|agent| agent.is_at(name))
+                {
+                    job.workers.insert(id);
+                }
             }
         }
 
@@ -339,12 +370,15 @@ impl Verification {
             .position(|turn| turn.agent == id && turn.after.is_none());
         let is_busy = is_working || activity == Activity::Open;
         match open {
-            None if is_busy => self.turns.push(Turn {
-                agent: id,
-                before: Seen::spawn(ctx, &self.accepted, tools, workspace),
-                after: None,
-                worked: is_working,
-            }),
+            None if is_busy => {
+                let number = self.next_look();
+                self.turns.push(Turn {
+                    agent: id,
+                    before: Seen::spawn(ctx, &self.accepted, tools, workspace, number),
+                    after: None,
+                    worked: is_working,
+                });
+            }
             None => {}
             Some(at) if is_busy => self.turns[at].worked |= is_working,
             // Quien al abrirse informa que no hace nada no ha trabajado.
@@ -357,10 +391,16 @@ impl Verification {
             }
             Some(at) => {
                 let finished = matches!(activity, Activity::Done | Activity::Idle);
-                let after = Seen::spawn(ctx, &self.accepted, tools, workspace);
+                let number = self.next_look();
+                let after = Seen::spawn(ctx, &self.accepted, tools, workspace, number);
                 self.turns[at].after = Some((finished, after));
             }
         }
+    }
+
+    fn next_look(&mut self) -> u64 {
+        self.looks += 1;
+        self.looks
     }
 
     /// Recibe lo que llegó de otros hilos y hace avanzar las corridas.
@@ -424,15 +464,35 @@ impl Verification {
             let declared = self.declared.as_ref().ok();
             let checks = declared.and_then(|declared| declared.get(name));
             let tracked = self.repos.entry(name.clone()).or_default();
+            if let Some(job) = &mut tracked.job {
+                job.is_disputed = true;
+            }
+            // Si la mirada llegó tarde, vale lo que vio una que partió después.
+            let newer = self.known.get(name).filter(|(at, _)| *at > after.number);
+            let print = newer.map_or(print.as_deref(), |(_, print)| Some(print));
             // Puede haber vuelto a algo que ya se verificó, o haberlo visto otro agente.
-            tracked.unverified = !tracked.last.as_ref().is_some_and(|last| {
-                checks.is_some_and(|state| last.covers(print.as_deref(), state.checks()))
-            });
+            let covering = tracked
+                .last
+                .as_mut()
+                .filter(|last| checks.is_some_and(|state| last.covers(print, state.checks())));
+            tracked.unverified = match covering {
+                // Ese resultado se tomó mientras el contenido cambiaba: se corre una vez más.
+                Some(last) if last.changed_files && !last.is_recheck => {
+                    tracked.needs_recheck = true;
+                    true
+                }
+                Some(last) => {
+                    last.is_doubted |= last.changed_files;
+                    false
+                }
+                None => true,
+            };
         }
         // Cortado o cerrado no se verifica solo. Si ya sigue en otra cosa, será al terminarla.
         if finished && !agent.is_working() {
             for name in &agent.touched {
-                if self.repos.get(name).is_some_and(|it| it.unverified) {
+                let is_pending = |it: &Tracked| it.unverified || it.forced;
+                if self.repos.get(name).is_some_and(is_pending) {
                     enqueue(&mut self.queue, name);
                 }
             }
@@ -461,12 +521,13 @@ impl Verification {
             // Sin huella en la mirada, no está clonado.
             let print = look.prints.remove(name)?;
             let tracked = self.repos.get_mut(name)?;
-            let forced = std::mem::take(&mut tracked.forced);
             let last = tracked.last.as_ref();
-            if !forced && last.is_some_and(|last| last.covers(print.as_deref(), &checks)) {
+            let is_covered = last.is_some_and(|last| last.covers(print.as_deref(), &checks));
+            if is_covered && !tracked.forced && !tracked.needs_recheck {
                 tracked.unverified = false;
                 return None;
             }
+            job.report.is_recheck = is_covered && tracked.needs_recheck;
             job.report.print = print;
             let items = checks.into_iter();
             job.report.items = items.map(|check| Item { check, run: None }).collect();
@@ -486,9 +547,9 @@ impl Verification {
             }
             let (path, tools) = (job.path.clone(), tools.clone());
             let task = Task::spawn(ctx, move || fingerprint::read(&path, LOOK_LIMIT, &tools));
-            job.step = Step::Closing(task);
+            job.step = Step::Closing(self.next_look(), task);
         }
-        let Step::Closing(task) = &mut job.step else {
+        let Step::Closing(number, task) = &mut job.step else {
             return Some(job);
         };
         let Some(after) = task.poll() else {
@@ -498,21 +559,28 @@ impl Verification {
         let known = job.report.print.is_some();
         let is_same = known && job.report.print == after;
         if let Some(after) = &after {
-            self.known.insert(name.to_owned(), after.clone());
+            note(&mut self.known, name, *number, after);
         }
         tracked.unverified = !is_same && !job.workers.is_empty();
-        tracked.waits_for = if tracked.unverified {
-            job.workers
-        } else {
-            BTreeSet::new()
-        };
         if tracked.unverified {
+            tracked.waits_for = job.workers;
             enqueue(&mut self.queue, name);
-        } else {
-            job.report.changed_files = !is_same && known && after.is_some();
-            job.report.print = after;
-            tracked.last = Some(job.report);
+            return None;
         }
+        tracked.waits_for.clear();
+        (tracked.forced, tracked.needs_recheck) = (false, false);
+        job.report.changed_files = !is_same && known && after.is_some();
+        job.report.print = after;
+        // Lo que cambió un turno que terminó mientras corría no se sabe si se probó.
+        if job.is_disputed && job.report.changed_files {
+            if job.report.is_recheck {
+                job.report.is_doubted = true;
+            } else {
+                (tracked.unverified, tracked.needs_recheck) = (true, true);
+                enqueue(&mut self.queue, name);
+            }
+        }
+        tracked.last = Some(job.report);
         None
     }
 
@@ -525,14 +593,18 @@ impl Verification {
             })
     }
 
+    /// Otro agente, que no está trabajando, también cambió `repo`: espera su resultado.
+    fn is_awaited(&self, id: u64, repo: &str) -> bool {
+        self.agents.iter().any(|(other, agent)| {
+            *other != id && !agent.is_working() && agent.touched.contains(repo)
+        })
+    }
+
     /// Si el agente, al trabajar, impide verificar `repo`: lo cambió y, o trabaja ahí, o ningún
     /// otro que lo cambió está esperando el resultado.
     fn blocks(&self, id: u64, repo: &str) -> bool {
-        let waits = |(other, agent): (&u64, &Agent)| {
-            *other != id && !agent.is_working() && agent.touched.contains(repo)
-        };
         self.agents.get(&id).is_some_and(|agent| {
-            agent.touched.contains(repo) && (agent.is_in(repo) || !self.agents.iter().any(waits))
+            agent.touched.contains(repo) && (agent.is_in(repo) || !self.is_awaited(id, repo))
         })
     }
 
@@ -547,17 +619,26 @@ impl Verification {
             .cloned()
             .collect();
         for repo in blocked {
-            // Lo que ya se había pedido sigue pedido si otro lo espera: este puede cortarse.
-            let is_job = |it: &Tracked| it.job.as_ref().is_some_and(|job| !job.cancelled);
-            let was_asked = self.queue.contains(&repo) || self.repos.get(&repo).is_some_and(is_job);
-            let is_awaited = self.agents.iter().any(|(other, agent)| {
-                *other != id && !agent.is_working() && agent.touched.contains(&repo)
-            });
-            self.cancel(&repo);
-            if was_asked && is_awaited {
+            // Lo pedido sigue en la cola si otro lo espera: este puede cortarse.
+            if self.hold(&repo) && self.is_awaited(id, &repo) {
                 enqueue(&mut self.queue, &repo);
             }
         }
+    }
+
+    /// Detiene lo pedido de un repo y lo deja pendiente. Responde si había algo pedido.
+    fn hold(&mut self, name: &str) -> bool {
+        let is_queued = self.queue.iter().any(|queued| queued == name);
+        let Some(tracked) = self.repos.get(name) else {
+            return false;
+        };
+        let is_running = tracked.job.as_ref().is_some_and(|job| !job.cancelled);
+        let (was_asked, forced) = (is_queued || is_running, tracked.forced);
+        self.cancel(name);
+        if was_asked && let Some(tracked) = self.repos.get_mut(name) {
+            (tracked.unverified, tracked.forced) = (true, forced);
+        }
+        was_asked
     }
 
     /// Detiene la corrida de un repo sin esperarla, y lo saca de la cola. No cuenta como fallo.
@@ -617,9 +698,10 @@ impl Verification {
         };
         let (accepted, tools) = (self.accepted.clone(), tools.clone());
         let root = workspace.root.clone();
-        let repos = vec![(name.clone(), path.clone())];
+        let repos = (self.next_look(), vec![(name.clone(), path.clone())]);
         let task = Task::spawn(ctx, move || look(&accepted, &tools, &root, repos));
-        let working = self.agents.iter().filter(|(_, agent)| agent.is_working());
+        let agents = self.agents.iter();
+        let working = agents.filter(|(_, agent)| agent.is_working() && agent.is_at(&name));
         let workers = working.map(|(id, _)| *id).collect();
         if let Some(tracked) = self.repos.get_mut(&name) {
             tracked.job = Some(Job {
@@ -627,6 +709,7 @@ impl Verification {
                 step: Step::Preparing(task),
                 report: Report::default(),
                 workers,
+                is_disputed: false,
                 cancelled: false,
             });
         }
@@ -711,7 +794,8 @@ impl Verification {
             .and_then(|tracked| tracked.job.as_ref());
         let is_running = job.is_some_and(|job| !job.cancelled);
         let is_queued = self.queue.iter().any(|queued| queued == repo);
-        is_running || is_queued && matches!(self.declared(repo), Some(State::Accepted(_)))
+        let is_accepted = matches!(self.declared(repo), Some(State::Accepted(_)));
+        !self.gone.contains(repo) && (is_running || is_queued && is_accepted)
     }
 
     /// Si lo que entrega `report` es de lo que hay en el repo: lo que corre ahora, o un resultado
@@ -719,14 +803,17 @@ impl Verification {
     pub fn is_current(&self, repo: &str) -> bool {
         let tracked = self.repos.get(repo);
         self.running_report(repo).is_some()
-            || tracked.is_some_and(|it| !it.unverified && !self.is_stale(repo, it))
+            || tracked.is_some_and(|it| {
+                let is_doubted = it.last.as_ref().is_some_and(|last| last.is_doubted);
+                !it.unverified && !is_doubted && !self.is_stale(repo, it)
+            })
     }
 
     /// Lo último que se vio del repo no es lo que se verificó.
     fn is_stale(&self, repo: &str, tracked: &Tracked) -> bool {
         let verified = tracked.last.as_ref().and_then(|last| last.print.as_ref());
         let known = self.known.get(repo);
-        verified.zip(known).is_some_and(|(was, is)| was != is)
+        verified.zip(known).is_some_and(|(was, (_, is))| was != is)
     }
 
     /// Lo que se dice de un agente, por los repos que cambió.
@@ -782,10 +869,19 @@ impl Verification {
     }
 }
 
-fn remember(known: &mut BTreeMap<String, String>, look: &Look) {
-    let prints = look.prints.iter();
-    let found = prints.filter_map(|(name, print)| Some((name.clone(), print.clone()?)));
-    known.extend(found);
+fn remember(known: &mut BTreeMap<String, (u64, String)>, look: &Look) {
+    for (name, print) in &look.prints {
+        if let Some(print) = print {
+            note(known, name, look.number, print);
+        }
+    }
+}
+
+/// Anota la huella de `repo` en la mirada `number`, si no hay ya una de una que partió después.
+fn note(known: &mut BTreeMap<String, (u64, String)>, repo: &str, number: u64, print: &str) {
+    if known.get(repo).is_none_or(|(had, _)| *had < number) {
+        known.insert(repo.to_owned(), (number, print.to_owned()));
+    }
 }
 
 fn enqueue(queue: &mut VecDeque<String>, name: &str) {
