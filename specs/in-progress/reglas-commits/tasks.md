@@ -116,25 +116,25 @@
 
 ## T11 — Medir, y probar con Claude Code real
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: E12, R4, R5
 - **Files**: `tests/reglas.rs`, `tests/claude_real.rs`
 - **Do**: La medición de E12 y una prueba, ignorada por defecto, en que Claude Code hace un commit desde RepoDeck con un servidor de mentira. SC2 lo corre el usuario con su sesión.
 - **Acceptance**: Las reglas suman menos de 300 ms. El commit de Claude Code queda sin coautoría.
 - **Verify**: `cargo test --release --test reglas tiempo -- --ignored --nocapture` y `cargo test --test claude_real -- --ignored`
-- **Notes**: —
+- **Notes**: E12: 4,6 ms con Git solo y 25,2 ms con las reglas (mediana de 20 commits de 20 archivos, `--release`, Git 2.54): suman 20,7 ms. Claude Code 2.1.358 deja el commit sin firma y corrige uno rechazado. SC2 lo corre el usuario con su sesión. Clean-code: 0 hits · close calls: none
 
 ## T12 — Documentar y dejar el diseño al día
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: — · **Implements**: all (documentation)
 - **Files**: `docs/reglas-commits.md`, `docs/configurar.md`, `docs/arquitectura.md`, `docs/hoja-de-ruta.md`, `README.md`, `CHANGELOG.md`, `tests/capturas/configurar.rs`
 - **Do**: Escribir la página de la función con sus límites, actualizar lo que hoy nombra «Atribución», sumar las capturas y pasar los tableros aprobados a «App hoy».
 - **Acceptance**: La documentación describe lo que la app hace y cada ejemplo funciona. Cada tablero coincide con su captura.
 - **Verify**: correr cada ejemplo y `cargo test --test capturas -- --ignored`
-- **Notes**: —
+- **Notes**: Los ejemplos de `docs/reglas-commits.md` se corrieron con el programa en repos reales. Los 11 tableros están en «App hoy», con su versión en inglés (versión 1798467332-7839 del diseño). `ReglasGitAnterior` y `ReglasRechazo` no tienen captura: se compararon con el código. Clean-code: 0 hits · close calls: none
 
 ---
 
