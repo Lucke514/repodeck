@@ -129,14 +129,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T12 — «Agentes» en Ajustes
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C8 · **Implements**: R3, E1, E3, E4
 - **Files**: `src/features/settings.rs`, `src/features/settings/agents.rs`, `src/app/mod.rs`, `locales/es.json`, `locales/en.json`, `tests/inicio.rs`
 - **Do**: Mostrar el estado de cada agente, el enlace a su instalación e «Iniciar sesión» en una terminal con el programa real. Al volver a Ajustes se comprueba de nuevo.
 - **Acceptance**: Los cinco estados se ven y se leen en los dos idiomas. Cerrar el inicio de sesión vuelve a comprobar. No se muestra ni guarda nada de la cuenta.
 - **Verify**: `cargo test --test inicio agentes_`
-- **Notes**: —
+- **Notes**: El inicio de sesión vive en `src/ui/signin.rs`, el único archivo que puede abrir terminales sin reglas. Escape vuelve a Ajustes, porque la terminal se queda con Tab. Si se pide comprobar mientras se pregunta, se pregunta otra vez al terminar. Incluye el aviso de versión antigua en la cabecera (E4). Falta probarlo con los programas reales. Clean-code: 0 hits · close calls: none
 
 ## T13 — Usar RepoDeck con uno solo de los tres
 
