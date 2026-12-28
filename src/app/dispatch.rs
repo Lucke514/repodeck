@@ -16,6 +16,8 @@ impl App {
         let Some(action) = self.bench.may_leave(action) else {
             return;
         };
+        // Cualquier cambio de pantalla, también con un atajo, deja atrás la bandeja.
+        self.bench.tray = None;
         match action {
             Action::Nav(NavAction::Close(target)) => {
                 if closing::interrupted(&self.bench.desks, target).is_empty() {
