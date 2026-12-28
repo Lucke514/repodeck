@@ -89,6 +89,8 @@ fn the_sidebar_says_what_each_agent_needs() {
         ("trabaja", "Trabajando"),
         ("permiso", "Pide permiso"),
         ("pregunta", "Te hizo una pregunta"),
+        // Borrar el estado informado no inventa otro.
+        ("olvida", "Abierto"),
         ("trabaja", "Trabajando"),
         ("falla TGltaXRl", "Se cortó"),
         ("termina", "Terminó"),

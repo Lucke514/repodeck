@@ -185,7 +185,7 @@ pub struct Terminal {
     pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
     pub(crate) pty: EventLoopSender,
     events: Receiver<Event>,
-    reports: Receiver<Report>,
+    reports: Receiver<Option<Report>>,
     ended: Option<Receiver<()>>,
     pub(crate) size: Arc<Mutex<WindowSize>>,
     pub(crate) status: Status,
@@ -279,11 +279,11 @@ impl Terminal {
             }
         }
         if let Some(report) = self.reports.try_iter().last() {
-            self.report = Some(report);
+            self.report = report;
         }
     }
 
-    /// El último estado que informó el programa, si entiende el protocolo.
+    /// El último estado que informó el programa, si entiende el protocolo y no lo borró.
     pub fn report(&self) -> Option<&Report> {
         self.report.as_ref()
     }

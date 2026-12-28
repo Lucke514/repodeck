@@ -44,8 +44,8 @@ pub(super) struct Link {
 pub(super) struct Opened {
     pub link: Link,
     pub terminal: Terminal,
-    /// El de la conversación.
-    pub id: String,
+    /// El de la conversación, si ya se sabe al abrirlo.
+    pub id: Option<String>,
     /// Algo no se pudo preparar.
     pub warning: Option<String>,
 }
@@ -117,7 +117,7 @@ impl Link {
                 looked_at: Instant::now(),
             },
             terminal,
-            id,
+            id: Some(id),
             warning: launch.warning,
         })
     }

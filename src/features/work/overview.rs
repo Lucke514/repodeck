@@ -258,7 +258,7 @@ fn buttons(desk: &Desk, session: &Session, agent: &AgentSession, group: Group) -
             let restart = Action::Agent(AgentAction::AskRestart(id));
             put(false, t!("agent.restart"), restart);
         }
-    } else if agent.has_talked() && !agent.is_forgotten() {
+    } else if agent.can_resume() && !agent.is_forgotten() {
         let resume = Action::Agent(AgentAction::Resume(id));
         put(false, t!("agent.resume"), resume);
     } else {

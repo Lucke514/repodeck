@@ -162,7 +162,7 @@ impl Workbench {
         let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
         let open = |session: &&Session| {
             let agent = session.agent();
-            agent.is_some_and(|agent| agent.id() == id && agent.terminal.is_running())
+            agent.is_some_and(|agent| agent.id() == Some(id) && agent.terminal.is_running())
         };
         sessions.find(open).map(|session| session.id)
     }
@@ -749,9 +749,11 @@ impl Workbench {
                 let Some(agent) = session.agent() else {
                     continue;
                 };
-                let seen = (agent.id().to_owned(), agent.title().to_owned());
-                if !agent.has_talked() || seen.1.is_empty() || session.noted.as_ref() == Some(&seen)
-                {
+                let Some(id) = agent.id().filter(|_| agent.can_resume()) else {
+                    continue;
+                };
+                let seen = (id.to_owned(), agent.title().to_owned());
+                if seen.1.is_empty() || session.noted.as_ref() == Some(&seen) {
                     continue;
                 }
                 let branch = session

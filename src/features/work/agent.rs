@@ -7,7 +7,7 @@ use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
-use crate::services::agent::{Activity, Session as AgentSession};
+use crate::services::agent::{Activity, Session as AgentSession, catalog};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -168,10 +168,10 @@ fn facts(
     let unknown = || t!("settings.unknown").into_owned();
     let model = match &agent.facts().model {
         Some(model) => model.name.clone(),
-        None => current
-            .model
-            .as_deref()
-            .map_or_else(unknown, |id| settings::model(agent.provider(), id)),
+        None => current.model.as_deref().map_or_else(unknown, |id| {
+            let provider = agent.provider();
+            settings::model(provider, &catalog(provider), id)
+        }),
     };
     let running = agent.terminal.is_running();
     let effort = current.effort.map(settings::effort);
@@ -330,7 +330,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
             .then(|| agent.reason())
             .flatten();
         let saved = agent
-            .has_talked()
+            .can_resume()
             .then(|| t!("agent.is_saved").into_owned());
         let reason = reason.map(|text| match text.ends_with(['.', '!', '?', '…']) {
             true => text,
@@ -345,11 +345,12 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     let id = Id::unique(("cortada", session.id));
     egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
         let id = session.id;
-        let can_resume = agent.has_talked() && !forgotten;
+        let can_resume = agent.can_resume() && !forgotten;
+        let forgettable = agent.id().filter(|_| forgotten);
         let names = [
             can_resume.then(|| t!("agent.resume")),
             Some(t!("agent.start_over")),
-            forgotten.then(|| t!("agent.forget")),
+            forgettable.map(|_| t!("agent.forget")),
             Some(t!("work.close")),
         ];
         let shown: Vec<_> = names.iter().flatten().map(|name| &**name).collect();
@@ -368,9 +369,11 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
             if style::secondary(ui, t!("work.close")).clicked() {
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            if forgotten && style::secondary(ui, t!("agent.forget")).clicked() {
+            if let Some(conversation) = forgettable
+                && style::secondary(ui, t!("agent.forget")).clicked()
+            {
                 actions.push(Action::Agent(AgentAction::ForgetConversation(
-                    agent.id().to_owned(),
+                    conversation.to_owned(),
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }

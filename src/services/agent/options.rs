@@ -65,16 +65,52 @@ impl Options {
     }
 }
 
-/// Los modelos que se ofrecen, con el alias que entiende el agente.
-pub fn models(provider: Provider) -> &'static [&'static str] {
-    match provider {
-        Provider::Claude => &claude::options::MODELS,
+/// Un modelo que se puede elegir.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelChoice {
+    /// Como lo entiende el agente.
+    pub id: String,
+    /// Para mostrarlo; si no tiene, se muestra `id`.
+    pub name: Option<String>,
+    /// Los esfuerzos que acepta.
+    pub efforts: Vec<Effort>,
+}
+
+/// Los modelos que ofrece un agente. Vacío, solo queda lo que él decida.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Catalog {
+    pub models: Vec<ModelChoice>,
+}
+
+impl Catalog {
+    /// El que nombra `id`, sea como se ofrece o como lo informa el agente.
+    pub fn find(&self, provider: Provider, id: &str) -> Option<&ModelChoice> {
+        let mut models = self.models.iter();
+        models.find(|model| is_model(provider, id, &model.id))
+    }
+
+    /// Los esfuerzos que se ofrecen con el modelo elegido. Sin uno que esté en la lista, los que
+    /// aceptan todos.
+    pub fn efforts(&self, provider: Provider, chosen: Option<&str>) -> Vec<Effort> {
+        if let Some(model) = chosen.and_then(|id| self.find(provider, id)) {
+            return model.efforts.clone();
+        }
+        if self.models.is_empty() {
+            return Vec::new();
+        }
+        let mut common = Effort::ALL.to_vec();
+        common.retain(|effort| {
+            self.models
+                .iter()
+                .all(|model| model.efforts.contains(effort))
+        });
+        common
     }
 }
 
-pub fn efforts(provider: Provider) -> &'static [Effort] {
+pub fn catalog(provider: Provider) -> Catalog {
     match provider {
-        Provider::Claude => &Effort::ALL,
+        Provider::Claude => claude::options::catalog(),
     }
 }
 
@@ -95,5 +131,40 @@ pub fn defaults(provider: Provider, root: &Path) -> Options {
 pub fn is_model(provider: Provider, id: &str, alias: &str) -> bool {
     match provider {
         Provider::Claude => claude::options::is_model(id, alias),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_catalog_offers_nothing() {
+        let empty = Catalog::default();
+        assert_eq!(empty.find(Provider::Claude, "opus"), None);
+        assert_eq!(empty.efforts(Provider::Claude, None), []);
+        assert_eq!(empty.efforts(Provider::Claude, Some("opus")), []);
+    }
+
+    #[test]
+    fn the_efforts_depend_on_the_chosen_model() {
+        let model = |id: &str, efforts: &[Effort]| ModelChoice {
+            id: id.to_owned(),
+            name: None,
+            efforts: efforts.to_vec(),
+        };
+        let catalog = Catalog {
+            models: vec![
+                model("opus", &[Effort::Low, Effort::High]),
+                model("sonnet", &[Effort::High, Effort::Max]),
+            ],
+        };
+        let efforts = |chosen| catalog.efforts(Provider::Claude, chosen);
+        assert_eq!(
+            efforts(Some("claude-sonnet-5-6")),
+            [Effort::High, Effort::Max]
+        );
+        assert_eq!(efforts(None), [Effort::High]);
+        assert_eq!(efforts(Some("otro")), [Effort::High]);
     }
 }
