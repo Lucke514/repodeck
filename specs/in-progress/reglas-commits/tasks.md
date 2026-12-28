@@ -1,7 +1,7 @@
 # Tasks: Reglas de commits
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 ## T1 — Comprobar el mecanismo con Git 2.54
@@ -9,8 +9,8 @@
 - [ ] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R9
-- **Files**: `tests/reglas.rs`, `tests/comun/reglas.rs`, `.github/workflows/pruebas.yml`
-- **Do**: Pruebas con un programa de mentira que fijen lo que se espera de Git: los hooks por variables de entorno se suman a los del repo, corren antes y reciben la misma entrada. Asegurar Git 2.54 en las pruebas de Linux y macOS.
+- **Files**: `tests/reglas.rs`, `tests/comun/reglas.rs`
+- **Do**: Pruebas con un programa de mentira que fijen lo que se espera de Git: los hooks por variables de entorno se suman a los del repo, corren antes y reciben la misma entrada.
 - **Acceptance**: Con un Git anterior la prueba falla y dice qué versión hace falta. Los hooks de `.git/hooks` y los de `core.hooksPath` siguen corriendo.
 - **Verify**: `cargo test --test reglas git_`
 - **Notes**: —

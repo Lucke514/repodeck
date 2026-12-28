@@ -2,7 +2,7 @@
 
 # Spec: Reglas de commits
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -108,6 +108,8 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 Las reglas valen para agentes, terminales y scripts abiertos en RepoDeck (respuesta del usuario).
 - 2026-12-28 Las reglas son del workspace, con excepciones por repo (respuesta del usuario).
 - 2026-12-28 Los controles se agregan por variables de entorno, con los hooks por configuración de Git 2.54 — because se comprobó con esa versión que se suman a los del repo, corren antes y no estorban a lefthook, pre-commit, husky ni Git LFS. La alternativa, reemplazar `core.hooksPath`, falló: lefthook borró el control de RepoDeck y pre-commit no quiso instalarse.
+- 2026-12-28 El usuario aprobó la spec ajustada, el plan, las tareas y las 11 pantallas («Aprobar y programar»).
+- 2026-12-28 Con un Git anterior, correr un script y abrir una terminal muestran el mismo aviso que abrir un agente, cada uno con su título, y solo las instrucciones de ese sistema (aprobado con las pantallas).
 - 2026-12-28 «Activar reglas» guarda la propuesta de inmediato — because ya muestra completo lo que activa. Los cambios posteriores usan «Guardar».
 - 2026-12-28 La firma en los commits es un solo control: quitarla, la de Claude Code o una propia — because «Ninguna» y «quitarla» harían lo mismo. Con las otras dos opciones, la regla R4 queda apagada para todos los agentes.
 - 2026-12-28 Se pide Git 2.54 cuando hay reglas activas (respuesta del usuario) — because las versiones anteriores ignoran esos controles sin avisar.
