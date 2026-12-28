@@ -103,7 +103,7 @@ fn configurar_no_guarda_una_verificacion_a_medias_ni_dos_con_un_nombre() {
 }
 
 #[test]
-fn configurar_ordenar_y_quitar_con_el_teclado_pide_aceptar_lo_nuevo_del_orden() {
+fn configurar_lo_que_la_persona_ordena_o_quita_con_el_teclado_queda_aceptado() {
     let [a, b] = [check("Lint", "lint"), check("Pruebas", "test")];
     let gone_repo = [check("Todo", "make")];
     let mut ws = Agents::new(
@@ -321,4 +321,253 @@ fn configurar_sin_poder_leer_lo_declarado_o_lo_aceptado_la_barra_lo_avisa() {
         click(&mut ws.harness, STOPPED);
         expect(&mut ws.harness, "No pudimos leer las verificaciones");
     }
+}
+
+#[test]
+fn configurar_no_recorta_lo_que_la_persona_no_toco() {
+    let strange = check("Ajena ", " rm -rf x\t\n");
+    let mut ws = Agents::new(&["api"], &[]);
+    arrives(&ws, &[("api", std::slice::from_ref(&strange))]);
+    open_section(&mut ws);
+    // Los espacios de los extremos se ven en la pregunta.
+    expect(&mut ws.harness, "‹U+0020›rm -rf x‹\\t›‹\\n›");
+    click(&mut ws.harness, "No aceptar");
+    click(&mut ws.harness, "Agregar verificación, api");
+    type_into(&mut ws.harness, "Nombre de la verificación 2 de api", "Mía");
+    type_into(&mut ws.harness, "Comando de «Mía» en api", "make");
+    click(&mut ws.harness, "Guardar");
+    let mine = check("Mía", "make");
+    let done = wait(|| {
+        ws.harness.step();
+        declared(&ws).repos["api"].len() == 2
+    });
+    assert!(done);
+    assert_eq!(declared(&ws).repos["api"], [strange, mine]);
+    let states = accepted(&ws);
+    assert!(
+        matches!(&states["api"], State::Pending { accepted, .. } if accepted.is_empty()),
+        "{states:#?}"
+    );
+}
+
+const CHANGED_LIST: &str = "La lista cambió. Revísala antes de aceptar.";
+
+#[test]
+fn configurar_si_la_lista_cambia_aceptar_espera_un_momento_y_lo_avisa() {
+    let mut ws = Agents::new(&["api"], &[]);
+    arrives(&ws, &[("api", &[check("A", "echo a")])]);
+    open_section(&mut ws);
+    expect(&mut ws.harness, "echo a");
+    ws.harness.run_steps(5);
+    let warned = |ws: &Agents| {
+        let texts = on_screen(&ws.harness);
+        texts.iter().any(|text| text.contains(CHANGED_LIST))
+    };
+    assert!(!warned(&ws));
+    let accept = "Aceptar estos comandos";
+    arrives(&ws, &[("api", &[check("A", "echo b")])]);
+    expect(&mut ws.harness, "echo b");
+    assert!(warned(&ws));
+    let button = ws.harness.get_by_label(accept);
+    assert!(button.accesskit_node().is_disabled());
+    button.click();
+    ws.harness.run_steps(2);
+    let states = accepted(&ws);
+    assert!(
+        matches!(&states["api"], State::Pending { .. }),
+        "{states:#?}"
+    );
+    // Pasado un momento, un clic nuevo sí vale.
+    ws.harness.run_steps(8);
+    click(&mut ws.harness, accept);
+    let done = wait(|| {
+        ws.harness.step();
+        matches!(accepted(&ws)["api"], State::Accepted(_))
+    });
+    assert!(done);
+}
+
+#[test]
+fn configurar_quitar_por_fuera_un_comando_aceptado_pide_aceptarlo() {
+    let api = [check("Pruebas", "npm test")];
+    for erased in [true, false] {
+        let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+        if erased {
+            fs::remove_file(ws.root.join(checks::PATH)).unwrap();
+        } else {
+            arrives(&ws, &[("web", &api)]);
+        }
+        let states = accepted(&ws);
+        let was = vec!["npm test".to_owned()];
+        let pending = State::Pending {
+            accepted: was,
+            new: Vec::new(),
+        };
+        assert_eq!(states.get("api"), Some(&pending), "borrado: {erased}");
+        open_section(&mut ws);
+        expect(&mut ws.harness, "Se quitó fuera de Configurar");
+        click(&mut ws.harness, "Aceptar estos comandos");
+        let done = wait(|| {
+            ws.harness.step();
+            !accepted(&ws).contains_key("api")
+        });
+        assert!(done, "borrado: {erased}: {:#?}", accepted(&ws));
+    }
+}
+
+#[test]
+fn configurar_quitar_todo_y_guardar_no_pregunta() {
+    let api = [check("Pruebas", "npm test")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    open_section(&mut ws);
+    click(&mut ws.harness, "Quitar «Pruebas» de api");
+    click(&mut ws.harness, "Guardar");
+    expect(&mut ws.harness, "Sin verificaciones.");
+    let done = wait(|| {
+        ws.harness.step();
+        accepted(&ws).is_empty()
+    });
+    assert!(done, "{:#?}", accepted(&ws));
+    ws.harness.run_steps(5);
+    assert!(!has(&ws.harness, NOTICE));
+}
+
+#[test]
+fn configurar_un_repo_que_sale_del_workspace_no_pregunta() {
+    let api = [check("Pruebas", "npm test")];
+    let mut ws = Agents::new(&["api"], &[("api", &api), ("ausente", &api)]);
+    arrives(&ws, &[("api", &api)]);
+    open_section(&mut ws);
+    ws.harness.run_steps(5);
+    assert!(!has(&ws.harness, "Aceptar estos comandos"));
+    assert!(!has(&ws.harness, NOTICE));
+}
+
+#[test]
+fn configurar_la_pregunta_dice_cuantos_comandos_son_y_se_recorre_con_el_teclado() {
+    let many: Vec<_> = (0..60)
+        .map(|n| check(&format!("C{n}"), &format!("echo {n}")))
+        .collect();
+    let mut ws = Agents::new(&["api"], &[]);
+    arrives(&ws, &[("api", &many)]);
+    open_section(&mut ws);
+    expect(&mut ws.harness, "Son 60 comandos.");
+    let list = "Comandos por aceptar en la lista";
+    let top = |ws: &Agents| ws.harness.get_by_label("echo 0").rect().top();
+    let start = top(&ws);
+    ws.harness.get_by_label(list).focus();
+    ws.harness.run_steps(2);
+    for (key, moved) in [
+        (egui::Key::ArrowDown, true),
+        (egui::Key::Home, false),
+        (egui::Key::PageDown, true),
+        (egui::Key::Home, false),
+        (egui::Key::End, true),
+    ] {
+        ws.harness.key_press(key);
+        ws.harness.run_steps(10);
+        assert_eq!(top(&ws) < start, moved, "{key:?}");
+    }
+}
+
+#[test]
+fn configurar_tras_aceptar_el_teclado_queda_en_los_campos() {
+    let mut ws = Agents::new(&["api"], &[]);
+    arrives(&ws, &[("api", &[check("A", "echo a")])]);
+    open_section(&mut ws);
+    click(&mut ws.harness, "Aceptar estos comandos");
+    expect(&mut ws.harness, "Agregar verificación, api");
+    ws.harness.run_steps(3);
+    assert!(focused(&ws.harness, "Agregar verificación, api"));
+}
+
+#[test]
+fn configurar_dejar_la_del_archivo_conserva_lo_editado_de_otros_repos() {
+    let api = [check("Pruebas", "npm test")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api), ("web", &api)]);
+    open_section(&mut ws);
+    for repo in ["api", "web"] {
+        click(&mut ws.harness, &format!("Agregar verificación, {repo}"));
+        let name = format!("Nombre de la verificación 2 de {repo}");
+        type_into(&mut ws.harness, &name, "Mía");
+        type_into(
+            &mut ws.harness,
+            &format!("Comando de «Mía» en {repo}"),
+            "make",
+        );
+    }
+    let other = [check("Pruebas", "npm run otra")];
+    arrives(&ws, &[("api", &other), ("web", &api)]);
+    click(&mut ws.harness, "Guardar");
+    click(&mut ws.harness, "Dejar la del archivo");
+    ws.harness.run_steps(3);
+    expect(&mut ws.harness, "Comando de «Mía» en web");
+    assert!(!has(&ws.harness, "Comando de «Mía» en api"));
+    // Lo de «web» se guarda, y lo que llegó a «api» queda por aceptar.
+    click(&mut ws.harness, "Guardar");
+    expect(&mut ws.harness, "Cambió fuera de Configurar");
+    let mine = [api[0].clone(), check("Mía", "make")];
+    assert_eq!(declared(&ws), repos(&[("api", &other), ("web", &mine)]));
+    assert_eq!(accepted(&ws)["web"], State::Accepted(mine.to_vec()));
+    assert!(matches!(accepted(&ws)["api"], State::Pending { .. }));
+}
+
+#[test]
+fn configurar_si_no_se_puede_anotar_lo_aceptado_el_reintento_no_culpa_a_otro() {
+    let mut ws = Agents::new(&["api"], &[]);
+    let store = AcceptedChecks::new(ws.setup.computer.path("datos")).path();
+    // Donde se escribe la copia antes de reemplazar: así falla solo al anotar.
+    let copy = format!("accepted-checks.json.repodeck-{}", std::process::id());
+    let blocked = store.with_file_name(copy);
+    fs::create_dir_all(&blocked).unwrap();
+    open_section(&mut ws);
+    click(&mut ws.harness, "Agregar verificación, api");
+    type_into(&mut ws.harness, "Nombre de la verificación 1 de api", "A");
+    type_into(&mut ws.harness, "Comando de «A» en api", "make");
+    click(&mut ws.harness, "Guardar");
+    ws.harness.run_steps(3);
+    fs::remove_dir(&blocked).unwrap();
+    click(&mut ws.harness, "Guardar");
+    ws.harness.run_steps(3);
+    assert!(!has(&ws.harness, "Dejar la del archivo"));
+    let done = vec![check("A", "make")];
+    assert_eq!(accepted(&ws)["api"], State::Accepted(done));
+}
+
+#[test]
+fn configurar_el_aviso_de_conflicto_no_tapa_los_botones_en_una_ventana_chica() {
+    let long = "x".repeat(900);
+    let api = [check("Pruebas", "npm test")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    open_section(&mut ws);
+    click(&mut ws.harness, "Agregar verificación, api");
+    type_into(&mut ws.harness, "Nombre de la verificación 2 de api", "Mía");
+    type_into(&mut ws.harness, "Comando de «Mía» en api", "make");
+    let other: Vec<_> = (0..12)
+        .map(|n| check(&format!("C{n}"), &format!("{n} {long}")))
+        .collect();
+    arrives(&ws, &[("api", &other)]);
+    click(&mut ws.harness, "Guardar");
+    ws.harness.set_size([760.0, 460.0].into());
+    ws.harness.run_steps(5);
+    for label in ["Dejar la mía", "Dejar la del archivo"] {
+        expect(&mut ws.harness, label);
+        let rect = ws.harness.get_by_label(label).rect();
+        assert!(rect.bottom() <= 460.0, "{label}: {rect:?}");
+    }
+}
+
+#[test]
+fn configurar_con_el_archivo_roto_en_la_ventana_chica_se_llega_a_los_botones() {
+    let mut ws = Agents::new(&["api"], &[]);
+    let broken = "{\n \"repos\": {\n  \"api\": [\n   { \"name\": \"A\"\n     \"command\": \"a\" }\n  ]\n }\n}\n";
+    ws.write(checks::PATH, broken);
+    open_section(&mut ws);
+    expect(&mut ws.harness, "Volver a leer");
+    ws.harness.set_size([760.0, 460.0].into());
+    ws.harness.run_steps(5);
+    ws.harness.get_by_label("Volver a leer").scroll_to_me();
+    ws.harness.run_steps(10);
+    let rect = ws.harness.get_by_label("Volver a leer").rect();
+    assert!(rect.bottom() <= 460.0, "{rect:?}");
 }

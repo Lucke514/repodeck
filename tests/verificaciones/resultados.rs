@@ -11,7 +11,7 @@ const SEE: &str = "Ver resultados";
 
 /// Anota lo que le pegan: termina al cerrarse el segundo bloque de ```.
 const HEARS: &str = "corre n=0; while IFS= read -r l; do printf '%s\\n' \"$l\"; \
-    case $l in *'```') n=$((n+1)); [ $n -eq 2 ] && break;; esac; done";
+    case $l in *'```') n=$((n+1)); [ $n -eq 4 ] && break;; esac; done";
 
 fn failing() -> Check {
     check(
@@ -331,4 +331,137 @@ fn resultados_en_todos_los_agentes_las_columnas_quedan_alineadas_en_ingles() {
     }
     let labels = ["All agents", "Review commands, Portada", "just now"];
     aligned("English", labels);
+}
+
+/// Los resultados de un agente que falló, con esto en la línea donde se escribe.
+fn with_typed(order: &str) -> Agents {
+    let mut ws = changed(&[failing()]);
+    ws.setup.order("api", order);
+    let taken = ws.setup.computer.path("orden-api");
+    assert!(wait(|| !taken.exists()));
+    ws.harness.run_steps(10);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    ws
+}
+
+const TYPED: &str = "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de \
+                     enviarle el fallo.";
+
+#[test]
+fn resultados_no_se_envia_sobre_lo_que_hay_escrito_en_la_terminal() {
+    for order in ["escribe a medias", "escribe primera\\n  segunda"] {
+        let mut ws = with_typed(order);
+        expect(&mut ws.harness, TYPED);
+        assert!(disabled(&ws.harness, SEND), "{order}");
+    }
+}
+
+#[test]
+fn resultados_el_texto_gris_de_ejemplo_no_cuenta_como_escrito() {
+    let mut ws = with_typed("ejemplo how do I log an error?");
+    ws.harness.run_steps(5);
+    assert!(!has(&ws.harness, TYPED));
+    assert!(!disabled(&ws.harness, SEND));
+}
+
+#[test]
+fn resultados_lo_enviado_no_se_envia_otra_vez() {
+    let mut ws = changed(&[failing()]);
+    ws.setup.order("api", HEARS);
+    click(&mut ws.harness, "Moneda. Sin actividad · Falla Pruebas");
+    click(&mut ws.harness, SEE);
+    click(&mut ws.harness, SEND);
+    expect(&mut ws.harness, "Falla Pruebas en api.");
+    click(&mut ws.harness, SEE);
+    expect(
+        &mut ws.harness,
+        "Ya se le envió. Espera a que el agente lo reciba.",
+    );
+    assert!(disabled(&ws.harness, SEND));
+}
+
+#[test]
+fn resultados_no_se_envia_a_un_agente_que_no_informa_su_estado() {
+    let mut ws = changed(&[failing()]);
+    // Al retomarlo, este no vuelve a informar.
+    fs::write(ws.setup.computer.path("mudo"), "").unwrap();
+    ws.setup.order("api", "sale 0");
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Retomar, Moneda");
+    ws.setup.arguments(&mut ws.harness, "api", 2);
+    ws.harness.run_steps(20);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(
+        &mut ws.harness,
+        "El agente no informa su estado: no se sabe si está libre.",
+    );
+    assert!(disabled(&ws.harness, SEND));
+}
+
+#[test]
+fn resultados_junto_a_enviar_se_dice_cuantos_fallos_van() {
+    let mut ws = changed(&[failing(), check("Tipos", "exit 2")]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(&mut ws.harness, "Se le enviarán 2 fallos.");
+}
+
+#[test]
+fn resultados_con_el_archivo_roto_no_dicen_que_no_hay_nada_que_verificar() {
+    let mut ws = changed(&[failing()]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    ws.write(checks::PATH, "{");
+    expect(&mut ws.harness, "No pudimos leer las verificaciones");
+    assert!(!has(&ws.harness, "Nada que verificar"));
+}
+
+#[test]
+fn resultados_la_salida_se_recorre_con_el_teclado() {
+    let long = check("Larga", "seq 1 500; exit 1");
+    let mut ws = changed(&[long]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(&mut ws.harness, "500");
+    ws.harness.get_by_label("Salida de «Larga» en api").focus();
+    ws.harness.run_steps(3);
+    for (key, line) in [
+        (egui::Key::Home, "1"),
+        (egui::Key::End, "500"),
+        (egui::Key::PageUp, "470"),
+    ] {
+        ws.harness.key_press(key);
+        ws.harness.run_steps(10);
+        assert!(
+            has(&ws.harness, line),
+            "{key:?}: {:#?}",
+            on_screen(&ws.harness)
+        );
+    }
+    assert!(!has(&ws.harness, "500"), "subió una pantalla");
+}
+
+#[test]
+fn resultados_mientras_se_compara_un_turno_no_se_muestra_el_anterior() {
+    let mut ws = changed(&[counted("Pruebas")]);
+    expect(&mut ws.harness, "Moneda. Sin actividad · Verificado");
+    // Un filtro que tarda cuando existe `lento`: la comparación dura lo que él.
+    let api = ws.root.join("api");
+    let slow = "test ! -e ../lento || sleep 3; cat";
+    git(&api, &["config", "filter.lento.clean", slow]);
+    ws.write("api/.git/info/attributes", "*.txt filter=lento\n");
+    ws.work("api", "Moneda");
+    ws.write("lento", "");
+    ws.write("api/otro.txt", "2\n");
+    ws.setup.order("api", "termina");
+    ws.until("la comparación", |it| it.is_looking());
+    ws.harness.run_steps(3);
+    assert!(ws.verification().is_looking());
+    let texts = on_screen(&ws.harness);
+    assert!(
+        !texts.iter().any(|text| text.contains("Verificado")),
+        "{texts:#?}"
+    );
 }

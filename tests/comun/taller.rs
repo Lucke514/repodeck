@@ -23,8 +23,11 @@ echo "$here" >> ROOT/opened
 line=$(printf '%s\n' "$@" | sed -n "s/.*\"command\":\"cat > '\([^']*\)'\".*/\1/p")
 url=$(printf '%s\n' "$@" | sed -n 's/.*"url":"\(http[^"]*\)".*/\1/p' | head -1)
 say() { printf '\033]7501;state=%s:app=claude-code%s\033\\' "$1" "$2"; }
-say idle
+# La línea donde se escribe, entre dos rayas: vacía, o con lo que se le pase.
+box() { printf '────\n❯ %b\n────\n' "$1"; }
+[ -e ROOT/mudo ] || say idle
 echo "claude en $here"
+box
 while :; do
     if [ -s ROOT/orden-$here ]; then
         read -r order rest < ROOT/orden-$here
@@ -39,7 +42,9 @@ while :; do
         datos) printf '%s' "$rest" > "$line" ;;
         dice) echo "$rest" ;;
         menu) clear; printf '%s\n' "$rest" ' ❯ 1. Yes' '   2. No' ;;
-        limpia) clear ;;
+        limpia) clear; box ;;
+        escribe) clear; box "$rest" ;;
+        ejemplo) clear; box "\\033[7mT\\033[0;2mry \"$rest\"\\033[0m" ;;
         avisa) { /usr/bin/curl -s -H "authorization: Bearer $REPODECK_KEY" -d "$rest" "$url" > ROOT/respuesta-$here.tmp
             mv ROOT/respuesta-$here.tmp ROOT/respuesta-$here; } & ;;
         escucha) read -r heard; printf '%s' "$heard" > ROOT/oido-$here ;;
