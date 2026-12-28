@@ -35,6 +35,8 @@ pub enum Need {
     Permission,
     Question,
     SignIn,
+    /// Confiar en la carpeta: se pide como un permiso, con su propio identificador.
+    Trust,
     Other,
 }
 
@@ -128,6 +130,7 @@ fn parse(code: &[u8]) -> Option<Signal> {
         "error" => State::Error,
         "clear" => return Some(Signal::Report(None)),
         "blocked" => State::Blocked(match field("kind") {
+            Some("permission") if field("id") == Some("startup/trust") => Need::Trust,
             Some("permission") => Need::Permission,
             Some("question") => Need::Question,
             Some("auth") => Need::SignIn,

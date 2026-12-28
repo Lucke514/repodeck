@@ -18,6 +18,7 @@ use crate::core::i18n;
 use crate::core::place;
 use crate::core::transcript::{Block, Kind, Outcome, Tool};
 use crate::services::agent::{Activity, Ask, Demand, Place, Response, Session as AgentSession};
+use crate::services::terminal::Need;
 use crate::ui::icons::Icon;
 use crate::ui::markdown;
 use crate::ui::style;
@@ -116,13 +117,21 @@ pub fn demand(ui: &mut Ui, session: &mut Session, is_half: bool) {
         return;
     };
     let demand = agent.demand();
+    let (name, readable) = (agent.provider().name(), agent.has_conversation());
+    let reported = session.reported();
     let chat = &mut session.chat;
     chat.settle(demand);
     let why = match demand.filter(|_| chat.was_moved) {
-        Some(Demand::Trust) => t!("chat.trust"),
-        Some(Demand::Other) => t!("chat.only_there"),
+        Some(Demand::Trust) => t!("chat.trust", agent = name),
+        Some(Demand::Other) => t!("chat.only_there", agent = name),
         // En una mitad no están las dos vistas para elegir.
         None if chat.is_visit && is_half => t!("work.terminal"),
+        // De los que no tienen conversación, lo que espera llega con su estado.
+        None if !readable => match reported {
+            Activity::Waiting(Need::Permission) => t!("chat.permission", agent = name),
+            Activity::Waiting(Need::Trust) => t!("chat.trust", agent = name),
+            _ => return,
+        },
         None => return,
     };
     let frame = Frame::new()
@@ -131,10 +140,15 @@ pub fn demand(ui: &mut Ui, session: &mut Session, is_half: bool) {
     egui::Panel::top(Id::unique(("pide", id)))
         .frame(frame)
         .show(ui, |ui| {
+            // Sin conversación no hay a dónde volver.
             let button = t!("chat.back");
+            let room = match readable {
+                true => style::width_of(ui, &[&button]),
+                false => 0.0,
+            };
             style::entry(
                 ui,
-                style::width_of(ui, &[&button]),
+                room,
                 |ui| {
                     ui.horizontal(|ui| {
                         Icon::Waiting.show(ui);
@@ -142,7 +156,7 @@ pub fn demand(ui: &mut Ui, session: &mut Session, is_half: bool) {
                     });
                 },
                 |ui| {
-                    if style::secondary(ui, button.clone()).clicked() {
+                    if readable && style::secondary(ui, button.clone()).clicked() {
                         session.chat.show_terminal(false);
                     }
                 },

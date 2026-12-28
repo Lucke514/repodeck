@@ -48,9 +48,12 @@ pub fn show(
     let branch = session.repo.as_deref().and_then(|repo| desk.branch(repo));
     let branch = branch.map(ToString::to_string);
     let place = match &branch {
-        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.place()),
-        Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
-        None => session.place(),
+        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.named_place()),
+        Some(branch) => {
+            let place = session.named_place();
+            t!("agent.place", place = place, branch = branch).into_owned()
+        }
+        None => session.named_place(),
     };
     let Some(session) = desk.sessions.iter_mut().find(|session| session.id == id) else {
         return;
@@ -289,13 +292,15 @@ fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) {
     if agent.pending().is_some() {
         ui.horizontal(|ui| {
-            ui.label(t!("agent.pending"));
+            let name = agent.provider().short_name();
+            ui.label(t!("agent.pending", agent = name));
             if style::quiet(ui, t!("agent.cancel_change")).clicked() {
                 actions.push(Action::Agent(AgentAction::CancelChange(id)));
             }
         });
     } else if agent.is_unmet() {
-        ui.colored_label(colors().warn, t!("agent.unmet"));
+        let name = agent.provider().name();
+        ui.colored_label(colors().warn, t!("agent.unmet", agent = name));
     }
     if let Some(warning) = &agent.warning {
         ui.colored_label(colors().error, warning);
@@ -336,8 +341,14 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         Activity::Cut => t!("agent.was_cut"),
         _ => t!("agent.was_closed"),
     };
+    let other = session.other_agent();
     let detail = if forgotten {
-        t!("agent.forgotten").into_owned()
+        let name = agent.provider().name();
+        let mut text = t!("agent.forgotten", agent = name).into_owned();
+        if other.is_some() && session.repo.is_some() {
+            text = format!("{text} {}", t!("agent.start_new_with", agent = name));
+        }
+        text
     } else {
         let reason = (activity == Activity::Cut)
             .then(|| agent.reason())
@@ -360,9 +371,13 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         let id = session.id;
         let can_resume = agent.can_resume() && !forgotten;
         let forgettable = agent.id().filter(|_| forgotten);
+        let start_over = match other {
+            Some(_) if forgotten => t!("agent.start_new"),
+            _ => t!("agent.start_over"),
+        };
         let names = [
             can_resume.then(|| t!("agent.resume")),
-            Some(t!("agent.start_over")),
+            Some(start_over.clone()),
             forgettable.map(|_| t!("agent.forget")),
             Some(t!("work.close")),
         ];
@@ -390,7 +405,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            if style::secondary(ui, t!("agent.start_over")).clicked() {
+            if style::secondary(ui, start_over.clone()).clicked() {
                 actions.push(Action::Agent(AgentAction::StartOver(id)));
             }
             if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {

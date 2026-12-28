@@ -14,7 +14,9 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
+use repodeck::core::provider::Provider;
 
+use comun::agentes::{SAVED_ID, arguments, install, saved};
 use comun::reglas::real_git;
 use comun::taller::{Setup, asks, result, sample, talk, used};
 use comun::{Saved, choose, click, contents, expect, has, on_screen, start_agent as start, wait};
@@ -1278,4 +1280,125 @@ fn deshacer_commits_no_se_ofrece_para_el_primero_un_merge_ni_dos_ramas() {
         "Está en más de una rama: no se puede deshacer desde aquí.",
     );
     assert!(!test.says("Deshacer"));
+}
+
+/// Los que no son Claude Code, con el nombre de su programa y lo que escriben al no tener una
+/// conversación.
+fn others() -> [(Provider, &'static str, String); 2] {
+    // El de Codex suma el identificador a lo que escribe.
+    let codex = "No saved session found with ID".to_owned();
+    let agy = format!("conversation \"{SAVED_ID}\" not found");
+    [
+        (Provider::Codex, "codex", codex),
+        (Provider::Antigravity, "agy", agy),
+    ]
+}
+
+/// La orden para el programa de mentira que trabaja en `api`.
+fn tell(setup: &Setup, program: &str, order: &str) {
+    match program {
+        "agy" => setup.order("agy-api", order),
+        _ => setup.order("api", order),
+    }
+}
+
+#[test]
+fn nombra_al_agente_en_la_fila_y_la_cabecera_y_pide_en_su_terminal() {
+    for (provider, program, _) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        fs::write(setup.computer.path("desconfia"), "").unwrap();
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        click(&mut harness, "Retomar");
+        let trust = format!("Responde aquí. {name} pide confiar en esta carpeta.");
+        expect(&mut harness, &trust);
+        // El nombre de la conversación puede llegar recién después.
+        expect_part(&mut harness, &format!(". {name}, pide permiso, api"));
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        // Responde la persona, en su terminal.
+        assert!(!has(&harness, "Volver a la conversación"));
+        harness.key_press(Key::Enter);
+        let title = "Moneda en los pedidos";
+        expect(
+            &mut harness,
+            &row(title, &format!("{name}, sin actividad, api")),
+        );
+        assert!(!has(&harness, &trust));
+
+        tell(&setup, program, "permiso");
+        let permission = format!("Responde aquí. {name} pide permiso en su terminal.");
+        expect(&mut harness, &permission);
+        tell(&setup, program, "trabaja");
+        expect(
+            &mut harness,
+            &row(title, &format!("{name}, trabajando, api")),
+        );
+        assert!(!has(&harness, &permission));
+
+        // Junto a uno de Claude Code, solo este muestra su conversación.
+        start(&mut harness, "Pagos", None);
+        setup.arguments(&mut harness, "ws", 1);
+        expect(&mut harness, "Conversación");
+        click(&mut harness, "Ver dos a la vez");
+        click(&mut harness, &format!("{title}. ws, api"));
+        expect(&mut harness, &format!("ws, {name} en api"));
+        expect(&mut harness, "ws, todo el workspace");
+        assert!(!has(&harness, "Conversación"));
+        tell(&setup, program, "permiso");
+        expect(&mut harness, &permission);
+    }
+}
+
+#[test]
+fn nombra_al_agente_de_cada_conversacion_y_retoma_ese() {
+    for (provider, program, _) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        expect(&mut harness, name);
+
+        click(&mut harness, "api. main, limpio");
+        click(&mut harness, "Conversaciones anteriores");
+        expect_part(&mut harness, &format!("{name}, "));
+        expect_part(&mut harness, "cada agente vuelve con todo lo conversado");
+        click(&mut harness, "Retomar, Moneda");
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        let said = arguments(&setup, program, "api");
+        assert!(said.iter().any(|argument| argument == SAVED_ID), "{said:?}");
+    }
+}
+
+#[test]
+fn nombra_al_agente_que_perdio_la_conversacion_y_abre_otra_con_el() {
+    for (provider, program, lost) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        let flag = setup.computer.path("falla");
+        fs::write(&flag, lost).unwrap();
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        click(&mut harness, "Retomar");
+        expect(
+            &mut harness,
+            &format!(
+                "{name} ya no tiene esta conversación. Puedes empezar una nueva con {name} en el mismo repo."
+            ),
+        );
+        assert!(!has(&harness, "Retomar"));
+        fs::remove_file(&flag).unwrap();
+        click(&mut harness, "Empezar una nueva");
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        expect_part(&mut harness, &format!(". {name}, sin actividad, api"));
+        // Es el mismo agente, sin la conversación de antes.
+        let said = arguments(&setup, program, "api");
+        assert!(
+            !said.iter().any(|argument| argument == SAVED_ID),
+            "{said:?}"
+        );
+    }
 }

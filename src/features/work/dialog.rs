@@ -51,9 +51,10 @@ pub fn show(
         Dialog::Settings { id, options } => {
             let id = *id;
             let session = bench.session(id)?;
-            let (provider, busy) = (session.agent()?.provider(), session.is_busy());
+            let provider = session.agent()?.provider();
+            let (busy, blank) = (session.is_busy(), session.reopens_blank());
             let catalog = bench.catalogs.of(provider);
-            match settings::dialog(ctx, provider, catalog, options, busy) {
+            match settings::dialog(ctx, provider, catalog, options, busy, blank) {
                 Some(settings::Answer::Apply) => {
                     actions.push(Action::Agent(AgentAction::Change(id, options.clone())));
                     false

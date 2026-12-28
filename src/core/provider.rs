@@ -21,6 +21,14 @@ impl Provider {
         }
     }
 
+    /// El de las frases que hablan de él sin más.
+    pub const fn short_name(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude",
+            _ => self.name(),
+        }
+    }
+
     /// Como se escribe en lo que la app guarda. No cambia entre versiones.
     pub const fn code(self) -> &'static str {
         match self {

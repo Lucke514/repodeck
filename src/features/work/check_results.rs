@@ -312,13 +312,16 @@ fn send_blocked(
     } else if is_running && session.reported() == Activity::Open {
         t!("checks.send.unknown")
     } else if agent.is_forgotten() {
-        t!("agent.forgotten")
+        t!("agent.forgotten", agent = agent.provider().name())
     } else if verifying {
         t!("checks.send.verifying")
     } else if checks.is_looking() {
         t!("checks.send.looking")
     } else if current_failures(checks, entries).is_empty() {
         t!("checks.send.stale")
+    } else if is_running && !agent.has_conversation() {
+        // No se sabe qué hay escrito en su terminal.
+        t!("checks.send.unreadable", agent = agent.provider().name())
     } else if is_running && !agent.is_input_empty() {
         t!("checks.send.typed")
     } else {

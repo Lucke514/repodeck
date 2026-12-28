@@ -723,10 +723,18 @@ impl Workbench {
     /// El pedido que el agente no recibió queda copiado, para pegarlo.
     pub fn copy_refused_drafts(&mut self, ctx: &Context) {
         for desk in &mut self.desks {
-            let mut agents = desk.sessions.iter_mut().filter_map(Session::agent_mut);
-            if let Some(prompt) = agents.find_map(AgentSession::take_refused_draft) {
+            let agents = desk.sessions.iter_mut().filter_map(Session::agent_mut);
+            let mut refused = agents.filter_map(|agent| {
+                let prompt = agent.take_refused_draft()?;
+                Some((agent.provider(), prompt))
+            });
+            if let Some((provider, prompt)) = refused.next() {
                 ctx.copy_text(prompt);
-                desk.error = Some(t!("agent.prompt_copied").into_owned());
+                let text = match provider {
+                    Provider::Claude => t!("agent.prompt_copied"),
+                    _ => t!("agent.prompt_unsupported", agent = provider.name()),
+                };
+                desk.error = Some(text.into_owned());
             }
         }
     }

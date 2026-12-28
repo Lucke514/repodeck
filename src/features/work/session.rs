@@ -8,6 +8,7 @@ use rust_i18n::t;
 use super::broken_commits::Audit;
 use super::conversation::Chat;
 use crate::core::dates;
+use crate::core::provider::Provider;
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
@@ -145,7 +146,9 @@ impl Session {
 
     pub fn title(&self) -> String {
         match &self.work {
-            Work::Agent(session) if session.title().is_empty() => t!("work.untitled").into_owned(),
+            Work::Agent(session) if session.title().is_empty() => {
+                session.provider().short_name().to_owned()
+            }
             Work::Agent(session) => session.title().to_owned(),
             Work::Shell(_) => t!("work.terminal").into_owned(),
             Work::Script(name, _) => name.clone(),
@@ -176,7 +179,7 @@ impl Session {
             (_, Activity::Open) => t!("work.state.open"),
             (_, Activity::Idle) => t!("work.state.idle"),
             (_, Activity::Working) => t!("work.state.working"),
-            (_, Activity::Waiting(Need::Permission)) => t!("work.state.permission"),
+            (_, Activity::Waiting(Need::Permission | Need::Trust)) => t!("work.state.permission"),
             (_, Activity::Waiting(Need::Question)) => t!("work.state.question"),
             (_, Activity::Waiting(Need::SignIn)) => t!("work.state.sign_in"),
             (_, Activity::Waiting(Need::Other)) => t!("work.state.other"),
@@ -185,6 +188,37 @@ impl Session {
             (_, Activity::Closed) => t!("work.state.closed"),
         };
         text.into_owned()
+    }
+
+    /// El agente que su fila y su cabecera nombran: el que no es Claude Code.
+    pub fn other_agent(&self) -> Option<Provider> {
+        let provider = self.agent()?.provider();
+        (provider != Provider::Claude).then_some(provider)
+    }
+
+    /// El estado, como va en su fila.
+    pub fn named_state(&self) -> String {
+        match self.other_agent() {
+            Some(agent) => format!("{}, {}", agent.name(), self.state().to_lowercase()),
+            None => self.state(),
+        }
+    }
+
+    /// Dónde trabaja, como va en su cabecera.
+    pub fn named_place(&self) -> String {
+        match self.other_agent() {
+            Some(agent) => {
+                let agent = agent.name();
+                t!("agent.in_place", agent = agent, place = self.place()).into_owned()
+            }
+            None => self.place(),
+        }
+    }
+
+    /// Reabrirlo abre una conversación nueva porque no se sabe cuál es la que está a la vista.
+    pub fn reopens_blank(&self) -> bool {
+        self.agent()
+            .is_some_and(|agent| !agent.has_conversation() && !agent.can_resume())
     }
 
     /// El repo, o que trabaja en todo.

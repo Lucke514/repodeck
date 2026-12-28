@@ -122,15 +122,28 @@ pub enum Restart {
 pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Restart> {
     let modal = style::modal(ctx, "reiniciar", 480.0, |ui| {
         heading(ui, t!("restart.title", name = session.title()).into_owned());
-        let (same, new) = (t!("restart.same"), t!("restart.new"));
-        if style::option(ui, !*over, &same, &t!("restart.same_detail")).clicked() {
-            *over = false;
-        }
-        if style::option(ui, *over, &new, &t!("restart.new_detail")).clicked() {
+        let agent = session.agent();
+        let agent = agent.map_or("", |agent| agent.provider().short_name());
+        let blank = session.reopens_blank();
+        // Sin conversación que retomar no hay nada que elegir.
+        if blank {
             *over = true;
+            ui.label(t!("restart.unknown"));
+        } else {
+            let (same, new) = (t!("restart.same"), t!("restart.new"));
+            let detail = t!("restart.same_detail", agent = agent);
+            if style::option(ui, !*over, &same, &detail).clicked() {
+                *over = false;
+            }
+            if style::option(ui, *over, &new, &t!("restart.new_detail")).clicked() {
+                *over = true;
+            }
         }
-        let (kept, cut) = if *over {
-            (t!("restart.new_keeps"), t!("restart.new_cuts"))
+        let (kept, cut) = if blank {
+            (t!("restart.unknown_keeps"), t!("restart.same_cuts"))
+        } else if *over {
+            let cut = t!("restart.new_cuts", agent = agent);
+            (t!("restart.new_keeps"), cut)
         } else {
             (t!("restart.same_keeps"), t!("restart.same_cuts"))
         };
