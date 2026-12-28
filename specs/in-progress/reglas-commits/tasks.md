@@ -94,25 +94,25 @@
 
 ## T9 — Los commits de cada agente que no cumplen
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C6 · **Implements**: R10, E7, E10
 - **Files**: `src/core/rules/history.rs`, `src/features/work/session.rs`, `src/features/work/overview.rs`, `src/features/work/broken_commits.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`
 - **Do**: Reconocer los commits de la sesión y mostrar los que no cumplen en su fila y en su detalle.
 - **Acceptance**: Aparecen los hechos con `--no-verify` y con `rebase`; no aparecen los que llegaron con un pull. Leerlos no detiene la ventana.
 - **Verify**: `cargo test --lib core::rules::history` y `cargo test --test work reglas_`
-- **Notes**: —
+- **Notes**: La lectura de commits que tenía `src/services/git_hook.rs` pasó a `src/core/rules/log.rs` y la usan los dos. No se muestran los commits que no están en ninguna rama. «A la vez» es que el otro agente trabajaba en ese momento. Clean-code: 0 hits · close calls: none
 
 ## T10 — Deshacer esos commits
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C7 · **Implements**: R11, E10
 - **Files**: `src/services/undo_commits.rs`, `src/features/work/broken_commits.rs`, `src/features/work/dialog.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`
 - **Do**: Confirmar y deshacer, comprobando todo de nuevo antes de tocar la rama.
 - **Acceptance**: Los cambios quedan listos para un commit nuevo y no se pierde ningún archivo. No se ofrece si ya se subió o tiene otro encima. Si la rama avanzó, no hace nada y lo dice.
 - **Verify**: `cargo test --test work deshacer_commits`
-- **Notes**: —
+- **Notes**: Usa `git update-ref` con el commit que se mostró en vez de `git reset --soft`: deja el índice y los archivos igual, y no mueve la rama si avanzó. No se ofrece para un merge, el primer commit, uno que está en varias ramas ni uno cuya rama no está abierta. Tampoco deshace donde trabaja un agente. Clean-code: 0 hits · close calls: none
 
 ## T11 — Medir, y probar con Claude Code real
 

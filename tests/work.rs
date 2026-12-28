@@ -3,6 +3,8 @@
 mod comun;
 
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use eframe::egui::{
@@ -13,8 +15,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 
+use comun::reglas::real_git;
 use comun::taller::{Setup, asks, result, sample, talk, used};
-use comun::{Saved, choose, click, expect, has, on_screen, start_agent as start, wait};
+use comun::{Saved, choose, click, contents, expect, has, on_screen, start_agent as start, wait};
 
 /// Espera un texto que contenga `part`.
 fn expect_part(harness: &mut Harness<'_, App>, part: &str) {
@@ -623,4 +626,470 @@ fn a_request_written_in_the_conversation_reaches_claude() {
     );
     click(&mut harness, "Conversación");
     expect_part(&mut harness, "· claude");
+}
+
+/// Las reglas de estas pruebas: formato, dos archivos como máximo y la rama principal.
+const RULES: &str =
+    r#"{"types": ["feat", "fix"], "maxFiles": 2, "protectedBranches": {"main": true}}"#;
+/// Lo que dice la pantalla de los commits.
+const FORMAT: &str = "El mensaje no tiene la forma tipo: descripción.";
+const UNDOABLE: &str = "Sin subir: se puede deshacer.";
+const COVERED: &str = "Tiene otro commit encima: no se puede deshacer desde aquí.";
+/// La fila del agente de todo el workspace, mientras lo está mirando.
+const AUDITED: &str = "Revisar dependencias";
+
+/// Un workspace cuyos repos tienen remoto y están en la rama `trabajo`, ya abierto con un agente
+/// trabajando en todo él.
+struct Audited {
+    setup: Setup,
+    root: PathBuf,
+    harness: Harness<'static, App>,
+}
+
+fn run_git(dir: &Path, args: &[&str]) -> String {
+    let output = Command::new(real_git())
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{args:?}: {errors}");
+    String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_owned()
+}
+
+/// Escribe un archivo y lo suma a un commit con ese mensaje.
+fn commit(dir: &Path, file: &str, message: &str) {
+    fs::write(dir.join(file), message).unwrap();
+    run_git(dir, &["add", "--", file]);
+    run_git(dir, &["commit", "-qm", message]);
+}
+
+fn head(dir: &Path) -> String {
+    run_git(dir, &["rev-parse", "HEAD"])
+}
+
+fn audited(rules: Option<&str>, repos: &[&str], before: impl FnOnce(&Setup, &Path)) -> Audited {
+    let setup = Setup::new();
+    // Las reglas piden Git 2.54: el shell de la persona usa el de las pruebas.
+    let git = format!("exec '{}' \"$@\"", real_git().display());
+    setup.computer.program("git", &git);
+    let root = setup.workspace("ws", repos);
+    for repo in repos {
+        let (repo, remote) = (
+            root.join(repo),
+            setup.dir.path().join(format!("{repo}.git")),
+        );
+        run_git(
+            &root,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                remote.to_str().unwrap(),
+            ],
+        );
+        run_git(
+            &repo,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        run_git(&repo, &["push", "-q", "origin", "main"]);
+        run_git(&repo, &["switch", "-qc", "trabajo"]);
+    }
+    if let Some(rules) = rules {
+        fs::create_dir(root.join(".repodeck")).unwrap();
+        fs::write(root.join(".repodeck/rules.json"), rules).unwrap();
+    }
+    before(&setup, &root);
+    // Lo anterior queda en un segundo anterior al del agente: no es suyo.
+    std::thread::sleep(Duration::from_millis(1100));
+    let mut harness = setup.open(&root);
+    start(&mut harness, AUDITED, None);
+    setup.arguments(&mut harness, "ws", 1);
+    setup.order("ws", "trabaja");
+    expect_part(&mut harness, "Trabajando");
+    Audited {
+        setup,
+        root,
+        harness,
+    }
+}
+
+impl Audited {
+    fn finish(&mut self) {
+        self.setup.order("ws", "termina");
+    }
+
+    /// Termina y abre los commits desde la fila de la barra lateral.
+    fn open_commits(&mut self, count: &str) {
+        self.finish();
+        self.open_row(count);
+    }
+
+    fn open_row(&mut self, part: &str) {
+        let found = wait(|| {
+            self.harness.step();
+            self.harness
+                .query_all_by_label_contains(part)
+                .next()
+                .is_some()
+        });
+        assert!(
+            found,
+            "falta «{part}» entre {:#?}",
+            on_screen(&self.harness)
+        );
+        self.harness.run_steps(3);
+        let row = self.harness.get_all_by_label_contains(part).next().unwrap();
+        row.click();
+        self.harness.run_steps(3);
+        expect(&mut self.harness, "Volver");
+    }
+
+    fn count(&self, label: &str) -> usize {
+        self.harness.query_all_by_label(label).count()
+    }
+
+    fn says(&self, part: &str) -> bool {
+        self.harness
+            .query_all_by_label_contains(part)
+            .next()
+            .is_some()
+    }
+
+    /// Pulsa el botón de la ventana, que se llama como el de la pantalla.
+    fn confirm(&mut self, button: &str) {
+        click(&mut self.harness, button);
+        expect(&mut self.harness, "Cancelar");
+        self.harness
+            .get_all_by_label(button)
+            .last()
+            .unwrap()
+            .click();
+        self.harness.run_steps(3);
+    }
+}
+
+#[test]
+fn reglas_marca_lo_hecho_aqui_y_no_lo_que_llego() {
+    let mut test = audited(Some(RULES), &["api"], |_, root| {
+        let api = root.join("api");
+        run_git(&api, &["switch", "-qc", "vieja"]);
+        commit(&api, "v", "viejo mal");
+        run_git(&api, &["switch", "-q", "trabajo"]);
+        run_git(&api, &["push", "-qu", "origin", "trabajo"]);
+    });
+    let (api, other) = (test.root.join("api"), test.setup.dir.path().join("otra"));
+    let remote = test.setup.dir.path().join("api.git");
+    let url = remote.to_str().unwrap();
+    run_git(
+        &test.root,
+        &["clone", "-q", "-b", "trabajo", url, other.to_str().unwrap()],
+    );
+    commit(&other, "a", "llegado con pull mal");
+    run_git(&other, &["push", "-q"]);
+    run_git(&api, &["pull", "-q"]);
+
+    commit(&api, "b", "primero mal");
+    fs::write(api.join("b"), "otra").unwrap();
+    run_git(
+        &api,
+        &["commit", "-qam", "queda mal", "--amend", "--no-verify"],
+    );
+    // Trae otro y vuelve a poner el propio encima: cuenta el nuevo y no el que llegó.
+    commit(&other, "c", "llegado con rebase mal");
+    run_git(&other, &["push", "-q"]);
+    run_git(&api, &["pull", "-q", "--rebase"]);
+    run_git(&api, &["cherry-pick", "vieja"]);
+    commit(&api, "d", "feat: cumple");
+
+    test.open_commits("2 commits no cumplen");
+    expect(&mut test.harness, "2 commits no cumplen las reglas");
+    assert_eq!(test.count(FORMAT), 2);
+    assert!(
+        test.says("queda mal") && test.says("viejo mal"),
+        "{:?}",
+        on_screen(&test.harness)
+    );
+    assert!(!test.says("primero mal") && !test.says("llegado") && !test.says("cumple."));
+    assert_eq!(test.count(COVERED), 2);
+    assert!(!test.says("Deshacer"));
+
+    // Volver lleva al agente, y en «Todos los agentes» se entra con «Ver commits».
+    click(&mut test.harness, "Volver");
+    click(&mut test.harness, "Todos los agentes");
+    expect_part(&mut test.harness, "2 commits no cumplen las reglas");
+    click(&mut test.harness, "Ver commits, Revisar dependencias");
+    expect(&mut test.harness, "2 commits no cumplen las reglas");
+    click(&mut test.harness, "Volver");
+    expect(&mut test.harness, "Terminaron");
+    assert!(!test.says("Deshacer") && test.says("Ver commits"));
+}
+
+#[test]
+fn reglas_sin_nada_que_decir_la_fila_se_ve_como_siempre() {
+    for (rules, message) in [(None, "sin forma"), (Some(RULES), "feat: cumple")] {
+        let mut test = audited(rules, &["api"], |_, _| {});
+        commit(&test.root.join("api"), "a", message);
+        test.finish();
+        expect(
+            &mut test.harness,
+            &row(AUDITED, "Sin actividad, todo el workspace"),
+        );
+        // Da tiempo a que llegue lo que se revisa en otro hilo.
+        std::thread::sleep(Duration::from_millis(700));
+        test.harness.run_steps(5);
+        expect(
+            &mut test.harness,
+            &row(AUDITED, "Sin actividad, todo el workspace"),
+        );
+    }
+}
+
+#[test]
+fn reglas_dice_lo_subido_lo_cubierto_la_rama_y_lo_que_no_pudo_leer() {
+    let mut test = audited(Some(RULES), &["api", "web", "infra"], |_, _| {});
+    let (api, web) = (test.root.join("api"), test.root.join("web"));
+    commit(&api, "a", "subido mal");
+    run_git(&api, &["push", "-q", "origin", "trabajo"]);
+    commit(&web, "a", "tapado mal");
+    commit(&web, "b", "feat: cumple");
+    // En la principal consta dónde se hizo; el que se rehace con un rebase, no.
+    run_git(&api, &["switch", "-q", "main"]);
+    commit(&api, "c", "fix: directo");
+    fs::write(test.root.join("infra/.git/HEAD"), "roto").unwrap();
+
+    test.finish();
+    expect_part(&mut test.harness, "3 commits no cumplen");
+    test.open_row("3 commits no cumplen");
+    expect(
+        &mut test.harness,
+        "Ya se subió: no se puede deshacer desde aquí.",
+    );
+    expect(
+        &mut test.harness,
+        "Se hizo en la rama main, que está protegida.",
+    );
+    assert!(
+        test.says("No se pudo revisar infra: "),
+        "{:?}",
+        on_screen(&test.harness)
+    );
+    assert_eq!(test.count(COVERED), 1);
+    // El de la principal es el último de su rama.
+    assert_eq!(test.count(UNDOABLE), 1);
+    assert_eq!(test.count("Deshacer 1 commit"), 1);
+}
+
+#[test]
+fn reglas_sigue_en_worktrees_y_submodulos() {
+    let mut test = audited(Some(RULES), &["api"], |setup, root| {
+        let library = setup.dir.path().join("lib");
+        comun::origin(&library);
+        let api = root.join("api");
+        let url = library.to_str().unwrap();
+        run_git(
+            &api,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                url,
+                "lib",
+            ],
+        );
+        run_git(&api, &["commit", "-qm", "feat: suma la librería"]);
+        run_git(&api.join("lib"), &["switch", "-qc", "propia"]);
+    });
+    let api = test.root.join("api");
+    let tree = test.setup.dir.path().join("arbol");
+    run_git(
+        &api,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "aparte",
+            tree.to_str().unwrap(),
+        ],
+    );
+    commit(&tree, "a", "en el worktree mal");
+    commit(&api.join("lib"), "b", "en el submodulo mal");
+
+    test.open_commits("2 commits no cumplen");
+    expect(&mut test.harness, "api · aparte");
+    expect(&mut test.harness, "api/lib · propia");
+    assert_eq!(test.count(UNDOABLE), 2);
+    let (base_tree, base_lib) = (
+        head(&api),
+        run_git(&api.join("lib"), &["rev-parse", "HEAD~1"]),
+    );
+    test.confirm("Deshacer 2 commits");
+    expect(&mut test.harness, "Todos los commits cumplen las reglas");
+    assert_eq!(head(&tree), base_tree);
+    assert_eq!(head(&api.join("lib")), base_lib);
+    assert_eq!(run_git(&tree, &["diff", "--cached", "--name-only"]), "a");
+    assert_eq!(
+        run_git(&api.join("lib"), &["diff", "--cached", "--name-only"]),
+        "b"
+    );
+}
+
+#[test]
+fn reglas_dos_agentes_a_la_vez_lo_dicen_y_no_dejan_deshacer() {
+    let mut test = audited(Some(RULES), &["api"], |_, _| {});
+    let api = test.root.join("api");
+    start(&mut test.harness, "Pruebas de pago", Some("api"));
+    test.setup.arguments(&mut test.harness, "api", 1);
+    test.setup.order("api", "trabaja");
+    expect_part(&mut test.harness, "Pruebas de pago. Trabajando");
+    commit(&api, "a", "de cualquiera");
+    let tip = head(&api);
+
+    test.open_commits("1 commit no cumple");
+    let note = "«Pruebas de pago» trabajó a la vez en api: puede ser de cualquiera de los dos.";
+    expect(&mut test.harness, note);
+    test.confirm("Deshacer 1 commit");
+    expect(
+        &mut test.harness,
+        "No se deshizo nada en api: hay un agente trabajando ahí.",
+    );
+    assert_eq!(head(&api), tip);
+
+    // Cerrado el otro, sigue constando que trabajó a la vez, y ya se puede.
+    test.setup.order("api", "termina");
+    click(&mut test.harness, "Volver");
+    click(&mut test.harness, "Todos los agentes");
+    click(&mut test.harness, "Cerrar, Pruebas de pago");
+    click(&mut test.harness, "Ver commits, Revisar dependencias");
+    expect(&mut test.harness, note);
+    test.confirm("Deshacer 1 commit");
+    expect(&mut test.harness, "Todos los commits cumplen las reglas");
+    assert_eq!(run_git(&api, &["diff", "--cached", "--name-only"]), "a");
+}
+
+#[test]
+fn deshacer_commits_conserva_los_cambios_en_cada_repo() {
+    let mut test = audited(Some(RULES), &["api", "web"], |_, _| {});
+    let (api, web) = (test.root.join("api"), test.root.join("web"));
+    let (api_base, web_base) = (head(&api), head(&web));
+    commit(&api, "uno", "uno mal");
+    commit(&api, "dos", "dos mal");
+    commit(&web, "tres", "tres mal");
+    fs::write(api.join("preparado"), "preparado").unwrap();
+    run_git(&api, &["add", "preparado"]);
+    fs::write(api.join("uno"), "sin preparar").unwrap();
+    fs::write(api.join("nuevo"), "sin seguir").unwrap();
+    let files = contents(&api);
+    let tip = head(&api);
+
+    test.open_commits("3 commits no cumplen");
+    assert_eq!(test.count(UNDOABLE), 3);
+    click(&mut test.harness, "Deshacer 3 commits");
+    expect(&mut test.harness, "¿Deshacer 3 commits?");
+    test.harness.run_steps(3);
+    let cancel = test.harness.get_by_label("Cancelar");
+    assert!(cancel.accesskit_node().is_focused());
+    // Con el teclado: «Cancelar» no toca nada.
+    test.harness.key_press(Key::Enter);
+    test.harness.run_steps(3);
+    assert!(!test.says("¿Deshacer"));
+    assert_eq!(head(&api), tip);
+
+    test.confirm("Deshacer 3 commits");
+    expect(&mut test.harness, "Todos los commits cumplen las reglas");
+    assert_eq!((head(&api), head(&web)), (api_base, web_base));
+    let staged = run_git(&api, &["diff", "--cached", "--name-only"]);
+    assert_eq!(staged, "dos\npreparado\nuno");
+    assert_eq!(run_git(&api, &["diff", "--name-only"]), "uno");
+    assert_eq!(run_git(&api, &["show", ":uno"]), "uno mal");
+    assert_eq!(run_git(&web, &["diff", "--cached", "--name-only"]), "tres");
+    let after = contents(&api);
+    for name in ["uno", "dos", "preparado", "nuevo"] {
+        assert_eq!(after[&api.join(name)], files[&api.join(name)], "{name}");
+    }
+    // La fila y el estado del repo quedan al día.
+    click(&mut test.harness, "Volver");
+    expect(
+        &mut test.harness,
+        &row(AUDITED, "Sin actividad, todo el workspace"),
+    );
+    expect_part(&mut test.harness, "web. trabajo, 1 cambio");
+}
+
+#[test]
+fn deshacer_commits_no_toca_una_rama_que_cambio_y_dice_cual() {
+    let mut test = audited(Some(RULES), &["api", "web", "infra"], |_, _| {});
+    let [api, web, infra] = ["api", "web", "infra"].map(|repo| test.root.join(repo));
+    let web_base = head(&web);
+    commit(&api, "a", "api mal");
+    commit(&web, "a", "web mal");
+    commit(&infra, "a", "infra mal");
+
+    test.open_commits("3 commits no cumplen");
+    click(&mut test.harness, "Deshacer 3 commits");
+    expect(&mut test.harness, "Cancelar");
+    // Entre la pregunta y la respuesta, `api` avanza e `infra` queda a medias.
+    commit(&api, "b", "feat: entre medio");
+    fs::write(infra.join(".git/CHERRY_PICK_HEAD"), head(&infra)).unwrap();
+    let (api_tip, infra_tip) = (head(&api), head(&infra));
+    let button = test.harness.get_all_by_label("Deshacer 3 commits").last();
+    button.unwrap().click();
+
+    expect(
+        &mut test.harness,
+        "No se deshizo nada en api: la rama cambió desde que se mostró.",
+    );
+    expect(
+        &mut test.harness,
+        "No se deshizo nada en infra: hay un merge, rebase, cherry-pick o revert sin terminar.",
+    );
+    assert_eq!((head(&api), head(&infra)), (api_tip, infra_tip));
+    assert_eq!(head(&web), web_base);
+    assert_eq!(run_git(&web, &["diff", "--cached", "--name-only"]), "a");
+}
+
+#[test]
+fn deshacer_commits_no_se_ofrece_para_el_primero_un_merge_ni_dos_ramas() {
+    let mut test = audited(
+        Some(r#"{"types": ["feat"], "signature": "remove"}"#),
+        &["api", "web", "infra"],
+        |_, root| {
+            fs::remove_dir_all(root.join("web/.git")).unwrap();
+            run_git(&root.join("web"), &["init", "-q", "-b", "main"]);
+        },
+    );
+    let [api, web, infra] = ["api", "web", "infra"].map(|repo| test.root.join(repo));
+    commit(&web, "a", "el primero mal");
+    run_git(&api, &["switch", "-qc", "lado", "main"]);
+    commit(&api, "l", "feat: lado");
+    run_git(&api, &["switch", "-q", "trabajo"]);
+    commit(&api, "t", "feat: trabajo");
+    let signed = "Merge lado\n\nCo-Authored-By: Claude <noreply@anthropic.com>";
+    run_git(&api, &["merge", "-q", "--no-ff", "lado", "-m", signed]);
+    commit(&infra, "a", "en dos ramas mal");
+    run_git(&infra, &["branch", "copia"]);
+
+    test.open_commits("3 commits no cumplen");
+    expect(&mut test.harness, "Lleva la firma de un agente.");
+    expect(
+        &mut test.harness,
+        "Une dos ramas: no se puede deshacer desde aquí.",
+    );
+    expect(
+        &mut test.harness,
+        "Es el primer commit del repo: no se puede deshacer desde aquí.",
+    );
+    expect(
+        &mut test.harness,
+        "Está en más de una rama: no se puede deshacer desde aquí.",
+    );
+    assert!(!test.says("Deshacer"));
 }
