@@ -38,6 +38,38 @@ pub fn is_input_empty(solid_text: &str) -> bool {
     input.is_some_and(|three| three[1] == "❯" && three[2].starts_with('─'))
 }
 
+/// Lo que hay a medio escribir.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Typed {
+    /// Con el `!` de un comando.
+    pub text: String,
+    /// Es más largo que la pantalla, y se ve una parte.
+    pub is_cut: bool,
+}
+
+/// Lo que hay en la línea donde se escribe. Nada, si no está a la vista o está vacía.
+pub fn typed(solid_text: &str) -> Option<Typed> {
+    let lines: Vec<_> = solid_text.lines().map(str::trim).collect();
+    let rules: Vec<_> = (0..lines.len())
+        .filter(|at| lines[*at].starts_with('─'))
+        .collect();
+    // La raya dice cuántas líneas quedan fuera: `─── ↑ 3 more ───`.
+    let hides = |at: usize| lines[at].contains(['↑', '↓']);
+    let text = |inside: &str, is_cut| Typed {
+        text: inside.trim().to_owned(),
+        is_cut,
+    };
+    let input = rules.windows(2).rev().find_map(|pair| {
+        let inside = lines[pair[0] + 1..pair[1]].join("\n");
+        let is_cut = hides(pair[0]) || hides(pair[1]);
+        match inside.strip_prefix('❯') {
+            Some(rest) => Some(text(rest, is_cut)),
+            None => (is_cut || inside.starts_with('!')).then(|| text(&inside, is_cut)),
+        }
+    });
+    input.filter(|typed| !typed.text.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +104,33 @@ mod tests {
             "",
         ] {
             assert!(!is_input_empty(busy), "{busy}");
+        }
+    }
+
+    #[test]
+    fn what_is_typed_is_read_only_from_the_input() {
+        for (screen, expected) in [
+            (
+                "❯ responde\n────\n❯ a medias\n────\n  atajos",
+                Some(("a medias", false)),
+            ),
+            ("────\n❯ una\n  dos\n────", Some(("una\ndos", false))),
+            ("────\n! ls\n────", Some(("! ls", false))),
+            ("────\n!\n────", Some(("!", false))),
+            // Lo que no cabe se recorta, y el `❯` puede quedar fuera.
+            (
+                "─── ↑ 1 more ───\n  dos\n  tres\n────",
+                Some(("dos\ntres", true)),
+            ),
+            ("────\n❯\u{a0}  \n────", None),
+            // Sin la línea a la vista no se sabe, y una lista no lo es.
+            ("❯ responde\n● listo", None),
+            ("────\n¿Confías?\n❯ 1. Sí\n  2. No", None),
+            ("", None),
+        ] {
+            let typed = typed(screen);
+            let typed = typed.as_ref().map(|it| (&*it.text, it.is_cut));
+            assert_eq!(typed, expected, "{screen}");
         }
     }
 }

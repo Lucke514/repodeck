@@ -1,9 +1,11 @@
 //! Botones.
 
+use std::sync::Arc;
+
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Button, Color32, FontId, Key, Layout, Painter, Popup, Rect, Response, RichText, Sense,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Button, Color32, FontId, Galley, Key, Layout, Painter, Popup, Rect, Response, RichText,
+    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{ICON, RADIUS, check, focus_ring, font_of, line, strong};
@@ -364,13 +366,26 @@ pub fn quiet(ui: &mut Ui, text: impl Into<String>) -> Response {
     )
 }
 
+/// Los textos de un selector, cortados si no caben en `width`.
+fn selector_texts(ui: &Ui, name: &str, value: &str, width: f32) -> [Arc<Galley>; 2] {
+    let font = font_of(ui);
+    let name = line(ui, name, font.clone(), colors().text, 200.0);
+    let room = (width - name.size().x - ICON - 36.0).clamp(40.0, 400.0);
+    [name, line(ui, value, font, colors().strong, room)]
+}
+
+/// Lo que ocupa un selector sin cortar su valor, y lo menos que puede ocupar.
+pub fn selector_widths(ui: &Ui, name: &str, value: &str) -> [f32; 2] {
+    [f32::INFINITY, 0.0].map(|room| {
+        let texts = selector_texts(ui, name, value, room);
+        texts.iter().map(|text| text.size().x).sum::<f32>() + ICON + 36.0
+    })
+}
+
 /// Un botón que muestra un ajuste y lleva a cambiarlo.
 pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
-    let font = font_of(ui);
-    let name_text = line(ui, name, font.clone(), colors().text, 200.0);
-    let room = (ui.available_width() - name_text.size().x - ICON - 36.0).clamp(60.0, 400.0);
-    let value_text = line(ui, value, font, colors().strong, room);
     let gap = if name.is_empty() { 0.0 } else { 8.0 };
+    let [name_text, value_text] = selector_texts(ui, name, value, ui.available_width());
     let width = name_text.size().x + gap + value_text.size().x + ICON + 28.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let enabled = ui.is_enabled();

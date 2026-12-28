@@ -11,6 +11,8 @@
 - Los comandos de las verificaciones no corren hasta que los aceptas en tu computador. Aceptados, corren con tus permisos, también sobre el código que escribió el agente.
 - Puedes ver la salida de cada verificación y enviarle los fallos al agente.
 - El ícono de «Trabajando» gira, y las esperas que solo tenían texto, como «Trayendo cambios…», lo muestran.
+- Enviar desde la conversación ya no borra lo que tengas a medio escribir en la terminal del agente: te avisa y deja tu mensaje en el cuadro.
+- En una ventana angosta, los controles del agente ya no se enciman ni quedan cortados.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
 
 ## 0.1.0

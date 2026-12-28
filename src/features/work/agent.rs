@@ -1,6 +1,8 @@
 //! Una sesión a la vista: su encabezado, su terminal y, si se cortó, qué hacer.
 
-use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
+use std::borrow::Cow;
+
+use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui, vec2};
 use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
@@ -50,7 +52,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
     header(ui, (session, icon), &place, look, actions);
     check_results::banner(ui, &desk.checks, session, actions);
     ended(ui, session, actions);
-    conversation::demand(ui, session);
+    conversation::demand(ui, session, look.is_half);
     if session.agent().is_some() && !session.chat.shows_terminal(look.is_half) {
         let scene = conversation::Scene {
             keyboard: keyboard(id),
@@ -192,25 +194,82 @@ fn facts(
         notes(ui, id, agent, actions);
         return;
     }
-    ui.horizontal_wrapped(|ui| {
-        for (name, value) in [
-            (t!("settings.model"), model),
-            (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
-            (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
-        ] {
-            let button = ui.add_enabled_ui(running, |ui| style::selector(ui, &name, &value));
+    let settings = [
+        (t!("settings.model"), model),
+        (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
+        (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
+    ];
+    let used = agent.facts().context;
+    let mut row = |ui: &mut Ui, settings: &[(Cow<'_, str>, String)]| {
+        for (name, value) in settings {
+            let button = ui.add_enabled_ui(running, |ui| style::selector(ui, name, value));
             if button.inner.clicked() {
                 actions.push(Action::Agent(AgentAction::AskSettings(id)));
             }
         }
-        if let Some(used) = agent.facts().context {
+    };
+    let mut rest = |ui: &mut Ui| {
+        if let Some(used) = used {
             context(ui, used);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             conversation::views(ui, chat);
         });
-    });
+    };
+    let gap = ui.spacing().item_spacing.x;
+    let widths = settings
+        .each_ref()
+        .map(|(name, value)| style::selector_widths(ui, name, value));
+    let whole: f32 = widths.iter().map(|[whole, _]| whole + gap).sum();
+    let context = used.map_or(0.0, |used| context_width(ui, used) + gap);
+    let tail = context + conversation::views_width(ui);
+    let room = ui.available_width();
+    if whole + tail <= room {
+        line(ui, |ui| {
+            row(ui, &settings);
+            rest(ui);
+        });
+    } else {
+        // Con el contexto abajo no queda lugar para los permisos: arriba se cortan si alcanza.
+        let above = fitting(&widths, room, gap, used.is_some());
+        let below: f32 = widths[above..].iter().map(|[whole, _]| whole + gap).sum();
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            line(ui, |ui| row(ui, &settings[..above]));
+            if below + tail <= room {
+                line(ui, |ui| {
+                    row(ui, &settings[above..]);
+                    rest(ui);
+                });
+            } else {
+                ui.horizontal_wrapped(|ui| row(ui, &settings[above..]));
+                line(ui, rest);
+            }
+        });
+    }
     notes(ui, id, agent, actions);
+}
+
+/// Cuántos caben en una fila de ancho `room`, al menos uno. Cada uno trae lo que ocupa completo y lo
+/// menos que puede ocupar. El último se puede cortar si `can_cut`.
+fn fitting(widths: &[[f32; 2]], room: f32, gap: f32, can_cut: bool) -> usize {
+    let mut used = 0.0;
+    for (index, [whole, least]) in widths.iter().enumerate() {
+        let is_last = index + 1 == widths.len();
+        let needed = if is_last && can_cut { least } else { whole };
+        if index > 0 && used + needed > room {
+            return index;
+        }
+        used += whole + gap;
+    }
+    widths.len()
+}
+
+/// Una fila de controles, centrados entre sí.
+fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
+    const HEIGHT: f32 = 34.0;
+    let size = vec2(ui.available_width(), HEIGHT);
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), content);
 }
 
 /// Lo que hay que saber de sus ajustes.
@@ -230,10 +289,19 @@ fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) 
     }
 }
 
+/// El ancho de la barra del contexto usado.
+const BAR: f32 = 72.0;
+
+fn context_width(ui: &Ui, used: u8) -> f32 {
+    let texts = [t!("agent.context").into_owned(), format!("{used}%")];
+    let texts = texts.map(|text| style::text_width(ui, &text));
+    texts.iter().sum::<f32>() + BAR + 2.0 * ui.spacing().item_spacing.x
+}
+
 fn context(ui: &mut Ui, used: u8) {
     ui.label(t!("agent.context"));
     let bar = ProgressBar::new(f32::from(used) / 100.0)
-        .desired_width(72.0)
+        .desired_width(BAR)
         .desired_height(6.0)
         .fill(colors().busy);
     ui.add(bar);
