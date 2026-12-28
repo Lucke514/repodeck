@@ -73,25 +73,71 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  paquetes:
-    name: Paquete para ${{ matrix.sistema }}
-    needs: [version, licencias]
+  # Cada procesador en su máquina, a la vez y sin esperar a las licencias.
+  programas:
+    name: Programa para ${{ matrix.objetivo }}
+    needs: version
     if: needs.version.outputs.publish == 'true'
-    runs-on: ${{ matrix.os }}
+    # Las máquinas con Apple Silicon escasean: la de Intel compila también para ellas.
+    runs-on: macos-15-intel
     strategy:
+      # Si uno falla, el otro termina igual: repetir lo que falló no lo compila de nuevo.
+      fail-fast: false
       matrix:
-        include:
-          # Las máquinas con Apple Silicon escasean. Esta arma la app para los dos procesadores.
-          - { sistema: macos, os: macos-15-intel }
-          # El sistema más antiguo con que parte el programa es el que lo compila.
-          - { sistema: linux, os: ubuntu-22.04 }
+        objetivo: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - if: matrix.sistema == 'macos'
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: rustup target add ${{ matrix.objetivo }}
+      - run: sh scripts/build.sh ${{ matrix.objetivo }}
+      - run: cp target/${{ matrix.objetivo }}/release/repodeck "$RUNNER_TEMP/${{ matrix.objetivo }}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: programa-${{ matrix.objetivo }}
+          path: ${{ runner.temp }}/${{ matrix.objetivo }}
+          if-no-files-found: error
+          retention-days: 7
+
+  # Solo une y empaqueta lo ya compilado: no necesita Rust.
+  paquete-macos:
+    name: Paquete para macos
+    needs: [version, licencias, programas]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: licencias
+          path: ${{ runner.temp }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/programas
+          pattern: programa-*
+          merge-multiple: true
+      - run: sh scripts/package.sh "$RUNNER_TEMP/LICENSES-THIRD-PARTY.txt" "$RUNNER_TEMP/programas"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paquete-macos
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  paquete-linux:
+    name: Paquete para linux
+    needs: [version, licencias]
+    if: needs.version.outputs.publish == 'true'
+    # El sistema más antiguo con que parte el programa es el que lo compila.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: licencias
@@ -99,17 +145,18 @@ jobs:
       - run: sh scripts/package.sh "$RUNNER_TEMP/LICENSES-THIRD-PARTY.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: paquete-${{ matrix.sistema }}
+          name: paquete-linux
           path: dist/
           if-no-files-found: error
           retention-days: 7
 
   publicar:
     name: Publicar
-    needs: [version, revisado, pruebas, paquetes]
+    needs: [version, revisado, pruebas, paquete-macos, paquete-linux]
     # Sin pruebas aprobadas, aquí o en el PR, no se publica.
     if: >-
-      !cancelled() && needs.version.outputs.publish == 'true' && needs.paquetes.result == 'success' &&
+      !cancelled() && needs.version.outputs.publish == 'true' &&
+      needs.paquete-macos.result == 'success' && needs.paquete-linux.result == 'success' &&
       (needs.pruebas.result == 'success' ||
       (needs.pruebas.result == 'skipped' && needs.revisado.outputs.tested == 'true'))
     runs-on: ubuntu-24.04

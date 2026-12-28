@@ -2,18 +2,21 @@
 # Arma en dist/ los archivos que se publican para este sistema, y comprueba que el programa parta.
 #
 #   cargo install cargo-about --version 0.9.3 --locked --features cli
-#   sh scripts/package.sh [licencias ya generadas]
+#   sh scripts/package.sh [licencias ya generadas [carpeta con los programas ya compilados]]
 #
 # En macOS deja una app para Apple Silicon e Intel; en Linux, el programa para x86_64. Salen sin
 # la firma de RepoDeck, que la pone la publicación: así como están, el botón no los instala.
+#
+# La carpeta vale solo en macOS. Lleva un programa por objetivo, con su nombre, compilado con
+# scripts/build.sh. Para generar las licencias aquí y dar la carpeta, deja el primer argumento vacío.
 
 set -eu
 licenses=${1:-}
 [ -z "$licenses" ] || licenses=$(cd "$(dirname "$licenses")" && pwd)/$(basename "$licenses")
+programs=${2:-}
+[ -z "$programs" ] || programs=$(cd "$programs" && pwd)
 cd "$(dirname "$0")/.."
 
-# La app se reemplaza sola solo si se compiló para publicar.
-export REPODECK_RELEASE=1
 version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -35,12 +38,24 @@ starts() {
 
 case "$(uname -s)" in
 Darwin)
-    export MACOSX_DEPLOYMENT_TARGET=11.0
-    cargo build --release --locked --target aarch64-apple-darwin --target x86_64-apple-darwin
+    [ -n "$programs" ] || sh scripts/build.sh aarch64-apple-darwin x86_64-apple-darwin
+    set --
+    for pair in aarch64-apple-darwin:arm64 x86_64-apple-darwin:x86_64; do
+        target=${pair%:*}
+        program=target/$target/release/repodeck
+        [ -z "$programs" ] || program=$programs/$target
+        found=$(lipo -archs "$program")
+        [ "$found" = "${pair#*:}" ] || {
+            echo "$program es para «${found}» y se esperaba ${pair#*:}" >&2
+            exit 1
+        }
+        set -- "$@" "$program"
+    done
     app="$work/dmg/RepoDeck.app"
     mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    lipo -create -output "$app/Contents/MacOS/repodeck" \
-        target/aarch64-apple-darwin/release/repodeck target/x86_64-apple-darwin/release/repodeck
+    lipo -create -output "$app/Contents/MacOS/repodeck" "$@"
+    # Lo que se baja de otro trabajo llega sin permiso de ejecución.
+    chmod 755 "$app/Contents/MacOS/repodeck"
     sed "s/VERSION/$version/" packaging/Info.plist >"$app/Contents/Info.plist"
     cp LICENSE "$work/LICENSES-THIRD-PARTY.txt" packaging/temas.txt packaging/repodeck.icns \
         "$app/Contents/Resources/"
@@ -58,7 +73,7 @@ Darwin)
     starts "$work/check/RepoDeck.app/Contents/MacOS/repodeck"
     ;;
 Linux)
-    cargo build --release --locked
+    sh scripts/build.sh
     name="repodeck-$version-linux-$(uname -m)"
     mkdir "$work/$name" "$work/check"
     cp target/release/repodeck packaging/repodeck.desktop packaging/repodeck.png LICENSE \
