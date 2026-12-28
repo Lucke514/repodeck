@@ -147,7 +147,7 @@
 ### Verification report — reglas-commits — 2026-12-28 — pass 1
 
 Change set: `18f6a8a`
-Converged: no — awaiting la decisión del usuario sobre R12 y el estado nuevo de «cambio externo»
+Converged: no — falta que «Revisión» pase en macOS
 
 Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Todas pasaron en la corrida de la línea `Gates`.
 
@@ -164,7 +164,7 @@ Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Tod
 | R9 | met | `git_suma_los_hooks_a_los_de_git_hooks` · `git_suma_los_hooks_a_los_de_un_hookspath_propio` · `commit_sigue_corriendo_el_hook_del_repo_y_si_falla_se_detiene` · `subida_pasa_por_el_hook_del_repo_y_si_falla_se_detiene` · `commit_y_subida_no_cambian_nada_del_repo` · a mano, con el programa y Git 2.54: lefthook, pre-commit, husky y Git LFS se instalan; en cada repo se rechazó un commit malo y pasó uno bueno sin firma, y el hook propio corrió en los tres que traen uno para el commit |
 | R10 | met | `reglas_marca_lo_hecho_aqui_y_no_lo_que_llego` · `reglas_la_fila_abre_la_lista_una_sola_vez` · `reglas_sin_nada_que_decir_la_fila_se_ve_como_siempre` |
 | R11 | met | `deshacer_commits_conserva_los_cambios_en_cada_repo` (también el foco en «Cancelar») · `deshacer_commits_no_toca_una_rama_que_cambio_y_dice_cual` · `deshacer_no_toca_un_repo_con_conflictos_sin_resolver` |
-| R12 | spec drift | Cumple cada caso: `reglas_externas_*`, `archivo_un_cambio_externo_queda_pendiente_y_siguen_las_anteriores`, `commit_siguen_las_aceptadas_aunque_cambie_el_archivo`. La última frase ya no vale siempre: si el archivo estaba mal escrito la primera vez que se abrió, hay que aceptar lo que venga después (`archivo_roto_al_abrir_por_primera_vez_pide_aceptar_lo_que_llegue`). Sin eso, un agente podía apagar las reglas al corregirlo |
+| R12 | met | Cada caso: `reglas_externas_*`, `archivo_un_cambio_externo_queda_pendiente_y_siguen_las_anteriores`, `commit_siguen_las_aceptadas_aunque_cambie_el_archivo`. El usuario aprobó cambiar la última frase: si el archivo estaba mal escrito la primera vez que se abrió, hay que aceptar lo que venga después (`archivo_roto_al_abrir_por_primera_vez_pide_aceptar_lo_que_llegue`). Sin eso, un agente podía apagar las reglas al corregirlo |
 | R13 | met | `terminal_con_git_anterior_no_abre_un_agente_hasta_que_alcanza` · `terminal_con_git_anterior_se_abre_despues_del_aviso` · `terminal_avisa_al_activar_las_reglas_con_un_git_anterior` · `terminal_con_git_anterior_y_sin_reglas_todo_sigue_igual` |
 | E1 | met | `commit_de_un_merge_solo_responde_por_la_rama_y_la_firma` · `commit_corregido_de_un_merge_se_acepta` |
 | E2 | met | `commit_primero_de_un_repo_pasa_en_main_y_con_cualquier_cantidad` · `subida_a_un_remoto_vacio_permite_el_primer_commit_en_main` · `subida_de_un_repo_nuevo_con_varias_ramas_permite_su_primer_commit` |
@@ -180,7 +180,7 @@ Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Tod
 | E12 | met | `tiempo_que_suman_las_reglas_a_un_commit`: 4,5 ms con Git solo y 24,8 ms con las reglas, 20,3 ms más |
 
 Coverage: UI (R2, R10–R13), CLI (R5–R8), configuración (R1, E8) · sensitive ground: none touched · keyboard R2 · focus R11 · contrast R2 · error announcement E8
-Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: ⏳ pending, corre al abrir el PR
+Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: Linux ✅ · macOS ⏳ dos pruebas dependían del idioma del sistema y de la velocidad de la máquina; corregidas
 Attribution: no failure required attribution
 Tests removed: none — la captura `attribution_and_unsaved_changes` pasó a `rules_off_and_unsaved_changes`, con la sección que R2 reemplaza
 Clean-code sweep: 0 hits
@@ -188,10 +188,10 @@ Shortcuts declared: none
 Dead-code sweep: 0 hits (todo lo `pub` nuevo de `src/` y las claves nuevas de `locales/` tienen quien los use) · Reuses y Duplicates del plan sin copias nuevas
 Excluded from inventory: none
 Docs: `docs/reglas-commits.md` ✅ · README y CHANGELOG ✅ · ejemplos corridos ✅
-Integration: not opened yet
+Integration: pending review (PR 12)
 Data & delivery: none
 Success criteria: SC1 pending rollout check · SC2 pending, lo corre el usuario con su sesión de Claude Code
 Superseded: none
 Deferred: none
 Waived: none
-Gaps filed: none — lo que hallaron las dos revisiones se corrigió antes de este informe; R12 pide cambiar la spec, no el código
+Gaps filed: none — lo que hallaron las dos revisiones se corrigió antes de este informe
