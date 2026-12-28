@@ -129,5 +129,6 @@ Las variables van siempre, haya reglas o no: así, activarlas rige también en l
 | Un agente llama a otro Git del computador, más viejo que el de la terminal | Ese commit no pasa por el hook, pero C6 lo muestra. Queda escrito en la documentación |
 | `commit --amend` no le dice al hook cuántos archivos tendrá el commit final | La subida cuenta los del commit ya hecho |
 | Una firma nueva de un agente no se reconoce | Las firmas están en una sola lista con pruebas; sumar una es una línea |
+| Un agente que filtra las variables cuyo nombre contiene `KEY` perdería las de `GIT_CONFIG_KEY_n` | Claude Code no lo hace. Se comprueba con Codex en su etapa; C6 muestra igual esos commits |
 | El hook atrasa cada commit | Se mide (E12) y no usa la red |
 | `rebase` de muchos commits o un repo enorme al subir | Solo se leen los commits que el remoto no tiene, en una sola llamada a Git |
