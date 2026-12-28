@@ -88,9 +88,12 @@ verificaciones. Lo que tú cambies mientras el agente trabaja también cuenta.
 - Si dos agentes cambiaron el mismo repo, se verifica una vez y los dos ven el resultado.
 - Si el contenido es igual al de la última verificación, no corren de nuevo y vale ese resultado.
 - Si el agente vuelve a trabajar, por lo general se detienen las de los repos que cambió, y corren cuando termina.
-  Una detenida no cuenta como fallo.
-- Si el contenido cambió durante la verificación mientras trabajaba un agente del workspace, esté en el repo que
-  esté, el resultado no vale y se verifica de nuevo cuando termine.
+  Una detenida no cuenta como fallo, y lo que habías pedido con **Verificar ahora** también se corre.
+- Si el contenido cambió durante la verificación mientras trabajaba un agente en el repo, en todo el workspace o
+  que ya lo había cambiado, el resultado no vale y se verifica de nuevo cuando termine.
+- Si solo trabajaban otros, el resultado vale. Si después uno de ellos resulta haber terminado con el repo
+  distinto de como empezó, se verifica una vez más. Si mientras corre esa segunda vez vuelve a pasar, el
+  resultado deja de darse por bueno sin correr de nuevo: usa **Verificar ahora**.
 
 No corren solas:
 
@@ -134,11 +137,13 @@ RepoDeck nunca lo envía solo. El botón se apaga, y dice por qué, cuando:
 
 - el agente trabaja o espera una respuesta;
 - quedan verificaciones corriendo;
+- RepoDeck todavía está revisando qué cambió en algún turno;
 - el repo cambió después del resultado: hay que verificar de nuevo;
 - ya se le envió y todavía no lo recibe;
 - hay algo escrito en su terminal, porque enviar lo borraría. El texto gris de ejemplo no cuenta. Si RepoDeck no
   reconoce la línea donde se escribe, tampoco envía;
-- el agente no informa su estado.
+- el agente no informa su estado;
+- su conversación ya no se puede retomar.
 
 ## Límites
 

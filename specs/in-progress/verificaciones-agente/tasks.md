@@ -118,72 +118,116 @@
 - **Do**: Contar solo a quienes trabajan en ese repo, como dice la spec. Si otro agente trabajaba en otra parte, el resultado vale, y al terminar su turno se verifica de nuevo solo si el repo cambió mientras trabajaba (R3).
 - **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; un comando que cambia archivos mientras otro agente trabaja en otro repo muestra su resultado al terminar; lo que un agente cambia en un repo ajeno durante una corrida se verifica cuando termina.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Se sigue solo a los agentes de ese repo, a los de todo el workspace y a los que ya lo cambiaron. Si un resultado se tomó mientras el contenido cambiaba y después otro agente resulta haberlo cambiado, se corre una sola vez más; si vuelve a pasar durante esa vuelta, queda sin darse por bueno y no corre solo. Reabierta en la pasada 2: sigue en G8 y G9.
 
 ## G2 — Volver a correr lo que se detuvo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R7
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
 - **Do**: Dejar pendiente el repo cuya corrida se detuvo porque el agente volvió a trabajar.
 - **Acceptance**: Una corrida pedida con «Verificar ahora» y detenida corre de nuevo al terminar, aunque el turno no cambie nada.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Lo detenido queda pendiente y conserva lo pedido con «Verificar ahora». `agente_dos_comparten_una_corrida` ahora espera esa corrida. Un repo que sale del workspace queda en la cola y recupera su estado al volver.
 
 ## G3 — No pisar una huella nueva con una vieja
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
 - **Do**: Ignorar, para cada repo, la mirada que empezó antes que la ya anotada.
 - **Acceptance**: Una mirada inicial lenta de otro agente no quita «Verificado».
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada mirada lleva un número al partir.
 
 ## G4 — Ordenar sin romper los comentarios
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R1
 - **Files**: `src/core/checks.rs`
 - **Do**: Que un elemento nunca quede detrás de un comentario `//` en la misma línea.
 - **Acceptance**: Los tres formatos del informe se guardan en el orden pedido, con sus comentarios y sin repetir nada.
 - **Verify**: `cargo test --lib core::checks`
-- **Notes**: Regresión de `67d37ca`.
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Regresión de `67d37ca`. Si lo ordenado no se lee igual a lo pedido, se guarda con `sync_list`.
 
 ## G5 — Cubrir lo que ninguna prueba nota
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5, C7 · **Implements**: R4, R9, E5
 - **Files**: `tests/verificaciones.rs`, `tests/verificaciones/resultados.rs`
 - **Do**: Probar el estado en «Todos los agentes», el indicador que se mueve, el máximo de dos entre dos workspaces y el aviso de salida cortada.
 - **Acceptance**: Cada prueba falla al quitar lo que comprueba.
 - **Verify**: `cargo test --test verificaciones`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada prueba se comprobó rompiendo lo que cubre.
 
 ## G6 — Quitar la regla repetida
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R7
 - **Files**: `src/features/work/checks.rs`, `src/features/work/workbench.rs`
 - **Do**: Dejar en un solo lugar «otro agente lo espera» y la búsqueda del workspace de una sesión.
 - **Acceptance**: Cada regla está una vez; las pruebas pasan sin cambios.
 - **Verify**: `cargo test --test verificaciones`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Quedan `is_awaited` y `desk_of`. «Enviar al agente» y el cuadro de la conversación usan además una sola regla para lo que hay a medio escribir.
 
 ## G7 — Ajustar la guía y el plazo de la huella
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R3, E6
 - **Files**: `docs/verificaciones-agente.md`, `src/services/fingerprint.rs`
 - **Do**: Completar las razones del botón apagado. Que el reintento respete `limit`, o que el comentario diga lo que hace.
 - **Acceptance**: La guía y el comentario coinciden con el código.
 - **Verify**: `cargo test --test verificaciones huella`
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. El reintento respeta `limit` (`Tools::run_until`). El mensaje para el agente solo se arma si hay algo enviado con que compararlo.
+
+## G8 — Contar solo a quien trabaja en el repo
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: E3, E4
+- **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
+- **Do**: Que un agente de otro repo no cuente por haber coincidido con un cambio ajeno.
+- **Acceptance**: Tras coincidir un turno, un comando que cambia archivos muestra su resultado mientras el otro trabaja, y los turnos del otro no suman corridas sin tope.
+- **Verify**: `cargo test --test verificaciones agente`
+- **Notes**: —
+
+## G9 — Decidir qué pasa si no se sabe quién cambió el repo
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5, C7 · **Implements**: R3, R4, E3, E4
+- **Files**: `specs/in-progress/verificaciones-agente/spec.md`, `src/features/work/checks.rs`, `src/features/work/check_results.rs`, `locales/es.json`, `locales/en.json`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
+- **Do**: El usuario decide si se corre una vez más y qué vale si vuelve a pasar. Enmendar la spec y ajustar código, textos y guía.
+- **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; la fila no calla un fallo; los avisos de la pantalla no se contradicen.
+- **Verify**: `cargo test --test verificaciones`
+- **Notes**: —
+
+## G10 — Un agente cortado no quita el resultado de otro
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R4, E4
+- **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
+- **Do**: Conservar el resultado si el turno que terminó se cortó y el contenido es el ya verificado.
+- **Acceptance**: Moneda sigue «Verificado» cuando Web se corta sin haber cambiado `api`.
+- **Verify**: `cargo test --test verificaciones agente`
+- **Notes**: —
+
+## G11 — Probar lo que ninguna prueba nota
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5, C7 · **Implements**: R4, E3, E4, E6
+- **Files**: `tests/verificaciones.rs`, `tests/verificaciones/resultados.rs`, `src/services/agent/claude/screen.rs`
+- **Do**: Cubrir al que ya trabajaba cuando parte la corrida, el turno que termina durante ella, la huella más nueva al comparar y la línea de escritura que no se reconoce. Contar como escrita una línea recortada.
+- **Acceptance**: Cada prueba falla al quitar lo que comprueba.
+- **Verify**: `cargo test --test verificaciones && cargo test --lib screen`
 - **Notes**: —
 
 ---
@@ -236,3 +280,37 @@ Superseded: none
 Deferred: none
 Waived: none
 Gaps filed: G1 (E3 y E4, decide la persona), G2 (R7), G3 (R4), G4 (R1), G5 (pruebas de R4, R9 y E5), G6 (repetido), G7 (guía y plazo)
+
+### Verification report — verificaciones-agente — 2026-12-28 — pass 2
+
+Change set: `3bf0576`
+Converged: no — G1 reabierta, G8 a G11 abiertas, T9 sin marcar y «Revisión» pendiente
+
+Solo las filas que cambian de veredicto respecto de la pasada 1.
+
+| Req | Verdict | Evidence (case · assertion · clause) |
+|---|---|---|
+| R1 | met | `core::checks::tests::reordering_never_leaves_an_item_behind_a_line_comment` — los tres formatos de G4; `core::checks::tests::reordering_reads_as_asked_with_any_comments_commas_and_line_ends` — queda en el orden pedido, con cada comentario una vez; runner: `ok`; CN: la segunda falla sin el salto de línea |
+| R3 | spec drift | Con el contenido igual al último verificado, corre otra vez si un agente de otro repo terminó y el repo cambió durante la corrida; si pasa de nuevo, ni corre ni vale. Un cambio real de un tercer agente queda sin verificar (G9). Lo demás sigue como en la pasada 1 |
+| R7 | met | `agente_que_vuelve_a_trabajar_no_pierde_lo_pedido_con_verificar_ahora` — la tercera corrida parte aunque el turno no cambie nada; `agente_dos_comparten_una_corrida` — lo pedido sigue en pie para el otro; runner: `ok`; CN: fallan las 2 |
+| R9 | met | `agente_corre_dos_repos_a_la_vez_en_toda_la_app_y_todas_las_de_cada_uno` — la del otro workspace no parte con los dos lugares ocupados; runner: `ok`; CN: falla con el máximo por workspace |
+| E5 | met | `resultados_una_salida_larga_dice_que_se_corto` — el aviso se ve en pantalla; runner: `ok`; CN: falla |
+
+Sin cambio de veredicto, con otra razón: R4 partially met — G3 y G5 cerradas, pero la fila calla cuando el resultado queda en duda, también si falló, y cuando otro agente se corta (G9, G10) · E3 spec drift — «Verificado» mientras trabaja el agente de otro repo que lo cambió, y a la segunda no verifica de nuevo (G9) · E4 spec drift — se descarta si el otro agente coincidió antes con un cambio (G8); vuelve a correr una vez (G9)
+
+Coverage: none — la spec no tiene líneas de cobertura
+Gates: las suites completas, `claude_real`, capturas, format y lint los corrió la sesión principal (620 pasan, 89 ignoradas) · en esta pasada, en un worktree en `3bf0576`: 22 roturas, con `--test verificaciones` (113 pruebas) o `--lib core::checks` (12) en cada una; 16 detectadas y 6 no · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
+Attribution: none — los únicos fallos fueron los provocados
+Tests removed: none — `agente_de_otro_repo_que_cambia_el_que_se_verifica_tambien_deja_sin_valor_el_resultado` pasó a `agente_de_otro_repo_que_cambia_el_que_se_verifica_lo_verifica_al_terminar`, con otra expectativa, por G1
+Clean-code sweep: none — G6 cerrada
+Shortcuts declared: none
+Dead-code sweep: none (alcance: el diff de `3bf0576`)
+Excluded from inventory: el encabezado y la conversación que trajo el PR 15, salvo `claude::input` y `has_typed`
+Docs: `docs/verificaciones-agente.md` describe la segunda vez y el resultado en duda, que la spec no contempla (G9) · los textos de la pantalla se contradicen en ese caso (G9)
+Integration: pending — falta abrir el PR a `main` y que pase «Revisión»; lo fusiona el usuario
+Data & delivery: sin migraciones ni flags · medidas sin repetir, valen las de la pasada 1 sobre `ee202ec`
+Success criteria: SC1 pendiente, 30 días de uso · SC2 pendiente, requiere un modelo de verdad
+Superseded: none
+Deferred: none
+Waived: none
+Gaps filed: G1 reabierta · G8 (E3, E4), G9 (R3, R4, E3, E4; decide el usuario), G10 (R4, E4), G11 (pruebas y línea recortada)

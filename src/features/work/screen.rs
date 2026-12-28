@@ -149,8 +149,8 @@ fn show_pair(
         others: &[],
     };
     for (id, half) in [(pair.0, left), (pair.1, right)] {
-        let mut desks = bench.desks.iter_mut();
-        if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
+        if let Some(index) = bench.desk_of(id) {
+            let desk = &mut bench.desks[index];
             let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
             ui.scope_builder(half, |ui| agent::show(ui, desk, id, &look, actions));
         }
