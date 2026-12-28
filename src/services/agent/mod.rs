@@ -18,6 +18,7 @@ use rust_i18n::t;
 
 use crate::core::provider::Provider;
 use crate::core::transcript::Block;
+use crate::services::guard::Guard;
 use crate::services::terminal::{Need, State, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
 
@@ -88,6 +89,7 @@ pub struct Session {
     /// Algo no se pudo preparar al abrirla.
     pub warning: Option<String>,
     tools: Tools,
+    guard: Guard,
     provider: Provider,
     link: Link,
     place: Place,
@@ -119,6 +121,7 @@ impl Session {
     pub fn open(
         ctx: &Context,
         tools: &Tools,
+        guard: &Guard,
         provider: Provider,
         place: Place,
         options: Options,
@@ -130,13 +133,14 @@ impl Session {
             Start::Resume { title, .. } => (title.clone(), true, None),
         };
         let opened = match provider {
-            Provider::Claude => claude::Link::open(ctx, tools, &place, &options, start),
+            Provider::Claude => claude::Link::open(ctx, tools, guard, &place, &options, start),
         };
         let opened = opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
         Ok(Self {
             terminal: opened.terminal,
             warning: opened.warning,
             tools: tools.clone(),
+            guard: guard.clone(),
             provider,
             link: Link::Claude(opened.link),
             place,
@@ -478,7 +482,8 @@ impl Session {
             return;
         };
         let (place, options) = (self.place.clone(), self.options.clone());
-        match Self::open(ctx, &self.tools, self.provider, place, options, start) {
+        let (tools, guard) = (&self.tools, &self.guard);
+        match Self::open(ctx, tools, guard, self.provider, place, options, start) {
             Ok(session) => *self = session,
             Err(err) => self.warning = Some(err),
         }

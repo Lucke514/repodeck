@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use eframe::egui::{self, Align, Frame, Layout, Margin, Stroke, Ui, WidgetInfo, accesskit::Role};
 use rust_i18n::t;
 
-use super::super::{Cx, Note, Request};
+use super::super::{Cx, Held, Note, Request};
 use super::talk::Talk;
 use super::{Ask, Words};
 use crate::core::diff;
@@ -104,7 +104,8 @@ impl Suggestions {
                     });
                 });
             });
-        let Some((asked, prompt)) = prompt else {
+        let prompt = prompt.map(|(asked, prompt)| Held::Suggest { asked, prompt });
+        let Some(Held::Suggest { asked, prompt }) = cx.assist(prompt) else {
             return;
         };
         *cx.note = None;

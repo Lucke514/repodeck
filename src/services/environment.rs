@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::services::guard::Guard;
 use crate::services::tools::Tools;
 
 type PickFolder = Box<dyn FnMut(&str, bool, Option<&Path>) -> Option<PathBuf>>;
@@ -11,6 +12,8 @@ type OpenFile = Box<dyn FnMut(&Path) -> std::io::Result<()>>;
 /// Los programas, las ventanas para elegir y dónde quedan los datos.
 pub struct Environment {
     pub tools: Tools,
+    /// Lo que reciben las terminales de un workspace.
+    pub guard: Guard,
     /// Pide una carpeta, con un título, si se puede crear una nueva y dónde partir.
     pub pick_folder: PickFolder,
     /// Pide un archivo, con un título y los tipos que sirven.
@@ -25,6 +28,7 @@ impl Default for Environment {
     fn default() -> Self {
         Self {
             tools: Tools::default(),
+            guard: Guard::installed(),
             pick_folder: Box::new(|title, create, start| {
                 let mut dialog = rfd::FileDialog::new()
                     .set_title(title)

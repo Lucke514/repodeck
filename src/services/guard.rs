@@ -1,11 +1,16 @@
 //! Lo que recibe una terminal del workspace para que Git revise las reglas: los hooks por
 //! variables de entorno, sin tocar los repos.
 
-use std::path::Path;
+use std::io;
+use std::path::{Path, PathBuf};
 
+use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::rules::file;
+use crate::services::accepted_rules::AcceptedRules;
+use crate::services::storage;
+use crate::services::terminal::{Command, Terminal};
 
 /// Los hooks que atiende `repodeck hook`.
 pub const EVENTS: [&str; 4] = ["pre-commit", "pre-merge-commit", "commit-msg", "pre-push"];
@@ -15,6 +20,67 @@ pub const ROOT_VAR: &str = "REPODECK_WORKSPACE";
 pub const DATA_VAR: &str = "REPODECK_DATA";
 /// La primera versión de Git que acepta hooks por configuración.
 pub const MIN_GIT: [u32; 3] = [2, 54, 0];
+
+/// Lo que la app pone en las terminales de un workspace. Toda terminal de uno se abre con `spawn`.
+#[derive(Clone, Debug)]
+pub struct Guard {
+    /// El programa que llaman los hooks: este mismo.
+    program: PathBuf,
+    /// La carpeta de datos de la app.
+    data: PathBuf,
+    /// El `GIT_CONFIG_COUNT` con que se abrió la app.
+    config_count: Option<String>,
+}
+
+impl Guard {
+    pub fn new(
+        program: impl Into<PathBuf>,
+        data: impl Into<PathBuf>,
+        config_count: Option<String>,
+    ) -> Self {
+        Self {
+            program: program.into(),
+            data: data.into(),
+            config_count,
+        }
+    }
+
+    /// El de esta app. Se arma al partir: después de una actualización, Linux ya no sabe decir
+    /// dónde estaba el programa. Sin saberlo, los hooks no lo encuentran y rechazan.
+    pub fn installed() -> Self {
+        Self::new(
+            std::env::current_exe().unwrap_or_default(),
+            storage::data_dir().unwrap_or_else(std::env::temp_dir),
+            std::env::var("GIT_CONFIG_COUNT").ok(),
+        )
+    }
+
+    pub fn accepted(&self) -> AcceptedRules {
+        AcceptedRules::new(&self.data)
+    }
+
+    /// Si el workspace tiene reglas que cumplir. Si no se puede saber, se toma que sí.
+    pub fn has_rules(&self, root: &Path) -> bool {
+        let reading = self.accepted().read(root);
+        reading.map_or(true, |reading| reading.state.has_rules())
+    }
+
+    /// Abre en `cwd` una terminal del workspace `root`. Las variables van siempre, haya reglas o
+    /// no: así, activarlas rige también en lo que ya está abierto.
+    pub fn spawn(
+        &self,
+        ctx: &Context,
+        mut command: Command,
+        root: &Path,
+        cwd: &Path,
+    ) -> io::Result<Terminal> {
+        let count = self.config_count.as_deref();
+        for (name, value) in variables(&self.program, root, &self.data, count) {
+            command = command.env(&name, &value);
+        }
+        Terminal::spawn(ctx, command, cwd)
+    }
+}
 
 /// La versión que dice `git --version`, como `git version 2.50.1 (Apple Git-155)`.
 pub fn git_version(output: &str) -> Option<[u32; 3]> {
