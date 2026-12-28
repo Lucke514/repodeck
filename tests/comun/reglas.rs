@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use repodeck::core::i18n;
-use repodeck::core::rules::file;
+use repodeck::core::rules::{RuleSet, Rules, file};
 use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::guard;
 
@@ -171,15 +171,21 @@ const ISOLATED: [(&str, &str); 7] = [
     ("GIT_COMMITTER_EMAIL", "t@example.com"),
 ];
 
-/// Git sin reglas, para preparar el terreno.
-pub fn plain(dir: &Path, args: &[&str]) -> Output {
-    let output = Command::new("git")
+/// Git solo, sin reglas ni los ajustes de quien corre las pruebas.
+pub fn plain_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .arg("-C")
         .arg(dir)
         .args(args)
-        .envs(ISOLATED)
-        .output()
-        .unwrap();
+        .env_remove("GIT_CONFIG_COUNT")
+        .envs(ISOLATED);
+    command
+}
+
+/// Git sin reglas, para preparar el terreno.
+pub fn plain(dir: &Path, args: &[&str]) -> Output {
+    let output = plain_command(dir, args).output().unwrap();
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{args:?}: {said}");
     output
@@ -242,6 +248,16 @@ impl Guarded {
 
     pub fn accepted(&self) -> AcceptedRules {
         AcceptedRules::new(&self.data)
+    }
+
+    /// Como «Activar reglas»: guarda la propuesta completa.
+    pub fn activate_proposal(&self) {
+        let shown = self.accepted().open(&self.root).unwrap();
+        let proposal = Rules {
+            shared: RuleSet::proposed(),
+            ..Rules::default()
+        };
+        self.accepted().save(&self.root, &shown, &proposal).unwrap();
     }
 
     /// Git como en una terminal del workspace.

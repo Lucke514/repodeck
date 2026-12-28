@@ -7,8 +7,9 @@ use std::num::NonZeroU32;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
-use comun::reglas::{Guarded, Hooked, empty, plain, real_git};
+use comun::reglas::{Guarded, Hooked, empty, plain, plain_command, real_git};
 use comun::repos::text;
 use comun::taller::Setup;
 use comun::{Saved, app_with, click, contents, expect, has, on_screen, start_agent, wait};
@@ -1227,4 +1228,76 @@ fn terminal_anota_las_reglas_y_el_idioma_al_abrir() {
     fs::write(root.join(file::PATH), FORMAT).unwrap();
     let state = accepted.read(&root).unwrap().state;
     assert!(matches!(state, State::Pending { .. }), "{state:?}");
+}
+
+/// Cuántas veces se mide cada commit.
+const ROUNDS: usize = 20;
+/// Lo que las reglas pueden sumar a un commit.
+const ADDED_AT_MOST: Duration = Duration::from_millis(300);
+
+/// Lo que tarda, y tiene que salir bien.
+fn timed(mut command: Command) -> Duration {
+    let start = Instant::now();
+    let output = command.output().unwrap();
+    let took = start.elapsed();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{said}");
+    took
+}
+
+/// La mediana y el percentil 95 (el de la posición más cercana).
+fn median_and_p95(mut times: Vec<Duration>) -> (Duration, Duration) {
+    times.sort();
+    let half = times.len() / 2;
+    let median = (times[half] + times[(times.len() - 1) / 2]) / 2;
+    (median, times[(times.len() * 95).div_ceil(100) - 1])
+}
+
+/// Deja 20 archivos cambiados y preparados.
+fn change_twenty(repo: &Path, round: usize) {
+    for n in 0..20 {
+        fs::write(repo.join(format!("archivo-{n}")), format!("{round}")).unwrap();
+    }
+    plain(repo, &["add", "."]);
+}
+
+#[test]
+#[ignore = "mide tiempos: cargo test --release --test reglas tiempo -- --ignored --nocapture"]
+fn tiempo_que_suman_las_reglas_a_un_commit() {
+    let ws = Guarded::new(None);
+    ws.activate_proposal();
+    let message = format!("feat: algo\n\n{SIGNATURE}");
+    let args = ["commit", "-qm", &message];
+    let (mut alone, mut guarded) = (Vec::new(), Vec::new());
+    for round in 0..ROUNDS {
+        change_twenty(&ws.api, round * 2);
+        alone.push(timed(plain_command(&ws.api, &args)));
+        change_twenty(&ws.api, round * 2 + 1);
+        guarded.push(timed(ws.command(&ws.api, &args)));
+        // Las reglas corrieron: quitaron la firma.
+        assert_eq!(last_message(&ws.api), "feat: algo");
+    }
+    let (alone, alone_p95) = median_and_p95(alone);
+    let (guarded, guarded_p95) = median_and_p95(guarded);
+    let added = guarded.saturating_sub(alone);
+    println!("commit de 20 archivos, {ROUNDS} veces cada uno");
+    println!("  Git solo:     mediana {alone:?}, p95 {alone_p95:?}");
+    println!("  con RepoDeck: mediana {guarded:?}, p95 {guarded_p95:?}");
+    println!("  diferencia de medianas: {added:?}");
+
+    // La subida, solo para saber cuánto es: `api` y `web` suben lo mismo, 50 commits.
+    let push = ["push", "-q", "origin", "trabajo"];
+    let web = ws.root.join("web");
+    for repo in [&ws.api, &web] {
+        plain(repo, &push);
+        for n in 0..50 {
+            ws.stage(repo, &[&format!("subida-{n}")]);
+            plain(repo, &["commit", "-qm", "feat: algo"]);
+        }
+    }
+    let alone = timed(plain_command(&web, &push));
+    let guarded = timed(ws.command(&ws.api, &push));
+    println!("subida de 50 commits: Git solo {alone:?}, con RepoDeck {guarded:?}");
+
+    assert!(added < ADDED_AT_MOST, "las reglas suman {added:?}");
 }

@@ -3,6 +3,8 @@
 //! Abre el `claude` instalado contra un servidor local y mira qué le manda al modelo. No usa
 //! ninguna cuenta ni sale a la red: `cargo test --test claude_real -- --ignored`
 
+mod comun;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -11,6 +13,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use comun::reglas::{Guarded, plain};
+use comun::repos::text;
 use repodeck::core::bridge;
 use repodeck::core::claude_settings::{Settings, for_repo};
 use repodeck::core::provider::Provider;
@@ -170,18 +174,23 @@ fn a_repo_gets_the_skills_and_agents_of_the_workspace() {
     assert!(!received.contains("SKILL-apagada"));
 }
 
+/// Los pedidos con herramientas que recibió el modelo, en orden.
+type Requests = Arc<Mutex<Vec<Value>>>;
+
 /// Un modelo de mentira: pide una herramienta por respuesta y después termina el turno.
-fn model(calls: Vec<Value>) -> String {
+fn model(calls: Vec<Value>) -> (String, Requests) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let calls = Arc::new(Mutex::new(calls.into_iter().enumerate()));
+    let requests = Requests::default();
+    let log = requests.clone();
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let calls = calls.clone();
-            std::thread::spawn(move || answer(stream.unwrap(), &calls));
+            let (calls, log) = (calls.clone(), log.clone());
+            std::thread::spawn(move || answer(stream.unwrap(), &calls, &log));
         }
     });
-    url
+    (url, requests)
 }
 
 fn plan_file(sent: &str) -> Option<&str> {
@@ -193,7 +202,7 @@ fn plan_file(sent: &str) -> Option<&str> {
 
 type Calls = Arc<Mutex<std::iter::Enumerate<std::vec::IntoIter<Value>>>>;
 
-fn answer(stream: std::net::TcpStream, calls: &Calls) {
+fn answer(stream: std::net::TcpStream, calls: &Calls, requests: &Requests) {
     let mut stream = BufReader::new(stream);
     let (mut length, mut line) = (0, String::new());
     while stream.read_line(&mut line).unwrap_or(0) > 2 {
@@ -209,6 +218,9 @@ fn answer(stream: std::net::TcpStream, calls: &Calls) {
     let is_main = body["tools"]
         .as_array()
         .is_some_and(|tools| tools.len() > 2);
+    if is_main {
+        requests.lock().unwrap().push(body.clone());
+    }
     let call = is_main.then(|| calls.lock().unwrap().next()).flatten();
     // El plan va en un archivo que Claude Code nombra en sus instrucciones.
     let call = call.map(|(index, call)| {
@@ -277,7 +289,7 @@ fn a_conversation_writes_only_in_its_draft() {
     let draft = Draft::new(&ws, &data, Goal::Skill, None).unwrap();
     let skill = draft.dir().join("api/SKILL.md");
     let text = "---\nname: api\ndescription: Una prueba\n---\n";
-    let url = model(vec![
+    let (url, _) = model(vec![
         json!({"name": "Write", "input": {"file_path": skill, "content": text}}),
         json!({"name": "Write", "input": {"file_path": ws.join("pirata.txt"), "content": "x"}}),
     ]);
@@ -308,6 +320,30 @@ fn a_conversation_writes_only_in_its_draft() {
     assert!(!dir.join("hook").exists());
 }
 
+/// El shell de la persona, con el Claude Code instalado, el modelo de mentira y una casa donde
+/// `project` ya es de confianza. `before` es lo que el shell hace antes de fijar sus variables.
+fn shell(dir: &Path, home: &Path, url: &str, project: &Path, before: &str) -> Tools {
+    let key = "sk-ant-de-mentira";
+    let known = json!({
+        "hasCompletedOnboarding": true,
+        "customApiKeyResponses": {"approved": [key], "rejected": []},
+        "projects": {project.display().to_string(): {"hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true}},
+    });
+    write(&home.join(".claude.json"), &known.to_string());
+    let shell = dir.join("bash");
+    let text = format!(
+        "#!/bin/sh\n{before}\n\
+         export PATH='{}' HOME='{}' ANTHROPIC_BASE_URL='{url}' ANTHROPIC_API_KEY='{key}' \
+         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nshift 2\nexec /bin/sh \"$@\"\n",
+        std::env::var("PATH").unwrap(),
+        home.display()
+    );
+    write(&shell, &text);
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    fs::set_permissions(&shell, mode).unwrap();
+    Tools::new(shell.display().to_string(), Duration::from_secs(20))
+}
+
 /// Espera hasta que la sesión cumpla algo. Falla con lo que había en su terminal.
 fn until(session: &mut agent::Session, what: &str, done: impl Fn(&agent::Session) -> bool) {
     let ctx = eframe::egui::Context::default();
@@ -331,35 +367,16 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
     let (ws, home) = (dir.join("ws"), dir.join("casa"));
     let file = ws.join("a.txt");
     write(&file, "uno\ndos\n");
-    let key = "sk-ant-de-mentira";
-    let known = json!({
-        "hasCompletedOnboarding": true,
-        "customApiKeyResponses": {"approved": [key], "rejected": []},
-        "projects": {ws.display().to_string(): {"hasTrustDialogAccepted": true, "hasCompletedProjectOnboarding": true}},
-    });
-    write(&home.join(".claude.json"), &known.to_string());
     let options =
         json!([{"label": "Aquí", "description": "a"}, {"label": "Allá", "description": "b"}]);
     let question = json!({"questions": [{"question": "¿Dónde?", "header": "Lugar", "multiSelect": false, "options": options}]});
-    let url = model(vec![
+    let (url, _) = model(vec![
         json!({"name": "Edit", "input": {"file_path": file, "old_string": "dos", "new_string": "DOS"}}),
         json!({"name": "AskUserQuestion", "input": question}),
         json!({"name": "Write", "input": {"file_path": "ARCHIVO-DEL-PLAN", "content": "1. uno"}}),
         json!({"name": "ExitPlanMode", "input": {}}),
     ]);
-    // El shell de la persona, con el Claude Code instalado y el modelo de mentira.
-    let shell = dir.join("bash");
-    let text = format!(
-        "#!/bin/sh\nexport PATH='{}' HOME='{}' ANTHROPIC_BASE_URL='{url}' ANTHROPIC_API_KEY='{key}' \
-         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1\nshift 2\nexec /bin/sh \"$@\"\n",
-        std::env::var("PATH").unwrap(),
-        home.display()
-    );
-    write(&shell, &text);
-    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-    fs::set_permissions(&shell, mode).unwrap();
-
-    let tools = Tools::new(shell.display().to_string(), Duration::from_secs(20));
+    let tools = shell(&dir, &home, &url, &ws, "");
     let ctx = eframe::egui::Context::default();
     let place = agent::Place {
         root: ws.clone(),
@@ -430,4 +447,101 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
     until(&mut session, "el plan en la conversación", planned);
     assert_eq!(session.demand(), None);
     session.stop();
+}
+
+/// Lo que la herramienta `id` le devolvió al modelo en ese pedido.
+fn result_of(request: &Value, id: &str) -> String {
+    let messages = request["messages"].as_array().unwrap();
+    let blocks = messages
+        .iter()
+        .filter_map(|message| message["content"].as_array());
+    let found = blocks.flatten().find(|block| block["tool_use_id"] == id);
+    let content = &found.expect("falta el resultado de la herramienta")["content"];
+    match content.as_str() {
+        Some(text) => text.to_owned(),
+        None => {
+            let parts = content.as_array().unwrap().iter();
+            parts.filter_map(|part| part["text"].as_str()).collect()
+        }
+    }
+}
+
+#[test]
+#[ignore = "necesita Claude Code instalado"]
+fn a_commit_from_repodeck_follows_the_rules() {
+    let ws = Guarded::new(None);
+    ws.activate_proposal();
+    let repo = &ws.api;
+    for (key, value) in [("user.name", "t"), ("user.email", "t@example.com")] {
+        plain(repo, &["config", key, value]);
+    }
+    let dir = fs::canonicalize(ws.dir.path()).unwrap();
+    let home = dir.join("casa");
+    let allowed = r#"{"permissions": {"allow": ["Bash"]}}"#;
+    write(&home.join(".claude/settings.json"), allowed);
+    for name in ["a", "b"] {
+        write(&repo.join(name), name);
+    }
+
+    let bash =
+        |command: &str| json!({"name": "Bash", "input": {"command": command, "description": "c"}});
+    let signed = "feat: agrega a\n\n\
+        🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n\
+        Co-Authored-By: Claude <noreply@anthropic.com>";
+    let (url, requests) = model(vec![
+        bash(&format!("git add a && git commit -qm '{signed}'")),
+        bash("git add b && git commit -qm 'cambios varios'"),
+        bash("git commit -qm 'fix: agrega b'"),
+    ]);
+    // Sin lo que deje un Claude Code que esté corriendo las pruebas, ni su cuenta, ni las
+    // actualizaciones: nada sale de este computador.
+    let isolated = "unset ANTHROPIC_AUTH_TOKEN $(env | sed -n 's/^\\(CLAUDE[A-Z0-9_]*\\)=.*/\\1/p')\n\
+        export DISABLE_AUTOUPDATER=1";
+    let tools = shell(&dir, &home, &url, repo, isolated);
+    let ctx = eframe::egui::Context::default();
+    let place = agent::Place {
+        root: ws.root.clone(),
+        cwd: repo.clone(),
+    };
+    let guard = Guard::new(&ws.program, &ws.data, None);
+    let start = agent::Start::New("haz los commits".into());
+    // En el modo automático, Claude Code pide a su servidor que revise cada comando.
+    let options = agent::Options {
+        mode: Some(agent::Mode::AcceptEdits),
+        ..agent::Options::default()
+    };
+    let mut session = agent::Session::open(
+        &ctx,
+        &tools,
+        &guard,
+        Provider::Claude,
+        place,
+        options,
+        start,
+    )
+    .unwrap();
+    let end = Block::Text("listo".into());
+    until(&mut session, "el final", |session| {
+        session.blocks().last() == Some(&end)
+    });
+    session.stop();
+
+    let log = text(repo, &["log", "--format=%B%x00", "main..HEAD"]);
+    let messages: Vec<_> = log
+        .split('\0')
+        .map(str::trim)
+        .filter(|message| !message.is_empty())
+        .collect();
+    assert_eq!(messages, ["fix: agrega b", "feat: agrega a"]);
+
+    // El rechazo del segundo llega en el pedido que sigue.
+    let requests = requests.lock().unwrap();
+    let said = result_of(&requests[2], "toolu_1");
+    for part in [
+        "RepoDeck no creó el commit: el mensaje no tiene la forma tipo: descripción.",
+        "Tu mensaje:  cambios varios",
+        "Tipos:       feat, fix, docs, refactor, test, chore",
+    ] {
+        assert!(said.contains(part), "{said}");
+    }
 }
