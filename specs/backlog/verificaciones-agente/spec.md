@@ -2,7 +2,7 @@
 
 # Spec: Verificaciones de cada repo
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -95,7 +95,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - 2026-12-28 Las verificaciones son de cada repo, sin un valor común del workspace — because el comando depende de lo que usa cada repo.
 - 2026-12-28 Se corren todas aunque falle una — because así el agente recibe de una vez todo lo que hay que arreglar.
 - 2026-12-28 El límite es de 10 minutos y dos repos a la vez, sin opción para cambiarlos — because evita una configuración más; se revisa si alguien lo necesita.
-- 2026-12-28 El usuario aprueba primero esta spec; el plan, las tareas y el diseño se presentan después.
+- 2026-12-28 El usuario aprobó la spec antes del plan, que se presenta después junto con las tareas y el diseño.
 
 ## Open questions
 
