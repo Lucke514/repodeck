@@ -42,6 +42,27 @@ Hay dos excepciones a la flecha, que la prueba no prohíbe:
 Lo que corre en segundo plano va en un `Task<T>` (`services/task.rs`): se lanza con `Task::spawn` y se
 pregunta con `poll` en cada cuadro.
 
+## Las reglas de commits
+
+Qué hacen está en [Reglas de commits](reglas-commits.md). El mismo programa tiene un modo sin ventana,
+`repodeck hook <evento>`: Git lo llama, revisa las reglas aceptadas y termina con 0, o con 1 y el motivo.
+
+| Pieza | Dónde |
+| --- | --- |
+| Las reglas, la revisión de un commit y las firmas | `core/rules/{mod,check,signature}.rs` |
+| Leer y guardar `.repodeck/rules.json` | `core/rules/file.rs` |
+| Las reglas aceptadas en este computador y el idioma | `services/accepted_rules.rs` |
+| El modo `repodeck hook` (lo despacha `main.rs`) | `services/git_hook.rs` |
+| Las variables de cada terminal | `services/guard.rs` |
+| Los commits que no cumplen | `core/rules/{history,log}.rs` y `features/work/broken_commits.rs` |
+| Deshacerlos | `services/undo_commits.rs` |
+| La sección «Reglas» | `features/panel/rules.rs` y `rules/` |
+| El aviso de Git anterior | `features/work/git_gate.rs` |
+
+Las terminales de un workspace se abren solo con `Guard::spawn`, que les pone las variables de los hooks, haya
+reglas o no. `tests/arquitectura.rs` falla si otro archivo usa `Terminal::spawn`; la excepción es
+`ui/signin.rs`, la de iniciar sesión en GitHub.
+
 ## Dónde va un agente nuevo
 
 1. Una variante de `Provider` y su nombre, en `core/provider.rs`. El compilador señala los `match` que
