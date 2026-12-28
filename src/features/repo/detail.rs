@@ -267,7 +267,7 @@ pub fn show(
                 let top = ui.cursor().top();
                 header::show(ui, view, name, host, actions);
                 if view.running.is_running() && view.pulling {
-                    ui.label(t!("repo.pulling"));
+                    style::waiting(ui, t!("repo.pulling"));
                 }
                 notices::show(ui, view, host, actions);
                 agents(ui, host, actions);

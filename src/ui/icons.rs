@@ -1,5 +1,7 @@
 //! Los íconos de la lámina «Iconografía», sobre una grilla de 16.
 
+use std::time::Duration;
+
 use eframe::egui::{
     Color32, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, WidgetInfo,
     accesskit::Role, epaint::CubicBezierShape, vec2,
@@ -22,6 +24,11 @@ const FOLDER: [(f32, f32); 7] = [
 const LINE: f32 = 1.5;
 /// Lado de un botón que solo tiene un ícono.
 const BUTTON: f32 = 34.0;
+/// Segundos que tarda «Trabajando» en dar una vuelta.
+const TURN: f64 = 1.0;
+/// Lo que se espera entre un cuadro y otro del giro, unos 30 por segundo: un agente puede trabajar
+/// una hora.
+const FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
@@ -169,6 +176,11 @@ impl Icon {
         let origin = Rect::from_center_size(rect.center(), Vec2::splat(GRID)).min;
         let at = |(x, y): (f32, f32)| -> Pos2 { origin + vec2(x, y) };
         let stroke = Stroke::new(LINE, color);
+        let turned = if self == Self::Working {
+            turn(painter, Rect::from_min_size(origin, Vec2::splat(GRID)))
+        } else {
+            0.0
+        };
         let line = |points: &[(f32, f32)], stroke| {
             painter.add(Shape::line(
                 points.iter().copied().map(at).collect(),
@@ -195,7 +207,7 @@ impl Icon {
                 Part::Arc(x, y, radius, from, to) => {
                     let points: Vec<_> = (0..=24)
                         .map(|step| {
-                            let degrees = from + (to - from) * step as f32 / 24.0;
+                            let degrees = turned + from + (to - from) * step as f32 / 24.0;
                             let (sin, cos) = degrees.to_radians().sin_cos();
                             (x + radius * cos, y + radius * sin)
                         })
@@ -241,5 +253,90 @@ impl Icon {
             self.paint(ui.painter(), rect, color);
         }
         response.on_hover_text(name)
+    }
+}
+
+/// Los grados que lleva girados «Trabajando». Pide el cuadro siguiente solo si `rect` está a la
+/// vista.
+fn turn(painter: &Painter, rect: Rect) -> f32 {
+    let ctx = painter.ctx();
+    if painter.is_visible() && painter.clip_rect().intersects(rect) {
+        ctx.request_repaint_after(FRAME);
+    }
+    let time = ctx.input(|input| input.time);
+    ((time / TURN).fract() * 360.0) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    //! «Trabajando» gira con el tiempo y solo pide cuadros mientras se ve.
+
+    use std::time::Duration;
+
+    use eframe::egui::{self, Pos2, Shape, ViewportId};
+    use egui_kittest::Harness;
+
+    use super::Icon;
+
+    /// Cuánto espera la ventana para dibujar el cuadro siguiente.
+    fn delay(harness: &Harness<'_>) -> Duration {
+        harness.output().viewport_output[&ViewportId::ROOT].repaint_delay
+    }
+
+    /// Dónde empieza el arco en el instante `time`.
+    fn start_of_the_arc(harness: &mut Harness<'_>, time: f64) -> Pos2 {
+        harness.input_mut().time = Some(time);
+        harness.step();
+        let found = harness
+            .output()
+            .shapes
+            .iter()
+            .find_map(|it| match &it.shape {
+                Shape::Path(path) => path.points.first().copied(),
+                _ => None,
+            });
+        found.expect("falta el arco")
+    }
+
+    #[test]
+    fn the_working_arc_turns_once_a_second() {
+        let mut harness = Harness::new_ui(|ui| {
+            Icon::Working.show(ui);
+        });
+        let first = start_of_the_arc(&mut harness, 10.0);
+        let quarter = start_of_the_arc(&mut harness, 10.25);
+        assert!(first.distance(quarter) > 5.0, "{first:?} {quarter:?}");
+        let turn = start_of_the_arc(&mut harness, 11.0);
+        assert!(first.distance(turn) < 0.1, "{first:?} {turn:?}");
+    }
+
+    #[test]
+    fn the_next_frame_is_asked_only_while_the_arc_is_seen() {
+        let mut seen = Harness::new_ui(|ui| {
+            Icon::Working.show(ui);
+        });
+        seen.run_steps(5);
+        let asked = delay(&seen);
+        assert!(
+            asked > Duration::ZERO && asked <= Duration::from_millis(33),
+            "{asked:?}"
+        );
+
+        let mut scrolled_away = Harness::new_ui(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(100.0)
+                .show(ui, |ui| {
+                    ui.add_space(1000.0);
+                    Icon::Working.show(ui);
+                });
+        });
+        scrolled_away.run_steps(5);
+        assert_eq!(delay(&scrolled_away), Duration::MAX);
+
+        let mut still = Harness::new_ui(|ui| {
+            Icon::Ready.show(ui);
+        });
+        still.run_steps(5);
+        assert_eq!(delay(&still), Duration::MAX);
     }
 }
