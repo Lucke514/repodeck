@@ -16,11 +16,12 @@ pub fn model(provider: Provider, catalog: &Catalog, id: &str) -> String {
     name.unwrap_or_else(|| id.to_owned())
 }
 
-/// Para qué sirve un modelo. Los de Codex los dice su programa, y no tienen un texto aquí.
+/// Para qué sirve un modelo. Los de Codex y Antigravity los dice su programa, y no tienen un texto
+/// aquí.
 fn about(provider: Provider, model: &str) -> String {
     match provider {
         Provider::Claude => t!(format!("settings.about.{model}")).into_owned(),
-        Provider::Codex => String::new(),
+        Provider::Codex | Provider::Antigravity => String::new(),
     }
 }
 
@@ -46,6 +47,7 @@ fn about_mode(provider: Provider, mode: Mode) -> String {
     let group = match provider {
         Provider::Claude => "mode_detail",
         Provider::Codex => "mode_detail_codex",
+        Provider::Antigravity => "mode_detail_antigravity",
     };
     t!(format!("settings.{group}.{}", key(mode))).into_owned()
 }

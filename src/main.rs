@@ -1,9 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui;
 use repodeck::app::App;
-use repodeck::services::git_hook;
 use repodeck::services::update::{self, Channel, Reopen};
+use repodeck::services::{agent_status, git_hook};
 
 /// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
 /// las sesiones que lance no deben creerse anidadas.
@@ -28,10 +28,20 @@ const GIT_VARS: [&str; 6] = [
 const ICON: &[u8] = include_bytes!("../packaging/repodeck.png");
 
 fn main() -> eframe::Result {
-    // Git llama a este programa como hook: revisa y termina, sin abrir nada.
+    // Git llama a este programa como hook, y Antigravity como línea de estado: hace lo suyo y
+    // termina, sin abrir nada.
     let mut args = std::env::args_os().skip(1);
-    if args.next().is_some_and(|arg| arg == "hook") {
-        std::process::exit(git_hook::run(&args.collect::<Vec<_>>()));
+    match args.next() {
+        Some(arg) if arg == "hook" => {
+            std::process::exit(git_hook::run(&args.collect::<Vec<_>>()));
+        }
+        Some(arg) if arg == "status" => {
+            if let Some(file) = args.next() {
+                agent_status::run(Path::new(&file));
+            }
+            return Ok(());
+        }
+        _ => {}
     }
     forget_inherited();
 

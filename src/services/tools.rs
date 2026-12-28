@@ -64,6 +64,7 @@ impl Tool {
             Self::Git => "https://git-scm.com/downloads",
             Self::Agent(Provider::Claude) => "https://code.claude.com/docs/en/setup",
             Self::Agent(Provider::Codex) => "https://learn.chatgpt.com/docs/codex/cli",
+            Self::Agent(Provider::Antigravity) => "https://antigravity.google/docs/install/",
             Self::GitHub => "https://cli.github.com",
         }
     }
@@ -322,6 +323,7 @@ pub(crate) fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
         Tool::Git => vec!["git", "--version"],
         Tool::Agent(Provider::Claude) => vec!["claude", "--version"],
         Tool::Agent(Provider::Codex) => vec!["codex", "--version"],
+        Tool::Agent(Provider::Antigravity) => vec!["agy", "--version"],
         Tool::GitHub => vec!["gh", "--version"],
     }
 }

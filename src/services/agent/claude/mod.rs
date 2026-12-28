@@ -70,7 +70,7 @@ impl Link {
         if let Some(setting) = dialogue.setting(&EVENTS) {
             settings.insert("hooks".into(), setting);
         }
-        let status_line = hooks::random().and_then(|name| StatusLine::new(&name)).ok();
+        let status_line = StatusLine::new().ok();
         if let Some(line) = &status_line {
             let personal = claude_settings::personal_dir();
             let own = status_line::own(&place.cwd, personal.as_deref());

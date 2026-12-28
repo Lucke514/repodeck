@@ -5,7 +5,7 @@
 
 use rust_i18n::t;
 
-use super::codex;
+use super::{antigravity, codex};
 use crate::core::provider::Provider;
 use crate::services::guard;
 use crate::services::tools::{Failure, Output, Tool, Tools, probe};
@@ -54,10 +54,11 @@ pub fn check(tools: &Tools, provider: Provider) -> Readiness {
 }
 
 /// La versión más antigua que sirve, si el agente pide una.
-fn minimum(provider: Provider) -> Option<[u32; 3]> {
+pub(super) fn minimum(provider: Provider) -> Option<[u32; 3]> {
     match provider {
         Provider::Claude => None,
         Provider::Codex => Some(codex::MIN_VERSION),
+        Provider::Antigravity => Some(antigravity::MIN_VERSION),
     }
 }
 
@@ -66,6 +67,7 @@ fn session_question(provider: Provider) -> &'static [&'static str] {
     match provider {
         Provider::Claude => &["claude", "auth", "status"],
         Provider::Codex => &["codex", "login", "status"],
+        Provider::Antigravity => &["agy", "login", "--status"],
     }
 }
 
@@ -230,5 +232,29 @@ mod tests {
     fn a_shell_that_does_not_open_is_unknown() {
         let tools = Tools::new("/no/existe/bash".into(), Duration::from_secs(20));
         assert_eq!(checked(&tools, None), Readiness::Unknown(Reason::Shell));
+    }
+
+    #[test]
+    fn antigravity_is_asked_with_its_own_command_and_needs_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let agy = |version: &str| {
+            script(
+                &dir.path().join("bin/agy"),
+                &format!(
+                    "case \"$*\" in\n\
+                     --version) echo '{version}' ;;\n\
+                     'login --status') echo '{EMAIL}'; exit 0 ;;\n\
+                     *) exit 2 ;;\n\
+                     esac"
+                ),
+            );
+        };
+        agy("1.6.4");
+        assert_eq!(check(&tools, Provider::Antigravity), Readiness::Ready);
+        agy("1.6.3");
+        let (found, needed) = ([1, 6, 3], [1, 6, 4]);
+        let old = Readiness::Outdated { found, needed };
+        assert_eq!(check(&tools, Provider::Antigravity), old);
     }
 }

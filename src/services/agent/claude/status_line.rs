@@ -2,43 +2,30 @@
 //! línea de estado. RepoDeck pone uno que guarda esos datos en un archivo suyo y después corre el
 //! de la persona, si tiene.
 
-use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::path::Path;
 
 use serde_json::{Value, json};
 
 use crate::core::claude_settings;
+use crate::services::agent::status_line::{StateFile, percentage, quote, text};
 use crate::services::agent::{Effort, Facts, Model};
 
-/// El archivo donde quedan los datos. Se borra al soltarlo.
+/// La línea de estado de una sesión, con el archivo donde deja los datos.
 #[derive(Debug)]
 pub struct StatusLine {
-    folder: PathBuf,
-    read_at: Option<SystemTime>,
+    state: StateFile,
 }
 
 impl StatusLine {
-    /// `name` no se repite entre sesiones.
-    pub fn new(name: &str) -> io::Result<Self> {
-        let folder = std::env::temp_dir().join(format!("repodeck-{name}"));
-        // Solo para esta persona: el equipo puede tener otras cuentas.
-        fs::DirBuilder::new().mode(0o700).create(&folder)?;
-        Ok(Self {
-            folder,
-            read_at: None,
-        })
-    }
-
-    fn file(&self) -> PathBuf {
-        self.folder.join("estado.json")
+    pub fn new() -> io::Result<Self> {
+        let state = StateFile::new()?;
+        Ok(Self { state })
     }
 
     /// El ajuste `statusLine` para esta sesión, que conserva el de la persona.
     pub fn setting(&self, own: Option<Value>) -> Value {
-        let file = quote(&self.file().display().to_string());
+        let file = quote(&self.state.path().display().to_string());
         let command = own.as_ref().and_then(|own| own["command"].as_str());
         let command = match command {
             Some(command) => format!("tee {file} | {{\n{command}\n}}"),
@@ -51,30 +38,11 @@ impl StatusLine {
 
     /// Los datos, si cambiaron desde la última vez.
     pub fn changed(&mut self) -> Option<Facts> {
-        let written = fs::metadata(self.file()).and_then(|file| file.modified());
-        let written = written.ok()?;
-        if self.read_at == Some(written) {
-            return None;
-        }
-        // Si se está escribiendo, no se entiende todavía: se vuelve a leer después.
-        let data = serde_json::from_slice(&fs::read(self.file()).ok()?).ok()?;
-        self.read_at = Some(written);
-        Some(facts(&data))
-    }
-}
-
-impl Drop for StatusLine {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(self.file());
-        let _ = fs::remove_dir(&self.folder);
+        self.state.changed().map(|data| facts(&data))
     }
 }
 
 fn facts(data: &Value) -> Facts {
-    let text = |value: &Value| {
-        let text = value.as_str().map(str::trim);
-        text.filter(|text| !text.is_empty()).map(str::to_owned)
-    };
     let model = &data["model"];
     Facts {
         session: text(&data["session_id"]),
@@ -84,9 +52,7 @@ fn facts(data: &Value) -> Facts {
             id,
         }),
         effort: data["effort"]["level"].as_str().and_then(Effort::from_code),
-        context: data["context_window"]["used_percentage"]
-            .as_f64()
-            .map(|used| used.round().clamp(0.0, 100.0) as u8),
+        context: percentage(&data["context_window"]["used_percentage"]),
     }
 }
 
@@ -109,14 +75,10 @@ pub fn own(cwd: &Path, personal: Option<&Path>) -> Option<Value> {
         .next()
 }
 
-/// Un texto para el shell, sin que lo interprete.
-fn quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::path::PathBuf;
     use std::process::{Command, Stdio};
 
     use super::*;
@@ -142,7 +104,7 @@ mod tests {
 
     #[test]
     fn keeps_the_data_and_the_line_of_the_person() {
-        let mut line = StatusLine::new(&format!("prueba-{}", std::process::id())).unwrap();
+        let mut line = StatusLine::new().unwrap();
         assert_eq!(line.changed(), None);
         assert_eq!(shown(&line.setting(None)), "");
         let facts = line.changed().unwrap();
@@ -167,7 +129,7 @@ mod tests {
         assert_eq!(shown(&setting), "1\n");
         assert_eq!(setting["padding"], 2);
 
-        let folder = line.folder.clone();
+        let folder = line.state.path().parent().unwrap().to_owned();
         drop(line);
         assert!(!folder.exists());
     }

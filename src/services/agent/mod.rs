@@ -5,12 +5,14 @@
 //! No sabe nada de la interfaz. Quien la use la dibuja con `terminal` y la mantiene al día con
 //! `poll`.
 
+pub(super) mod antigravity;
 mod ask;
 // Las pantallas no lo ven: usan la sesión común.
 pub(super) mod claude;
 pub(super) mod codex;
 mod options;
 pub mod readiness;
+mod status_line;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -79,6 +81,7 @@ pub enum Activity {
 enum Link {
     Claude(Box<claude::Link>),
     Codex(codex::Link),
+    Antigravity(antigravity::Link),
 }
 
 /// Lo que el programa avisa de la sesión.
@@ -151,6 +154,10 @@ impl Session {
             }
             Provider::Codex => codex::Link::open(ctx, tools, guard, &place, &options, start)
                 .map(|(link, terminal, id)| (Link::Codex(link), terminal, id, None)),
+            Provider::Antigravity => {
+                antigravity::Link::open(ctx, tools, guard, &place, &options, start)
+                    .map(|(link, terminal, id)| (Link::Antigravity(link), terminal, id, None))
+            }
         };
         let (link, terminal, id, warning) =
             opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
@@ -181,10 +188,19 @@ impl Session {
     pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
         let titles = self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
+        let mut said = None;
         let notices = match &mut self.link {
             Link::Claude(link) => link.hear(&self.terminal),
             Link::Codex(link) => link.hear(&titles),
+            Link::Antigravity(link) => {
+                let (notices, facts) = link.hear();
+                said = facts;
+                notices
+            }
         };
+        if let Some(facts) = said {
+            self.learn(facts);
+        }
         for notice in notices {
             self.hear(notice);
         }
@@ -229,25 +245,26 @@ impl Session {
 
     /// El pedido que el agente no aceptó, para entregárselo a la persona de otra forma.
     pub fn take_refused_draft(&mut self) -> Option<String> {
-        // Codex no tiene cómo dejar un pedido escrito: se abrió sin él.
-        if matches!(self.link, Link::Codex(_)) || self.is_draft_refused() {
+        // Codex y Antigravity no tienen cómo dejar un pedido escrito: se abrieron sin él.
+        if matches!(self.link, Link::Codex(_) | Link::Antigravity(_)) || self.is_draft_refused() {
             return self.draft.take();
         }
         None
     }
 
-    /// Lo que se entiende de la conversación. De Codex no se lee: se ve en su terminal.
+    /// Lo que se entiende de la conversación. De Codex y Antigravity no se lee: se ve en su
+    /// terminal.
     fn dialogue(&self) -> Option<&claude::Dialogue> {
         match &self.link {
             Link::Claude(link) => Some(&link.dialogue),
-            Link::Codex(_) => None,
+            Link::Codex(_) | Link::Antigravity(_) => None,
         }
     }
 
     fn dialogue_mut(&mut self) -> Option<&mut claude::Dialogue> {
         match &mut self.link {
             Link::Claude(link) => Some(&mut link.dialogue),
-            Link::Codex(_) => None,
+            Link::Codex(_) | Link::Antigravity(_) => None,
         }
     }
 
@@ -316,8 +333,8 @@ impl Session {
     fn input(&self) -> Option<claude::Typed> {
         match self.link {
             Link::Claude(_) => claude::input(&self.terminal.solid_text()),
-            // No se sabe qué hay escrito en la de Codex.
-            Link::Codex(_) => None,
+            // No se sabe qué hay escrito en la de Codex ni en la de Antigravity.
+            Link::Codex(_) | Link::Antigravity(_) => None,
         }
     }
 
@@ -325,7 +342,7 @@ impl Session {
     pub fn say(&mut self, ctx: &Context, text: &str) {
         // Borra el pedido con que se abrió, si todavía está escrito.
         let written = self.draft.take().unwrap_or_default();
-        // A Codex no se le escribe: `is_input_empty` nunca lo permite.
+        // A Codex y Antigravity no se les escribe: `is_input_empty` nunca lo permite.
         if let Link::Claude(link) = &mut self.link {
             link.dialogue.say(ctx, &self.terminal, text, &written);
         }
@@ -424,11 +441,16 @@ impl Session {
             return self.terminal.report()?.message.clone();
         }
         let text = self.terminal.text();
-        if matches!(self.link, Link::Codex(_)) && codex::is_outdated(self.terminal.status(), &text)
-        {
-            let [major, minor, patch] = codex::MIN_VERSION;
+        let status = self.terminal.status();
+        let is_outdated = match self.link {
+            Link::Claude(_) => false,
+            Link::Codex(_) => codex::is_outdated(status, &text),
+            Link::Antigravity(_) => antigravity::is_outdated(status, &text),
+        };
+        if is_outdated && let Some([major, minor, patch]) = readiness::minimum(self.provider) {
             let version = format!("{major}.{minor}.{patch}");
-            return Some(t!("agent.codex_outdated", version = version).into_owned());
+            let agent = self.provider.name();
+            return Some(t!("agent.outdated", agent = agent, version = version).into_owned());
         }
         let last = text.lines().map(str::trim).rfind(|line| !line.is_empty());
         last.map(str::to_owned)
@@ -440,6 +462,9 @@ impl Session {
             && match self.link {
                 Link::Claude(_) => claude::is_forgotten(&self.terminal.text()),
                 Link::Codex(_) => codex::is_forgotten(&self.terminal.text()),
+                Link::Antigravity(_) => self
+                    .id()
+                    .is_some_and(|id| antigravity::is_forgotten(&self.terminal.text(), id)),
             }
     }
 
@@ -470,7 +495,7 @@ impl Session {
         let own_title = match self.link {
             Link::Claude(_) => self.terminal.title().and_then(claude::own_title),
             // El de su terminal trae un identificador recortado: el nombre llega como aviso.
-            Link::Codex(_) => None,
+            Link::Codex(_) | Link::Antigravity(_) => None,
         };
         if self.facts.name.is_none()
             && let Some(title) = own_title
