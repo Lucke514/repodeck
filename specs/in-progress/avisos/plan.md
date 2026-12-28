@@ -92,7 +92,7 @@ Tres piezas que se prueban por separado: la bandeja, que solo dibuja lo que la a
 
 - **Delivery**: — ships with the normal release
 
-- **Dependencies**: esperan el visto bueno del usuario
+- **Dependencies**: aprobadas por el usuario el 2026-12-28
   - `zbus` · directa · 5.19.0, la que ya trae `Cargo.lock` · R1, R4, R5 en Linux
   - `objc2-user-notifications` · new · 0.3.2, con las `objc2` y `block2` que ya usa `rfd` · R1, R4, R5 en macOS
 

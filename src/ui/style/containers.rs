@@ -41,7 +41,21 @@ pub fn top_modal<T>(
     top: f32,
     content: impl FnOnce(&mut Ui) -> T,
 ) -> ModalResponse<T> {
-    let frame = Frame::new()
+    let id = Id::unique(id);
+    Modal::new(id)
+        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
+        .frame(floating())
+        .backdrop_color(Color32::from_black_alpha(128))
+        .show(ctx, |ui| {
+            apply(ui);
+            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
+            content(ui)
+        })
+}
+
+/// El marco de lo que flota sobre la pantalla, con su sombra.
+pub fn floating() -> Frame {
+    Frame::new()
         .fill(colors().card)
         .stroke(Stroke::new(1.0, colors().control_line))
         .corner_radius(10)
@@ -50,16 +64,6 @@ pub fn top_modal<T>(
             blur: 24,
             spread: 0,
             color: Color32::from_black_alpha(128),
-        });
-    let id = Id::unique(id);
-    Modal::new(id)
-        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(128))
-        .show(ctx, |ui| {
-            apply(ui);
-            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
-            content(ui)
         })
 }
 

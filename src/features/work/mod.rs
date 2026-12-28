@@ -20,6 +20,7 @@ mod session;
 pub mod settings;
 pub mod sidebar;
 pub mod tabs;
+pub mod tray;
 mod workbench;
 
 use std::time::Duration;

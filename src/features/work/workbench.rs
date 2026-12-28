@@ -13,6 +13,7 @@ use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
+use super::tray::Tray;
 use super::{Desk, LastSeen, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
@@ -67,6 +68,8 @@ pub struct Workbench {
     pub dialog: Option<Dialog>,
     /// La tarjeta del perfil, si está abierta.
     pub card: Option<Card>,
+    /// La bandeja de los que esperan, si está abierta.
+    pub tray: Option<Tray>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
     /// Lo que se ve de un agente en lugar de la lista de todos.

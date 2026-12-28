@@ -352,7 +352,9 @@ impl eframe::App for App {
                 egui::Panel::top("workspaces").frame(frame).show(ui, |ui| {
                     let all = self.bench.screen.is_overview();
                     let front = self.bench.front().filter(|_| !all);
-                    tabs::show(ui, &self.bench.desks, front, all, &mut actions);
+                    let covered = !interactive || ctx.memory(|m| m.top_modal_layer().is_some());
+                    let tray = (&mut self.bench.tray, covered);
+                    tabs::show(ui, &self.bench.desks, front, all, tray, &mut actions);
                 });
             }
             // Un atajo de este cuadro no cambia lo que se ve hasta aplicarlo.
