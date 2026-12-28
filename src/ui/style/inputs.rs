@@ -1,24 +1,35 @@
 //! Campos, listas, interruptores y opciones para elegir.
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use eframe::egui::{
-    Align, Align2, Button, Color32, ComboBox, Frame, Id, Layout, Margin, PopupCloseBehavior,
-    Response, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Align2, Button, Color32, ComboBox, FontId, Frame, Id, Layout, Margin,
+    PopupCloseBehavior, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 
 use super::{RADIUS, focus_ring, font_of, line, strong};
 use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
-pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Response {
-    ui.add(
-        TextEdit::singleline(text)
-            .id(Id::unique(id))
-            .hint_text(hint)
-            .text_color(colors().strong)
-            .margin(Margin::symmetric(12, 11))
-            .align(Align2::LEFT_CENTER)
-            .desired_width(f32::INFINITY),
-    )
+pub fn field(ui: &mut Ui, id: impl Hash + Debug, text: &mut String, hint: &str) -> Response {
+    ui.add(single_line(id, text, hint))
+}
+
+/// Un campo para un comando, en letra de ancho fijo.
+pub fn code_field(ui: &mut Ui, id: impl Hash + Debug, text: &mut String, hint: &str) -> Response {
+    ui.add(single_line(id, text, hint).font(FontId::monospace(13.0)))
+}
+
+fn single_line<'a>(id: impl Hash + Debug, text: &'a mut String, hint: &str) -> TextEdit<'a> {
+    TextEdit::singleline(text)
+        .id(Id::unique(id))
+        .hint_text(hint.to_owned())
+        .text_color(colors().strong)
+        .margin(Margin::symmetric(12, 11))
+        .align(Align2::LEFT_CENTER)
+        .desired_width(f32::INFINITY)
 }
 
 /// Un campo con su nombre arriba.

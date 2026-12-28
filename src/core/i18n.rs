@@ -32,6 +32,15 @@ pub fn name(code: &str) -> String {
     t!("language.name", locale = code).into_owned()
 }
 
+/// Varios nombres en una frase: «a, b y c».
+pub fn list(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first @ .., last] => t!("list.and", first = first.join(", "), last = last).into_owned(),
+    }
+}
+
 /// Un texto con cantidad. En los JSON, `key` tiene una forma `one` y otra `other`.
 pub fn count(key: &str, count: usize) -> String {
     let form = if count == 1 { "one" } else { "other" };

@@ -35,6 +35,8 @@ pub enum Icon {
     Add,
     Close,
     Expand,
+    /// Subir en una lista; para bajar va `Expand`.
+    Raise,
     Back,
     Up,
     Down,
@@ -79,6 +81,7 @@ impl Icon {
                 Line(&[(12.0, 4.0), (4.0, 12.0)]),
             ],
             Self::Expand => &[Line(&[(4.0, 6.0), (8.0, 10.0), (12.0, 6.0)])],
+            Self::Raise => &[Line(&[(4.0, 10.0), (8.0, 6.0), (12.0, 10.0)])],
             Self::Back => &[Line(&[(10.0, 3.0), (5.0, 8.0), (10.0, 13.0)])],
             Self::Up => &[
                 Line(&[(8.0, 13.0), (8.0, 3.0)]),
