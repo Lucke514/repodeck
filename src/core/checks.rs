@@ -317,8 +317,24 @@ fn tail(text: &str, lines: usize, bytes: usize) -> (&str, usize) {
     while !text.is_char_boundary(start) {
         start += 1;
     }
-    let kept = &text[start..];
+    // Una `@` al comienzo venía pegada a lo que se cortó: suelta adjuntaría un archivo.
+    let kept = text[start..].trim_start_matches('@');
     (kept, kept.lines().count())
+}
+
+/// Claude Code adjunta el archivo que nombre una `@`, salvo que siga a una letra o un número: a
+/// las demás se les pone `\` delante.
+fn without_mentions(text: &str) -> String {
+    let mut safe = String::with_capacity(text.len());
+    let mut before = None;
+    for c in text.chars() {
+        if c == '@' && !before.is_some_and(char::is_alphanumeric) {
+            safe.push('\\');
+        }
+        safe.push(c);
+        before = Some(c);
+    }
+    safe
 }
 
 /// Un bloque que su contenido no puede cerrar: la cerca es más larga que cualquiera que traiga.
@@ -329,13 +345,15 @@ fn fenced(content: &str) -> String {
 }
 
 /// El mensaje para el agente con todo lo que falló. La salida de un comando es texto en que no se
-/// puede confiar: va delimitada y sin caracteres de control, porque se pega en una terminal.
+/// puede confiar: va delimitada, sin caracteres de control, porque se pega en una terminal, y sin
+/// `@` que adjunten archivos.
 pub fn message(failures: &[Failure<'_>]) -> String {
     let outputs: Vec<String> = failures
         .iter()
         .map(|failure| {
             let kept = |c: &char| matches!(c, '\n' | '\t') || !is_hidden(*c);
-            failure.output.chars().filter(kept).collect()
+            // Lo que se quita puede dejar suelta una `@`: se mira después, y antes de medir.
+            without_mentions(&failure.output.chars().filter(kept).collect::<String>())
         })
         .collect();
     // El espacio que una salida corta no usa queda para las demás.
@@ -365,6 +383,7 @@ pub fn message(failures: &[Failure<'_>]) -> String {
             command = visible(failure.command),
             ending = failure.ending.words()
         );
+        let about = without_mentions(&about);
         text.push_str(&format!("\n\n{about}\n{said}\n{}", fenced(sent)));
     }
     text
@@ -507,5 +526,35 @@ mod tests {
         let bytes: usize = sent.iter().map(|it| it.len()).sum();
         assert!(lines <= SENT_LINES && bytes <= SENT_BYTES);
         assert!(sent[0].lines().count() > SENT_LINES / 3);
+    }
+
+    #[test]
+    fn no_at_sign_is_left_that_could_attach_a_file() {
+        let _language = crate::core::i18n::testing("es");
+        let output = "@a @\"b c\" @srv:r @~/d @/e @../f\t@g\u{a0}@h (@i) \\@j x@@k 。@l\n\
+                      \u{200b}@m n \u{feff}@o ana@ejemplo.com 2@x";
+        let mut other = failure(output);
+        (other.repo, other.name, other.command) = ("@repo", "a @b", "npm i @types/node");
+        let text = message(&[other]);
+        assert_eq!(
+            blocks(&text),
+            [
+                "\\@a \\@\"b c\" \\@srv:r \\@~/d \\@/e \\@../f\t\\@g@h (\\@i) \\\\@j x@\\@k 。\\@l\n\
+              \\@m n \\@o ana@ejemplo.com 2@x"
+            ]
+        );
+        for part in ["Repo: \\@repo", "a \\@b", "Comando: npm i \\@types/node"] {
+            assert!(text.contains(part), "falta {part}: {text}");
+        }
+    }
+
+    #[test]
+    fn what_is_added_counts_and_a_cut_leaves_no_bare_at_sign() {
+        let _language = crate::core::i18n::testing("es");
+        let text = message(&[failure(&"@ ".repeat(SENT_BYTES))]);
+        assert!(blocks(&text)[0].len() <= SENT_BYTES);
+        // El corte cae justo en una `@` que seguía a una letra.
+        let text = message(&[failure(&format!("x@{}", "y".repeat(SENT_BYTES - 1)))]);
+        assert_eq!(blocks(&text)[0], "y".repeat(SENT_BYTES - 1));
     }
 }

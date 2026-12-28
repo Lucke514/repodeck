@@ -92,7 +92,7 @@
 - **Do**: Medir la huella y una salida grande, y probar el envío a Claude Code real.
 - **Acceptance**: Las medidas quedan en el informe; el mensaje llega entero a Claude Code.
 - **Verify**: `cargo test --release --test verificaciones tiempo -- --ignored --nocapture && cargo test --test claude_real -- --ignored`
-- **Notes**: 2026-12-28, sin commit todavía. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`2953628`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Falla su última comprobación: ver «Gaps». No se probó con un modelo de verdad (SC2).
+- **Notes**: 2026-12-28, sin commit todavía. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`2953628`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Claude Code adjuntaba el archivo o el recurso MCP que nombrara una `@` de la salida: `checks::message` les pone `\` delante, y se comprobó que así no se adjunta. No se probó con un modelo de verdad (SC2).
 
 ## T9 — Documentar y poner al día el diseño
 
@@ -108,8 +108,6 @@
 ---
 
 ## Gaps found in verification
-
-- [ ] **Claude Code adjunta los archivos que nombra la salida** (R6, E5). Una `@ruta` precedida de un espacio o al comienzo de una línea, también dentro del bloque de ```, hace que Claude Code 2.1.358 lea el archivo y lo mande al modelo, aunque esté fuera del workspace (ruta absoluta, `~/` o `../`), pegada o al retomar. No pasa con `\@`, con `@` seguido de un espacio de ancho cero, entre comillas invertidas, comillas o paréntesis, ni pegada a una palabra. Falta decidir qué hace el mensaje. Lo comprueba `claude_real`: `the_failures_arrive_whole_as_one_message_and_nothing_in_them_runs`.
 
 ---
 
