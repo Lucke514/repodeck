@@ -258,12 +258,6 @@ fn header(ui: &mut Ui, desk: &Desk, session: &Session, back: Action, actions: &m
         0 => t!("commits.unread_title", repos = unread_places(found)).into_owned(),
         count => i18n::count("commits.title", count),
     };
-    let state = if session.is_busy() {
-        session.state().to_lowercase()
-    } else {
-        let when = dates::elapsed(session.since.elapsed().as_secs());
-        t!("commits.ended", when = when).into_owned()
-    };
     // El alto del título y su detalle: así «Volver» queda al medio.
     let size = vec2(ui.available_width(), 58.0);
     ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
@@ -273,10 +267,19 @@ fn header(ui: &mut Ui, desk: &Desk, session: &Session, back: Action, actions: &m
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
             ui.label(RichText::new(title).size(28.0).color(colors().strong));
-            let parts = [session.title(), desk.workspace.name(), state];
+            let parts = [session.title(), desk.workspace.name(), since(session)];
             ui.label(parts.join(" · "));
         });
     });
+}
+
+/// En qué está el agente o hace cuánto terminó, para el título de sus pantallas.
+pub fn since(session: &Session) -> String {
+    if session.is_busy() {
+        return session.state().to_lowercase();
+    }
+    let when = dates::elapsed(session.since.elapsed().as_secs());
+    t!("commits.ended", when = when).into_owned()
 }
 
 fn list(ui: &mut Ui, desk: &Desk, session: &Session) {

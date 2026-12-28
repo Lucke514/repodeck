@@ -26,6 +26,8 @@ mod specs;
 mod taller;
 #[path = "capturas/temas.rs"]
 mod temas;
+#[path = "capturas/verificaciones.rs"]
+mod verificaciones;
 
 use std::fs;
 use std::path::{Path, PathBuf};

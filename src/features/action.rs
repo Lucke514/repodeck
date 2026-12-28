@@ -21,6 +21,8 @@ pub enum Action {
     View(ViewAction),
     /// Los commits de un agente que no cumplen.
     Commits(CommitsAction),
+    /// Las verificaciones de un agente.
+    Checks(ChecksAction),
     PickRepos,
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
@@ -90,6 +92,19 @@ pub enum CommitsAction {
     AskUndo(u64),
     /// Con lo que se mostró al preguntar.
     Undo(u64, Vec<Cut>),
+}
+
+pub enum ChecksAction {
+    /// Ver los resultados. `from_row` si se llegó desde el agente: al volver se ve él.
+    Show {
+        id: u64,
+        from_row: bool,
+    },
+    VerifyNow(u64),
+    /// Enviarle lo que falló.
+    Send(u64),
+    /// Ir a «Verificaciones» de su workspace.
+    Review(u64),
 }
 
 pub enum ViewAction {

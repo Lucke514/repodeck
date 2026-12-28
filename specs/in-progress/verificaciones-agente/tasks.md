@@ -63,25 +63,25 @@
 
 ## T6 — Sección «Verificaciones» y aceptación
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C6 · **Implements**: R1, R2, E8, E12
 - **Files**: `src/features/panel/checks.rs`, `src/features/panel/mod.rs`, `src/features/work/workbench.rs`, `locales/es.json`, `locales/en.json`, `tests/verificaciones.rs`
 - **Do**: La sección de Configurar y la pregunta para aceptar, según los tableros aprobados.
 - **Acceptance**: Agrega, cambia, ordena y quita con mouse y teclado; el foco no parte en aceptar; guardar en Configurar acepta; contraste en los seis temas.
 - **Verify**: `cargo test --test verificaciones configurar && cargo test --test temas`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Fuera de Files: `core/{checks,i18n}.rs` (lo que se muestra de un comando y lo que cambió), `features/panel/rules.rs` (el pie de la pregunta, ahora común), `features/work/{sidebar,screen,checks}.rs`, `ui/{icons,theme}.rs` y `ui/style/`, y `tests/capturas/`. La pregunta muestra solo lo que cambió o llegó. Guardar acepta un repo solo si cada comando ya estaba aceptado o lo escribió la persona: uno sin aceptar no se acepta de paso. Las pruebas `configurar_*` están en `tests/verificaciones/configurar.rs`. Clean-code: none · close calls: «Comandos por aceptar» y el pie de las reglas comparten `panel::answers`.
 
 ## T7 — Filas, resultados y «Enviar al agente»
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C7 · **Implements**: R4, R5, R6, R8, E1, E2, E4, E5, E6, E7
 - **Files**: `src/features/work/check_results.rs`, `src/features/work/sidebar.rs`, `src/features/work/overview.rs`, `src/features/action.rs`, `src/app/dispatch.rs`, `locales/es.json`, `locales/en.json`, `tests/verificaciones.rs`
 - **Do**: El estado en las filas, la pantalla de salidas, «Verificar ahora» y el envío.
 - **Acceptance**: Cada estado se ve en la fila y en «Todos los agentes»; el mensaje lleva repo, comando, código y el final, con 200 líneas o 16 KB como máximo; no se envía si el agente trabaja; retoma uno cerrado.
 - **Verify**: `cargo test --test verificaciones resultados`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Fuera de Files: `core/{checks,dates}.rs` (el mensaje y sus pruebas), `services/check_run.rs` (cuánto lleva y si la salida cambió), `features/work/{agent,broken_commits,checks,workbench}.rs`, `app/mod.rs`, `ui/` y `tests/capturas/`. Difiere del diseño: hay «Copiar salida»; el aviso de archivos cambiados dice «Al verificar», porque se sabe por repo y no por comando. La ayuda `Agents::end` de las pruebas admite la fila que dice el resultado en lugar de dónde trabaja. Las pruebas `resultados_*` están en `tests/verificaciones/resultados.rs`. Clean-code: none · close calls: none.
 
 ## T8 — Medir y probar con Claude Code
 

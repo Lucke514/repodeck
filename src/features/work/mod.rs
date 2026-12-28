@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod broken_commits;
+pub mod check_results;
 pub mod checks;
 pub mod closing;
 mod conversation;
@@ -25,6 +26,6 @@ use std::time::Duration;
 pub use desk::{Desk, View};
 pub use screen_state::Screen;
 pub use session::{Session, Work};
-pub use workbench::Workbench;
+pub use workbench::{Page, Workbench};
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(15);

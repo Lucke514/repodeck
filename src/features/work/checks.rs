@@ -599,10 +599,38 @@ impl Verification {
 
     /// Las verificaciones de un repo: las que corren o, sin ninguna, las últimas que terminaron.
     pub fn report(&self, repo: &str) -> Option<&Report> {
-        let tracked = self.repos.get(repo)?;
-        let job = tracked.job.as_ref();
+        let last = || self.repos.get(repo)?.last.as_ref();
+        self.running_report(repo).or_else(last)
+    }
+
+    /// Las que están corriendo ahora, si ya se sabe cuáles son.
+    pub fn running_report(&self, repo: &str) -> Option<&Report> {
+        let job = self.repos.get(repo)?.job.as_ref();
         let job = job.filter(|job| !job.cancelled && !job.report.items.is_empty());
-        job.map(|job| &job.report).or(tracked.last.as_ref())
+        job.map(|job| &job.report)
+    }
+
+    /// Lo que se sabe de las verificaciones que declara un repo.
+    pub fn declared(&self, repo: &str) -> Option<&State> {
+        self.declared.as_ref().ok()?.get(repo)
+    }
+
+    /// Las de este repo están corriendo o esperan su turno.
+    pub fn is_coming(&self, repo: &str) -> bool {
+        let job = self
+            .repos
+            .get(repo)
+            .and_then(|tracked| tracked.job.as_ref());
+        let is_running = job.is_some_and(|job| !job.cancelled);
+        let is_queued = self.queue.iter().any(|queued| queued == repo);
+        is_running || is_queued && matches!(self.declared(repo), Some(State::Accepted(_)))
+    }
+
+    /// Si lo que entrega `report` es de lo que hay en el repo: lo que corre ahora, o un resultado
+    /// después del cual no se vio cambiar nada.
+    pub fn is_current(&self, repo: &str) -> bool {
+        let tracked = self.repos.get(repo);
+        self.running_report(repo).is_some() || tracked.is_some_and(|it| !it.unverified)
     }
 
     /// Lo que se dice de un agente, por los repos que cambió.
@@ -614,12 +642,7 @@ impl Verification {
             .repos_of(id)
             .filter_map(|name| Some((name, self.repos.get(name)?, declared.get(name)?)))
             .collect();
-        let is_coming = |(name, tracked, state): &(&str, &Tracked, &State)| {
-            let is_running = tracked.job.as_ref().is_some_and(|job| !job.cancelled);
-            let is_queued = self.queue.iter().any(|queued| queued == name);
-            is_running || is_queued && matches!(state, State::Accepted(_))
-        };
-        if repos.iter().any(is_coming) {
+        if repos.iter().any(|(name, ..)| self.is_coming(name)) {
             return Summary::Verifying;
         }
         // El resultado que vale para lo que hay, si lo hay.
@@ -657,7 +680,7 @@ impl Verification {
 }
 
 /// Las verificaciones declaradas, estén aceptadas o no.
-fn checks_of(state: &State) -> &[Check] {
+pub(super) fn checks_of(state: &State) -> &[Check] {
     match state {
         State::Accepted(checks) | State::Pending { new: checks, .. } => checks,
     }

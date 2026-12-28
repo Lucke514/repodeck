@@ -7,6 +7,7 @@ use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
 use super::broken_commits::Undo;
+use super::check_results::{self, Results};
 use super::checks;
 use super::dialog::Dialog;
 use super::git_gate::Gate;
@@ -17,14 +18,31 @@ use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
 use crate::core::workspace::Workspace;
-use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
-use crate::features::panel::Panel;
+use crate::features::action::{
+    Action, AgentAction, ChecksAction, Closing, CommitsAction, NavAction, ViewAction,
+};
+use crate::features::panel::{Panel, Section};
 use crate::features::specs::SpecsView;
 use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
 use crate::services::terminal::Command;
 use crate::services::tools::Tools;
+
+/// Una pantalla sobre un agente.
+struct Detail {
+    id: u64,
+    /// Se llegó desde el agente: al volver se ve él.
+    from_row: bool,
+    page: Page,
+}
+
+pub enum Page {
+    /// Sus commits que no cumplen.
+    Commits,
+    /// Las salidas de sus verificaciones.
+    Checks(Box<Results>),
+}
 
 #[derive(Default)]
 pub struct Workbench {
@@ -41,8 +59,8 @@ pub struct Workbench {
     pub card: Option<Card>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
-    /// El agente cuyos commits se ven, en lugar de la lista de todos.
-    commits: Option<(u64, bool)>,
+    /// Lo que se ve de un agente en lugar de la lista de todos.
+    detail: Option<Detail>,
     /// El workspace al que le toca el próximo lugar para verificar.
     next_to_verify: usize,
 }
@@ -241,7 +259,8 @@ impl Workbench {
                 return index.is_none().then_some(action);
             }
             Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
-            Action::Nav(NavAction::Select(id)) => self
+            Action::Nav(NavAction::Select(id))
+            | Action::Checks(ChecksAction::Send(id) | ChecksAction::Review(id)) => self
                 .desks
                 .iter()
                 .position(|desk| desk.session(*id).is_some()),
@@ -270,7 +289,7 @@ impl Workbench {
     /// Moverse entre workspaces y agentes. Los cierres llegan por `close_session` y
     /// `close_workspace`, porque algunos son de toda la app.
     pub fn navigate(&mut self, action: NavAction) {
-        self.commits = None;
+        self.detail = None;
         match action {
             NavAction::Home => self.screen = Screen::Home,
             NavAction::Show(index) if index < self.desks.len() => {
@@ -289,39 +308,102 @@ impl Workbench {
         }
     }
 
-    /// El agente cuyos commits se ven, con su workspace y si se llegó desde su fila.
-    pub fn commits(&self) -> Option<(&Desk, &Session, bool)> {
-        let (id, from_row) = self.commits?;
+    /// La pantalla sobre un agente que está a la vista, con su workspace y si se llegó desde él.
+    pub fn detail(&mut self) -> Option<(&Desk, &Session, bool, &mut Page)> {
+        let detail = self.detail.as_mut()?;
         let mut desks = self.desks.iter();
-        desks.find_map(|desk| Some((desk, desk.session(id)?, from_row)))
+        let (desk, session) = desks.find_map(|desk| Some((desk, desk.session(detail.id)?)))?;
+        Some((desk, session, detail.from_row, &mut detail.page))
+    }
+
+    fn show_detail(&mut self, id: u64, from_row: bool, page: Page) -> Option<&mut Session> {
+        let found = self
+            .desks
+            .iter()
+            .position(|desk| desk.session(id).is_some());
+        let index = found?;
+        self.screen = Screen::Overview(Some(index));
+        self.detail = Some(Detail { id, from_row, page });
+        self.desks[index].session_mut(id)
     }
 
     /// La pantalla de commits se dibujó: lo que muestra queda visto.
     pub fn see_commits(&mut self) {
-        if let Some((id, _)) = self.commits
+        if let Some(Detail {
+            id,
+            page: Page::Commits,
+            ..
+        }) = self.detail
             && let Some(session) = self.session(id)
         {
             session.audit.see();
         }
     }
 
-    pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
+    pub fn attend_checks(&mut self, action: ChecksAction) {
         match action {
-            CommitsAction::Show { id, from_row } => {
+            ChecksAction::Show { id, from_row } => {
+                self.show_detail(id, from_row, Page::Checks(Box::default()));
+            }
+            ChecksAction::VerifyNow(id) => {
+                for desk in &mut self.desks {
+                    desk.checks.verify_now(id);
+                }
+            }
+            ChecksAction::Review(id) => {
                 let found = self
                     .desks
                     .iter()
                     .position(|desk| desk.session(id).is_some());
                 if let Some(index) = found {
-                    self.screen = Screen::Overview(Some(index));
-                    self.commits = Some((id, from_row));
-                    // Desde que terminó pudo haberse subido algo.
-                    if let Some(session) = self.session(id) {
-                        session.audit.reread();
-                    }
+                    self.detail = None;
+                    self.screen = Screen::Desk(index);
+                    let desk = &mut self.desks[index];
+                    let panel = Panel::open(&desk.workspace.root, Section::Checks);
+                    desk.view = View::Panel(Box::new(panel));
                 }
             }
-            CommitsAction::Close => self.commits = None,
+            // Necesita abrir sesiones: llega por `send_failures`.
+            ChecksAction::Send(_) => {}
+        }
+    }
+
+    /// Le envía al agente lo que falló, o retoma su conversación con eso, y vuelve a él.
+    pub fn send_failures(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+        id: u64,
+    ) {
+        let mut desks = self.desks.iter_mut();
+        let Some(desk) = desks.find(|desk| desk.session(id).is_some()) else {
+            return;
+        };
+        let Some(text) = check_results::message(desk, id) else {
+            return;
+        };
+        let Some(agent) = desk.session_mut(id).and_then(Session::agent_mut) else {
+            return;
+        };
+        if agent.terminal.is_running() {
+            agent.say(ctx, &text);
+        } else {
+            let resume = AgentAction::ResumeWith(id, text);
+            self.agent(ctx, environment, conversations, resume);
+        }
+        self.navigate(NavAction::Select(id));
+    }
+
+    pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
+        match action {
+            CommitsAction::Show { id, from_row } => {
+                // Desde que terminó pudo haberse subido algo.
+                if let Some(session) = self.show_detail(id, from_row, Page::Commits) {
+                    session.audit.reread();
+                }
+            }
+            CommitsAction::Close => self.detail = None,
             CommitsAction::AskUndo(id) => {
                 if let Some(session) = self.session(id) {
                     self.dialog = Some(Dialog::Undo(Undo::of(session)));
