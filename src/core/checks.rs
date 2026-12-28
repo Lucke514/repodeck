@@ -65,8 +65,15 @@ pub fn decode(bytes: Vec<u8>) -> (String, Result<Checks, Mistake>) {
 pub fn edited(text: Option<&str>, checks: &Checks) -> Result<String, Mistake> {
     let mut new = checks.clone();
     new.repos.retain(|_, list| !list.is_empty());
-    let text = text.map(|text| reordered(text, &new)).transpose()?;
-    let written = shared_file::edited(text.as_deref(), parse, &new, sync_list)?;
+    let write = |text: Option<&str>| shared_file::edited(text, parse, &new, sync_list);
+    // Ordenado solo si se lee igual a lo pedido; si no, ordena `sync_list`.
+    if let Some(text) = text
+        && let Ok(written) = write(Some(&reordered(text, &new)?))
+        && parse(&written).is_ok_and(|read| read == new)
+    {
+        return Ok(written);
+    }
+    let written = write(text)?;
     parse(&written)?;
     Ok(written)
 }
@@ -124,7 +131,7 @@ fn reordered(text: &str, new: &Checks) -> Result<String, Mistake> {
 /// Lo que va dentro de una lista, con sus elementos en el orden `order`. Con cada uno van los
 /// comentarios de las líneas de antes y el del final de la suya.
 fn moved(text: &str, ends: (usize, usize), items: &[(usize, usize)], order: &[usize]) -> String {
-    let mut before = vec![&text[ends.0..items[0].0]];
+    let mut before = vec![text[ends.0..items[0].0].to_owned()];
     let mut after = Vec::new();
     let mut has_last_comma = false;
     for (at, &(_, end)) in items.iter().enumerate() {
@@ -136,21 +143,60 @@ fn moved(text: &str, ends: (usize, usize), items: &[(usize, usize)], order: &[us
             rest.remove(comma);
             has_last_comma = at + 1 == items.len();
         }
-        let line = line - usize::from(comma.is_some_and(|comma| comma < line));
-        before.push(&gap[gap.len() - (rest.len() - line)..]);
+        let mut line = line - usize::from(comma.is_some_and(|comma| comma < line));
+        // El salto de línea va entero con lo que sigue.
+        line -= usize::from(rest[..line].ends_with('\r'));
+        // De `rest`: la coma que venga en otra línea ya no está.
+        before.push(rest[line..].to_owned());
         after.push(rest[..line].to_owned());
     }
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
     let mut inside = String::new();
-    for (place, &from) in order.iter().enumerate() {
-        inside.push_str(before[from]);
-        inside.push_str(&text[items[from].0..items[from].1]);
-        if place + 1 < order.len() || has_last_comma {
-            inside.push(',');
+    // Queda un comentario `//` sin cerrar: lo que siga en su línea sería parte de él.
+    let mut is_open = false;
+    let mut add = |piece: &str, is_gap: bool| {
+        let breaks = piece
+            .trim_start_matches([' ', '\t'])
+            .starts_with(['\r', '\n']);
+        if is_open && !piece.is_empty() && !breaks {
+            inside.push_str(newline);
+            is_open = false;
         }
-        inside.push_str(&after[from]);
+        inside.push_str(piece);
+        if !piece.is_empty() {
+            is_open = is_gap && ends_in_comment(piece);
+        }
+    };
+    for (place, &from) in order.iter().enumerate() {
+        add(&before[from], true);
+        add(&text[items[from].0..items[from].1], false);
+        if place + 1 < order.len() || has_last_comma {
+            add(",", false);
+        }
+        add(&after[from], true);
     }
-    inside.push_str(before[items.len()]);
+    add(&before[items.len()], true);
+    // Sigue el `]`.
+    if is_open {
+        inside.push_str(newline);
+    }
     inside
+}
+
+/// Si `gap`, lo que hay entre dos elementos, termina dentro de un comentario `//`.
+fn ends_in_comment(mut gap: &str) -> bool {
+    while let Some(at) = gap.find('/') {
+        gap = &gap[at..];
+        if let Some(block) = gap.strip_prefix("/*") {
+            gap = block.split_once("*/").map_or("", |(_, after)| after);
+        } else {
+            let Some((_, after)) = gap.split_once('\n') else {
+                return true;
+            };
+            gap = after;
+        }
+    }
+    false
 }
 
 /// Dónde está la coma en lo que sigue a un elemento, y dónde termina su línea. Lo que va dentro de
@@ -775,6 +821,92 @@ mod tests {
         assert!(text.len() < 3_000, "{}", text.len());
         let start = text.find("```").expect("un bloque");
         assert!(!text[..start].contains("xxx"), "{text}");
+    }
+
+    /// Guarda `list` en el orden `order` y comprueba que se lea así, con cada comentario una vez.
+    fn assert_reorders(list: &str, order: &[&str]) {
+        let file = format!("{{\n  \"repos\": {{\n    \"api\": {list}\n  }}\n}}\n");
+        let mut new = parse(&file).unwrap_or_else(|_| panic!("mal escrito: {file:?}"));
+        let api = new.repos.get_mut("api").unwrap();
+        api.sort_by_key(|check| order.iter().position(|name| *name == check.name));
+        let written = edited(Some(&file), &new).unwrap();
+        assert_eq!(
+            parse(&written).unwrap(),
+            new,
+            "{list:?} {order:?} {written:?}"
+        );
+        for part in file.split(['\n', ',', '{', '[', ']', '}']) {
+            let Some(at) = part.find("//").or_else(|| part.find("/*")) else {
+                continue;
+            };
+            let comment = part[at..].trim();
+            let count = |text: &str| text.matches(comment).count();
+            assert_eq!(
+                count(&written),
+                count(&file),
+                "{comment} {list:?} {order:?} {written:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reordering_never_leaves_an_item_behind_a_line_comment() {
+        let [a, b] = ["A", "B"].map(|name| format!("{{\"name\":\"{name}\",\"command\":\"x\"}}"));
+        for list in [
+            format!("[{a}, // de A\n {b}]"),
+            format!("[\n {a}, // de A\n {b}]"),
+            format!("[{a}, // de A\n {b} // de B\n ]"),
+        ] {
+            assert_reorders(&list, &["B", "A"]);
+            assert_reorders(&list.replace('\n', "\r\n"), &["B", "A"]);
+        }
+    }
+
+    #[test]
+    fn reordering_reads_as_asked_with_any_comments_commas_and_line_ends() {
+        let names = ["A", "B", "C"];
+        let orders = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        // Lo que puede ir antes de un elemento y lo que le sigue, con su coma.
+        let before = ["", "\n  ", "\n  // antes de N\n  ", " /* junto a N */ "];
+        let after = [
+            ",",
+            ", // tras N\n",
+            " /* tras N */,",
+            " // tras N\n,",
+            ", /* tras N\n sigue */",
+        ];
+        let last = ["", ",", " // tras N\n", ", // tras N\n", " /* tras N */\n"];
+        for first in 0..before.len() * after.len() * last.len() {
+            let pick = |step: usize, from: &[&str], name: &str| {
+                from[(first / step + name.len()) % from.len()].replace('N', name)
+            };
+            for shift in 0..before.len() * after.len() {
+                let mut list = String::from("[");
+                for (at, name) in names.iter().enumerate() {
+                    let mixed = first + shift * at;
+                    list += &before[mixed % before.len()].replace('N', name);
+                    list += &format!("{{\"name\":\"{name}\",\"command\":\"//x\"}}");
+                    list += &if at + 1 < names.len() {
+                        after[(mixed / before.len()) % after.len()].replace('N', name)
+                    } else {
+                        pick(before.len() * after.len(), &last, name)
+                    };
+                }
+                list += "]";
+                for order in orders {
+                    let order = order.map(|at| names[at]);
+                    assert_reorders(&list, &order);
+                    assert_reorders(&list.replace('\n', "\r\n"), &order);
+                }
+            }
+        }
     }
 
     #[test]

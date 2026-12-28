@@ -6,7 +6,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::provider::Provider;
 use crate::services::guard;
@@ -164,11 +164,25 @@ impl Tools {
         spawn(command, prepare)
     }
 
+    /// Como `run`, pero sin pasar de `deadline`.
+    pub fn run_until(&self, argv: &[&str], deadline: Instant) -> Result<Output, Failure> {
+        self.read_lines(argv, Some(deadline), |_| true)
+    }
+
     /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
     /// `false`, lo corta.
     pub fn stream(
         &self,
         argv: &[&str],
+        on_line: impl FnMut(&str) -> bool,
+    ) -> Result<Output, Failure> {
+        self.read_lines(argv, None, on_line)
+    }
+
+    fn read_lines(
+        &self,
+        argv: &[&str],
+        deadline: Option<Instant>,
         mut on_line: impl FnMut(&str) -> bool,
     ) -> Result<Output, Failure> {
         let mut child = self
@@ -183,7 +197,8 @@ impl Tools {
         // Desde dónde falta entregar líneas. Nada, hasta que aparece la marca.
         let mut next: Option<usize> = None;
         loop {
-            match receiver.recv_timeout(self.silence) {
+            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+            match receiver.recv_timeout(left.map_or(self.silence, |it| it.min(self.silence))) {
                 Ok(Chunk::Out(bytes)) => {
                     out.extend(bytes);
                     next = next.or_else(|| after_mark(&out));
