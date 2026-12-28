@@ -6,6 +6,7 @@
 mod agents;
 mod attribution;
 mod broken;
+mod checks;
 mod instructions;
 mod permissions;
 mod review;
@@ -25,6 +26,7 @@ use eframe::egui::{
 use rust_i18n::t;
 use serde_json::Value;
 
+use crate::core::checks::Checks;
 use crate::core::claude_settings::EditError;
 use crate::core::rules::Rules;
 use crate::core::scripts::{Reviewed, mark_reviewed};
@@ -35,6 +37,7 @@ use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
 use agents::Agents;
+use checks::ChecksSection;
 use instructions::Instructions;
 use permissions::Permissions;
 use rules::{Failure, RulesSection};
@@ -52,6 +55,7 @@ const REFRESH_EVERY: Duration = Duration::from_secs(2);
 pub enum Section {
     #[default]
     Rules,
+    Checks,
     Permissions,
     Instructions,
     Skills,
@@ -62,8 +66,9 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Rules,
+        Self::Checks,
         Self::Permissions,
         Self::Instructions,
         Self::Skills,
@@ -77,6 +82,7 @@ impl Section {
     fn name(self) -> String {
         match self {
             Self::Rules => t!("rules.title"),
+            Self::Checks => t!("checks.title"),
             Self::Permissions => t!("panel.permissions"),
             Self::Instructions => t!("panel.instructions"),
             Self::Skills => t!("panel.skills"),
@@ -230,6 +236,11 @@ enum Conflict {
         changes: Vec<String>,
         disk: Box<Rules>,
     },
+    /// Cómo quedaron las verificaciones de lo que cambió, y el archivo que lo dice.
+    Checks {
+        changes: Vec<String>,
+        disk: Box<Checks>,
+    },
 }
 
 pub struct Panel {
@@ -239,6 +250,7 @@ pub struct Panel {
     files: Files,
     read_at: Instant,
     rules: RulesSection,
+    checks: ChecksSection,
     permissions: Permissions,
     instructions: Instructions,
     skills: Skills,
@@ -275,6 +287,7 @@ impl Panel {
             files: Files::default(),
             read_at: Instant::now(),
             rules: RulesSection::default(),
+            checks: ChecksSection::default(),
             permissions: Permissions::default(),
             instructions: Instructions::default(),
             skills: Skills::default(),
@@ -305,6 +318,11 @@ impl Panel {
     /// Si el workspace pasó a tener reglas desde la última vez que se preguntó.
     pub fn take_rules_turned_on(&mut self) -> bool {
         self.rules.take_turned_on()
+    }
+
+    /// Si desde la última vez que se preguntó se guardaron o se aceptaron verificaciones.
+    pub fn take_checks_written(&mut self) -> bool {
+        self.checks.take_written()
     }
 
     /// El asistente ya se puede abrir.
@@ -364,6 +382,7 @@ impl Panel {
     fn is_dirty(&self, section: Section) -> bool {
         match section {
             Section::Rules => self.rules.is_dirty(),
+            Section::Checks => self.checks.is_dirty(),
             Section::Permissions => self.permissions.is_dirty(),
             Section::Instructions => self.instructions.is_dirty(),
             Section::Agents => self.agents.is_editing(),
@@ -404,6 +423,7 @@ impl Panel {
     fn discard(&mut self) {
         match self.section {
             Section::Rules => self.rules.discard(&self.files),
+            Section::Checks => self.checks.reload(),
             Section::Permissions => self.permissions.load(&self.files),
             Section::Instructions => self.instructions.discard(),
             _ => {}
@@ -426,6 +446,16 @@ impl Panel {
                     self.conflict = Some(Conflict::Rules { changes, disk });
                     return false;
                 }
+            },
+            Section::Checks => match self.checks.save() {
+                // Lo aceptado rige al momento.
+                Ok(()) => Ok(Some(String::new())),
+                Err(checks::Failure::Changed { changes, disk }) => {
+                    self.section = section;
+                    self.conflict = Some(Conflict::Checks { changes, disk });
+                    return false;
+                }
+                Err(checks::Failure::Failed(err)) => Err(EditError::Failed(err)),
             },
             Section::Permissions => self.permissions.save(&self.root, force),
             Section::Instructions => match self.instructions.save() {
@@ -474,6 +504,10 @@ impl Panel {
                 self.rules.keep_mine(*disk);
                 false
             }
+            Some(Conflict::Checks { disk, .. }) => {
+                self.checks.keep_mine(*disk);
+                false
+            }
             Some(Conflict::Setting(shown)) if self.section == Section::Rules => {
                 let attribution = &mut self.rules.attribution;
                 attribution.keep_mine(&self.root, shown.as_ref());
@@ -490,6 +524,7 @@ impl Panel {
         self.note = None;
         match self.conflict.take() {
             Some(Conflict::Rules { .. }) => self.rules.reload(),
+            Some(Conflict::Checks { .. }) => self.checks.reload(),
             Some(Conflict::Setting(_)) if self.section == Section::Rules => {
                 self.rules.attribution.load(&self.files);
             }
@@ -512,6 +547,8 @@ impl Panel {
             self.refresh();
         }
         self.rules.connect(&self.root, host.guard);
+        self.checks
+            .connect(&self.root, host.guard.accepted_checks());
         ui.ctx().request_repaint_after(REFRESH_EVERY);
         let mut request = None;
         // La conversación llega hasta los bordes.
@@ -548,6 +585,7 @@ impl Panel {
         // Al final: lo que se pulsó en este cuadro vale para lo que estaba a la vista.
         if is_due {
             self.rules.refresh();
+            self.checks.refresh();
         }
         request
     }
@@ -628,8 +666,10 @@ impl Panel {
                     self.section = section;
                     self.note = None;
                     self.conflict = None;
-                    if section == Section::Rules {
-                        self.rules.refresh();
+                    match section {
+                        Section::Rules => self.rules.refresh(),
+                        Section::Checks => self.checks.refresh(),
+                        _ => {}
                     }
                 }
             }
@@ -672,6 +712,7 @@ impl Panel {
                 }
             }
             Section::Rules => self.rules_section(ui, host.repos, request),
+            Section::Checks => self.checks_section(ui, host.repos, request),
             Section::Permissions => scroll(ui, |ui| {
                 self.permissions.show(ui);
                 ui.add_space(12.0);
@@ -765,6 +806,26 @@ impl Panel {
         }
     }
 
+    fn checks_section(&mut self, ui: &mut Ui, repos: &[String], request: &mut Option<Request>) {
+        if self.checks.shows_form(repos) {
+            scroll(ui, |ui| {
+                self.checks.form(ui, repos);
+                ui.add_space(12.0);
+                self.footer(ui);
+            });
+            return;
+        }
+        match self.checks.notice(ui, repos) {
+            Some(checks::Asked::Open(path)) => *request = Some(Request::Edit(path)),
+            // El teclado vuelve a la pestaña: la pregunta ya no está.
+            Some(checks::Asked::Declined) => self.focus = true,
+            Some(checks::Asked::Failed(err)) => {
+                self.note = Some(Note::error(t!("panel.not_saved"), err));
+            }
+            None => {}
+        }
+    }
+
     fn other_attribution(&mut self, ui: &mut Ui) {
         if attribution::is_overridden(&self.files) {
             let detail = t!("panel.other_attribution_detail");
@@ -813,6 +874,9 @@ impl Panel {
                 Conflict::Rules { changes, .. } => {
                     (t!("rules.changed_while_editing"), changes.join("\n"))
                 }
+                Conflict::Checks { changes, .. } => {
+                    (t!("checks.changed_while_editing"), changes.join("\n"))
+                }
             };
             let (mine, file) = (t!("panel.keep_mine"), t!("panel.keep_file"));
             match style::notice(ui, colors().warn, title, detail, &[&mine, &file]) {
@@ -829,7 +893,9 @@ impl Panel {
     }
 
     fn footer(&mut self, ui: &mut Ui) {
-        let is_broken = self.files.problem.is_some() && self.section != Section::Instructions;
+        // Ni las instrucciones ni las verificaciones están en los ajustes.
+        let is_apart = matches!(self.section, Section::Instructions | Section::Checks);
+        let is_broken = self.files.problem.is_some() && !is_apart;
         let ready = self.is_dirty(self.section) && !is_broken && self.conflict.is_none();
         let keys = KeyboardShortcut::new(Modifiers::COMMAND, Key::S);
         let by_key = ready && ui.input_mut(|input| input.consume_shortcut(&keys));
@@ -898,6 +964,53 @@ impl Panel {
         }
         leave
     }
+}
+
+/// El pie de una pregunta por un cambio hecho fuera de aquí: una nota a la izquierda y las dos
+/// respuestas. Responde `true` si se aceptó.
+fn answers(
+    ui: &mut Ui,
+    id: &str,
+    note: Option<String>,
+    reject: Option<String>,
+    accept: String,
+    focus_reject: bool,
+) -> Option<bool> {
+    let mut answer = None;
+    egui::Panel::bottom(egui::Id::unique(id))
+        .show_separator_line(false)
+        .frame(Frame::new())
+        .show(ui, |ui| {
+            style::rule_across(ui);
+            ui.add_space(8.0);
+            let buttons = [reject.as_deref(), Some(&*accept)];
+            let buttons: Vec<_> = buttons.into_iter().flatten().collect();
+            let room = style::width_of(ui, &buttons);
+            style::entry(
+                ui,
+                room,
+                |ui| {
+                    if let Some(note) = note {
+                        ui.label(note);
+                    }
+                },
+                |ui| {
+                    if let Some(reject) = reject {
+                        let button = style::secondary(ui, reject);
+                        if focus_reject {
+                            button.request_focus();
+                        }
+                        if button.clicked() {
+                            answer = Some(false);
+                        }
+                    }
+                    if style::primary(ui, true, accept).clicked() {
+                        answer = Some(true);
+                    }
+                },
+            );
+        });
+    answer
 }
 
 fn scroll(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {

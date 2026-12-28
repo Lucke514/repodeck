@@ -8,7 +8,7 @@ mod words;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use eframe::egui::{self, Frame, Ui};
+use eframe::egui::Ui;
 use rust_i18n::t;
 
 use super::attribution::Attribution;
@@ -340,38 +340,14 @@ impl RulesSection {
             _ => return None,
         };
         let rejects = accepted.is_some();
-        let mut answer = None;
-        egui::Panel::bottom("cambio de reglas")
-            .show_separator_line(false)
-            .frame(Frame::new())
-            .show(ui, |ui| {
-                style::rule_across(ui);
-                ui.add_space(8.0);
-                let (reject, accept) = (t!("rules.reject"), t!("rules.accept"));
-                let buttons: &[&str] = if rejects {
-                    &[&reject, &accept]
-                } else {
-                    &[&accept]
-                };
-                let room = style::width_of(ui, buttons);
-                style::entry(
-                    ui,
-                    room,
-                    |ui| {
-                        if rejects {
-                            ui.label(t!("rules.reject_note"));
-                        }
-                    },
-                    |ui| {
-                        if rejects && style::secondary(ui, reject).clicked() {
-                            answer = Some(false);
-                        }
-                        if style::primary(ui, true, accept).clicked() {
-                            answer = Some(true);
-                        }
-                    },
-                );
-            });
+        let answer = super::answers(
+            ui,
+            "cambio de reglas",
+            rejects.then(|| t!("rules.reject_note").into_owned()),
+            rejects.then(|| t!("rules.reject").into_owned()),
+            t!("rules.accept").into_owned(),
+            false,
+        );
         let subtitle = if rejects {
             t!("rules.previous_in_force")
         } else {

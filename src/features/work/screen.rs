@@ -209,6 +209,7 @@ fn show_panel(
         reviewed,
     };
     let request = panel.show(ui, &mut host);
+    let wrote_checks = panel.take_checks_written();
     // La barra lateral lo sabe al momento, sin esperar a releer el workspace.
     desk.rules_changed = panel.rules_pending().unwrap_or(desk.rules_changed);
     if panel.take_rules_turned_on() {
@@ -243,5 +244,9 @@ fn show_panel(
             actions.push(Action::Agent(AgentAction::Run { label, argv }));
         }
         None => {}
+    }
+    // Lo aceptado corre lo pendiente, y el aviso de la barra lateral se quita.
+    if wrote_checks {
+        desk.reread(ui.ctx());
     }
 }
