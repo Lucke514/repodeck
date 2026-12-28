@@ -215,7 +215,11 @@ fn a_working_agent_is_named_before_deleting() {
     click(&mut harness, "Abrir con Claude");
     assert!(wait(|| {
         harness.step();
-        args.exists() && harness.query_all_by_label_contains("Trabajando").count() > 0
+        args.exists()
+            && harness
+                .query_all_by_label_contains("Claude Code, trabajando")
+                .count()
+                > 0
     }));
     click(&mut harness, "RepoDeck");
     click(&mut harness, "Ajustes de Ana");

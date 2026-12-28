@@ -341,11 +341,10 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         Activity::Cut => t!("agent.was_cut"),
         _ => t!("agent.was_closed"),
     };
-    let other = session.other_agent();
     let detail = if forgotten {
         let name = agent.provider().name();
         let mut text = t!("agent.forgotten", agent = name).into_owned();
-        if other.is_some() && session.repo.is_some() {
+        if session.repo.is_some() {
             text = format!("{text} {}", t!("agent.start_new_with", agent = name));
         }
         text
@@ -371,9 +370,9 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         let id = session.id;
         let can_resume = agent.can_resume() && !forgotten;
         let forgettable = agent.id().filter(|_| forgotten);
-        let start_over = match other {
-            Some(_) if forgotten => t!("agent.start_new"),
-            _ => t!("agent.start_over"),
+        let start_over = match forgotten {
+            true => t!("agent.start_new"),
+            false => t!("agent.start_over"),
         };
         let names = [
             can_resume.then(|| t!("agent.resume")),

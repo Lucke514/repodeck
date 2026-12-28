@@ -8,7 +8,6 @@ use rust_i18n::t;
 use super::broken_commits::Audit;
 use super::conversation::Chat;
 use crate::core::dates;
-use crate::core::provider::Provider;
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
@@ -190,25 +189,22 @@ impl Session {
         text.into_owned()
     }
 
-    /// El agente que su fila y su cabecera nombran: el que no es Claude Code.
-    pub fn other_agent(&self) -> Option<Provider> {
-        let provider = self.agent()?.provider();
-        (provider != Provider::Claude).then_some(provider)
-    }
-
-    /// El estado, como va en su fila.
+    /// El estado con el nombre de su agente, como va en su fila.
     pub fn named_state(&self) -> String {
-        match self.other_agent() {
-            Some(agent) => format!("{}, {}", agent.name(), self.state().to_lowercase()),
+        match self.agent() {
+            Some(agent) => {
+                let name = agent.provider().name();
+                format!("{name}, {}", self.state().to_lowercase())
+            }
             None => self.state(),
         }
     }
 
-    /// Dónde trabaja, como va en su cabecera.
+    /// Dónde trabaja y con qué agente, como va en su cabecera.
     pub fn named_place(&self) -> String {
-        match self.other_agent() {
+        match self.agent() {
             Some(agent) => {
-                let agent = agent.name();
+                let agent = agent.provider().name();
                 t!("agent.in_place", agent = agent, place = self.place()).into_owned()
             }
             None => self.place(),

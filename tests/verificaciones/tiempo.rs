@@ -174,7 +174,10 @@ fn tiempo_por_cuadro_sin_verificaciones() {
     let mut harness = setup.open(&root);
     for (title, repo) in [("Moneda", "api"), ("Portada", "web")] {
         start_agent(&mut harness, title, Some(repo));
-        expect(&mut harness, &format!("{title}. Sin actividad, {repo}"));
+        expect(
+            &mut harness,
+            &format!("{title}. Claude Code, sin actividad, {repo}"),
+        );
     }
     println!("un cuadro de una app sin verificaciones, {ROUNDS} veces");
     report("en un agente", frames(&mut harness));

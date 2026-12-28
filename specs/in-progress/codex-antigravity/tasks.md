@@ -151,14 +151,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T14 — Nombrar al agente correcto
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C9 · **Implements**: R5, R6, R9, E3, E5, E6
 - **Files**: `src/features/work/session.rs`, `src/features/work/agent.rs`, `src/features/work/conversation.rs`, `src/features/work/dialog.rs`, `src/features/work/new_agent.rs`, `src/features/repo/detail/history.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`, `tests/idiomas.rs`
 - **Do**: Pasar el nombre del agente a cada texto de sesión y de conversación, mostrar solo la terminal en Codex y Antigravity, y decir de qué agente es cada conversación. Además, lo que T7 dejó anotado: el motivo por el que no se le envía un fallo de verificación a un Codex abierto, el cambio de ajustes cuando no se conoce la conversación, y el enlace a los permisos del workspace, que Codex no lee.
 - **Acceptance**: Con una sesión de Codex abierta, ningún aviso, botón ni confirmación dice «Claude», en los dos idiomas. Una conversación perdida ofrece una nueva con el mismo agente.
 - **Verify**: `cargo test --test work nombra_` y `cargo test --test idiomas`
-- **Notes**: —
+- **Notes**: Las filas y cabeceras nombran a su agente también con Claude Code, como en el diseño. Sin saber qué conversación está a la vista, cambiar ajustes o reiniciar dice que se abre una nueva. A un Codex o Antigravity abierto no se le envía un fallo: el botón dice por qué. Falta el caso «Una versión anterior» del tablero F8, que va con T12. Clean-code: 0 hits · close calls: none
 
 ## T15 — Probar los tres programas reales
 
