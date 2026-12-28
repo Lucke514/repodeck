@@ -365,3 +365,49 @@ impl Drop for Terminal {
         let _ = self.pty.send(Msg::Shutdown);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+
+    /// Corre un programa que escribe y termina enseguida, leyendo la pantalla sin parar, y
+    /// devuelve cómo quedó.
+    fn run_while_reading() -> (Status, String) {
+        let command = Command::direct("/bin/sh", &["-c", "echo hola-final; exit 1"]);
+        let mut terminal =
+            Terminal::spawn(&egui::Context::default(), command, Path::new("/")).unwrap();
+        let ended = terminal.ended.take().unwrap();
+        let done = AtomicBool::new(false);
+        let term = &terminal.term;
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    let term = term.lock();
+                    let end = Point::new(term.bottommost_line(), term.last_column());
+                    term.bounds_to_string(Point::new(Line(0), Column(0)), end);
+                }
+            });
+            // Se desconecta cuando el hilo del PTY ya no tiene nada más que entregar.
+            let ended = ended.recv_timeout(Duration::from_secs(20));
+            done.store(true, Ordering::Relaxed);
+            assert_eq!(ended, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
+        });
+        terminal.poll();
+        (terminal.status(), terminal.text())
+    }
+
+    #[test]
+    fn keeps_the_last_output_of_a_program_that_ends_right_away() {
+        const TIMES: usize = 300;
+        let mut lost = 0;
+        for _ in 0..TIMES {
+            let (status, text) = run_while_reading();
+            assert_eq!(status, Status::Exited(Some(1)));
+            lost += usize::from(!text.contains("hola-final"));
+        }
+        assert_eq!(lost, 0, "se perdió {lost} de {TIMES} veces");
+    }
+}
