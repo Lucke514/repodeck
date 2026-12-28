@@ -182,7 +182,7 @@ Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Tod
 Coverage: UI (R2, R10–R13), CLI (R5–R8), configuración (R1, E8) · sensitive ground: none touched · keyboard R2 · focus R11 · contrast R2 · error announcement E8
 Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: ⏳ pending, corre al abrir el PR
 Attribution: no failure required attribution
-Tests removed: 1 — `attribution_and_unsaved_changes`, de la sección «Atribución» que R2 reemplaza; la cubren `reglas_una_atribucion_antigua_queda_igual` y `reglas_se_descartan`
+Tests removed: none — la captura `attribution_and_unsaved_changes` pasó a `rules_off_and_unsaved_changes`, con la sección que R2 reemplaza
 Clean-code sweep: 0 hits
 Shortcuts declared: none
 Dead-code sweep: 0 hits (todo lo `pub` nuevo de `src/` y las claves nuevas de `locales/` tienen quien los use) · Reuses y Duplicates del plan sin copias nuevas
