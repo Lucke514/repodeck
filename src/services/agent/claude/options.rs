@@ -5,10 +5,26 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::core::claude_settings;
-use crate::services::agent::{Effort, Mode, Options};
+use crate::services::agent::{Catalog, Effort, Mode, ModelChoice, Options};
 
-/// Los modelos que se ofrecen, con el alias que entiende Claude Code.
-pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+/// Los modelos que se ofrecen, con el alias que entiende Claude Code. Todos aceptan cualquier
+/// esfuerzo.
+pub fn catalog() -> Catalog {
+    let models = [
+        ("opus", "Opus"),
+        ("sonnet", "Sonnet"),
+        ("haiku", "Haiku"),
+        ("fable", "Fable"),
+    ];
+    let models = models.map(|(id, name)| ModelChoice {
+        id: id.to_owned(),
+        name: Some(name.to_owned()),
+        efforts: Effort::ALL.to_vec(),
+    });
+    Catalog {
+        models: models.into(),
+    }
+}
 
 fn mode_code(mode: Mode) -> &'static str {
     match mode {

@@ -27,7 +27,9 @@ use crate::services::tools::Tools;
 pub use claude::launch::Launch as ClaudeLaunch;
 
 pub use ask::{Ask, Demand, Facts, Model, Response};
-pub use options::{Effort, Mode, Options, defaults, efforts, is_model, models, modes};
+pub use options::{
+    Catalog, Effort, Mode, ModelChoice, Options, catalog, defaults, is_model, modes,
+};
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
 const CLOSING: Duration = Duration::from_secs(5);
@@ -93,7 +95,8 @@ pub struct Session {
     provider: Provider,
     link: Link,
     place: Place,
-    id: String,
+    /// El de la conversación. Falta mientras el programa no lo informe.
+    id: Option<String>,
     /// Lo que se eligió al abrirla.
     options: Options,
     /// Un cambio que espera a que el agente termine.
@@ -333,12 +336,13 @@ impl Session {
 
     fn learn(&mut self, facts: Facts) {
         if let Some(id) = &facts.session
-            && *id != self.id
+            && self.id.as_ref() != Some(id)
         {
-            // Otra conversación en la misma sesión.
-            self.id.clone_from(id);
-            self.title.clear();
-            self.talked = false;
+            // Otra conversación en la misma sesión, si ya se sabía cuál era.
+            if self.id.replace(id.clone()).is_some() {
+                self.title.clear();
+                self.talked = false;
+            }
             match &mut self.link {
                 Link::Claude(link) => link.dialogue.recall(id),
             }
@@ -395,8 +399,8 @@ impl Session {
         self.provider
     }
 
-    pub fn id(&self) -> &str {
-        &self.id
+    pub fn id(&self) -> Option<&str> {
+        self.id.as_deref()
     }
 
     pub fn place(&self) -> &Place {
@@ -407,9 +411,9 @@ impl Session {
         &self.facts
     }
 
-    /// Hay una conversación que se puede retomar.
-    pub fn has_talked(&self) -> bool {
-        self.talked
+    /// Hay una conversación que se puede retomar: ya tiene algo y se sabe cuál es.
+    pub fn can_resume(&self) -> bool {
+        self.talked && self.id.is_some()
     }
 
     /// El que le da el agente o la persona; si no hay, el comienzo del pedido. Vacío, si todavía
@@ -482,14 +486,13 @@ impl Session {
     }
 
     fn same(&self) -> Start {
-        if self.talked {
-            Start::Resume {
-                id: self.id.clone(),
+        match &self.id {
+            Some(id) if self.talked => Start::Resume {
+                id: id.clone(),
                 title: self.title().to_owned(),
                 prompt: String::new(),
-            }
-        } else {
-            Start::New(String::new())
+            },
+            _ => Start::New(String::new()),
         }
     }
 
@@ -536,7 +539,63 @@ fn beginning(prompt: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
+
+    /// Una sesión sobre un shell de mentira, que no corre ningún agente y se queda esperando.
+    fn session(dir: &std::path::Path) -> Session {
+        let shell = dir.join("bash");
+        fs::write(&shell, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        let tools = Tools::new(shell.display().to_string(), CLOSING);
+        let guard = Guard::new("/bin/true", dir, None);
+        let place = Place {
+            root: dir.to_owned(),
+            cwd: dir.to_owned(),
+        };
+        let start = Start::New("Moneda".into());
+        let ctx = Context::default();
+        let options = Options::default();
+        Session::open(
+            &ctx,
+            &tools,
+            &guard,
+            Provider::Claude,
+            place,
+            options,
+            start,
+        )
+        .unwrap()
+    }
+
+    fn informed(id: &str) -> Facts {
+        Facts {
+            session: Some(id.into()),
+            ..Facts::default()
+        }
+    }
+
+    #[test]
+    fn without_an_id_there_is_nothing_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = session(dir.path());
+        session.id = None;
+        assert!(!session.can_resume());
+        assert_eq!(session.same(), Start::New(String::new()));
+
+        // El primero que informa es el de esta conversación: no borra nada.
+        session.learn(informed("uno"));
+        assert_eq!(session.id(), Some("uno"));
+        assert!(session.can_resume());
+        assert_eq!(session.title(), "Moneda");
+
+        session.learn(informed("dos"));
+        assert_eq!(session.id(), Some("dos"));
+        assert!(!session.can_resume());
+        assert_eq!(session.title(), "");
+    }
 
     #[test]
     fn a_long_request_is_cut_at_a_word() {

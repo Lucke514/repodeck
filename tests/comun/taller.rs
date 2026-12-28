@@ -37,6 +37,7 @@ while :; do
         termina) say done ;;
         permiso) say blocked ":kind=permission" ;;
         pregunta) say blocked ":kind=question" ;;
+        olvida) say clear ;;
         falla) say error ":msg=$rest" ;;
         titulo) printf '\033]0;✳ %s\007' "$rest" ;;
         datos) printf '%s' "$rest" > "$line" ;;

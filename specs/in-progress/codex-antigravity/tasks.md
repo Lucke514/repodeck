@@ -52,14 +52,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T5 — Que la sesión común no suponga Claude Code
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R2, R5, E4
 - **Files**: `src/services/agent/mod.rs`, `src/services/agent/options.rs`, `src/services/terminal/signals.rs`
 - **Do**: Identificador opcional, modelos y esfuerzos que pueden venir del programa, y `state=clear`. Sin agentes nuevos todavía.
 - **Acceptance**: Claude Code funciona igual que antes. Una sesión sin identificador no se guarda. Un programa que no informa queda «Abierta».
 - **Verify**: `cargo test --lib services::agent`, `cargo test --lib signals` y `cargo test --test work`
-- **Notes**: —
+- **Notes**: Además `src/features/work/{agent,overview,settings,new_agent,workbench}.rs`, que leen el catálogo y no ofrecen retomar sin identificador. Leer el catálogo del programa en segundo plano queda para T7, el primero que lo usa. Clean-code: 0 hits · close calls: none
 
 ## T6 — Saber qué agente está listo
 
