@@ -1,12 +1,14 @@
 //! La pantalla de trabajo y sus agentes.
 
 use std::fs;
+use std::time::Duration;
 
 use repodeck::core::workspace::Workspace;
 
+use super::comun::reglas::real_git;
 use super::comun::taller::{Setup, asks, sample, talk};
 use super::comun::{Saved, click, expect, git, start_agent};
-use super::{DATA, Screen, ana, design, open, shot, usual};
+use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, usual};
 
 /// El diseño con un agente en `api` que ya conversó.
 fn talking() -> (Setup, super::Design, Screen) {
@@ -148,7 +150,7 @@ fn a_cut_session() {
 fn the_repo_view() {
     let _theme = usual();
     let (_setup, _design, mut screen) = talking();
-    super::click_part(&mut screen, "api. feature/moneda");
+    click_part(&mut screen, "api. feature/moneda");
     shot(&mut screen, "TallerRepo", "Agentes en este repo");
 }
 
@@ -181,4 +183,64 @@ fn a_new_workspace() {
     let saved: Saved = ana();
     let mut screen = open(&saved, Some(root), setup.computer.environment());
     shot(&mut screen, "TallerNuevoWs", "Todavía no hay repos");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn commits_that_break_the_rules() {
+    let _theme = usual();
+    let setup = Setup::new();
+    // Las reglas piden Git 2.54: el shell de la persona usa el de las pruebas.
+    let git_run = format!("exec '{}' \"$@\"", real_git().display());
+    setup.computer.program("git", &git_run);
+    let design = design(&setup);
+    let rules = r#"{"types": ["feat", "fix", "chore"], "maxFiles": 20}"#;
+    let rules_file = design.root.join(".repodeck/rules.json");
+    fs::create_dir(design.root.join(".repodeck")).unwrap();
+    fs::write(&rules_file, rules).unwrap();
+    // Los commits de antes quedan en un segundo anterior al del agente.
+    std::thread::sleep(Duration::from_millis(1100));
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root.clone()), environment);
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    start_agent(&mut screen, "Pruebas de pago", Some("web"));
+    setup.order("web", "trabaja");
+    start_agent(&mut screen, "Textos de la portada", Some("landing"));
+    setup.order("landing", "pregunta");
+    start_agent(&mut screen, "Revisar dependencias", None);
+    setup.order("mi-workspace", "trabaja");
+    click(&mut screen, "Abrir una terminal en el workspace");
+
+    let api = &design.api.repo;
+    put(api, "package.json", "{}\n");
+    git(api, &["add", "package.json"]);
+    git(api, &["commit", "-qm", "actualiza dependencias"]);
+    let web = &design.web.repo;
+    for n in 0..33 {
+        put(web, &format!("libreria-{n}.js"), "\n");
+    }
+    commit(web, "chore: sube las librerías");
+    git(web, &["push", "-q"]);
+    setup.order("mi-workspace", "termina");
+    // Lo que el otro agente haga desde ahora ya no es a la vez que esos commits.
+    std::thread::sleep(Duration::from_millis(1100));
+
+    click(&mut screen, "Moneda en los pedidos. Sin actividad, api");
+    setup.order("api", DATA);
+    talk(&setup, &sample(&design.root));
+    setup.order("api", "permiso");
+    fs::write(&rules_file, rules.replace("20", "200")).unwrap();
+    click(&mut screen, "Refrescar");
+    shot(&mut screen, "ReglasAvisos", "Las reglas cambiaron");
+    click_part(&mut screen, "Todos los agentes");
+    shot(
+        &mut screen,
+        "ReglasAvisoAgente",
+        "2 commits no cumplen las reglas",
+    );
+    click(&mut screen, "Ver commits, Revisar dependencias");
+    shot(&mut screen, "ReglasCommits", "Ya se subió");
+    click(&mut screen, "Deshacer 1 commit");
+    shot(&mut screen, "ReglasDeshacer", "¿Deshacer 1 commit?");
 }
