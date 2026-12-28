@@ -8,47 +8,47 @@
 
 ## T1 — Leer y guardar las verificaciones
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R1, R9, E8, E12
 - **Files**: `src/core/checks.rs`, `src/core/rules/file.rs`, `tests/verificaciones.rs`
 - **Do**: El archivo compartido: leerlo, guardarlo y decir la línea de un error. Extraer lo común con el de reglas.
 - **Acceptance**: Guarda y vuelve a leer lo mismo, en orden; conserva comentarios y repos ausentes; un error dice su línea y no se pisa.
 - **Verify**: `cargo test --test verificaciones archivo`
-- **Notes**: —
+- **Notes**: 2026-12-28, sin commit todavía. Lo común con las reglas pasó a `core/shared_file.rs`, que no estaba en Files; las pruebas de reglas pasan sin cambios. Pruebas `archivo_*`. Clean-code: none · close calls: la lista de verificaciones se sincroniza aparte de la de reglas, porque aquí el orden importa.
 
 ## T2 — Huella del contenido
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R3, E3, E4
 - **Files**: `src/services/fingerprint.rs`, `tests/verificaciones.rs`
 - **Do**: Calcularla con índice y objetos temporales.
 - **Acceptance**: Igual antes y después del commit; cambia con un archivo editado, nuevo o borrado; no cambia con uno ignorado; `.git` queda idéntico; sirve en un repo sin commits y en un worktree.
 - **Verify**: `cargo test --test verificaciones huella`
-- **Notes**: —
+- **Notes**: 2026-12-28, sin commit todavía. `core/git.rs` ahora deja armar el comando y leer los avisos; `tempfile` pasa a dependencia normal (`Cargo.lock` no cambia). Da «no se sabe» con cualquier gitlink que no esté en `.gitmodules`. Límites: los filtros `clean` del repo (como Git LFS) sí corren y pueden escribir lo suyo; si vence el plazo, un filtro puede seguir vivo. La prueba de lo ilegible no comprueba nada como administrador; se corrió además como usuario sin privilegios. Pruebas `huella_*`. Clean-code: none · close calls: none.
 
 ## T3 — Correr y detener un comando
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R5, R7, R10, E1, E2, E5, E9, E10
 - **Files**: `src/services/check_run.rs`, `src/services/tools.rs`, `tests/verificaciones.rs`
 - **Do**: Correrlo con el entorno del shell de la persona, capturar el final de la salida y detener el grupo.
 - **Acceptance**: Usa el PATH que carga el shell; un comando que no existe es un fallo; se corta por tiempo y por pedido sin dejar procesos; una salida de 100 MB no llena la memoria; no recibe entrada ni las variables de los hooks.
 - **Verify**: `cargo test --test verificaciones comando`
-- **Notes**: —
+- **Notes**: 2026-12-28, sin commit todavía. `guard::unhook` quita las variables de los hooks. Lleva las mismas variables que `Tools` para que nada pregunte (`QUIET`). `CheckRun`, `End`, `Finished`, `Log`, `LIMIT` y `KEPT` no tienen uso en la app hasta T5 y T7. Pruebas `comando_*` y las unitarias de `check_run`. Clean-code: none · close calls: un retorno de carro reemplaza la línea, para que las barras de avance se lean.
 
 ## T4 — Aceptar los comandos en este computador
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R2, E8
 - **Files**: `src/services/accepted_checks.rs`, `src/app/erase.rs`, `tests/verificaciones.rs`
 - **Do**: Guardar lo aceptado por workspace y repo, y comparar.
 - **Acceptance**: Lo que llega la primera vez no está aceptado; un cambio externo deja solo ese repo sin verificar; un archivo roto no acepta nada; «Borrar datos» lo borra.
 - **Verify**: `cargo test --test verificaciones aceptar`
-- **Notes**: —
+- **Notes**: 2026-12-28, sin commit todavía. Se compara la lista ordenada de comandos de cada repo; el nombre no cuenta. La lectura, el guardado y el borrado del JSON comunes con las reglas pasaron a `core/config_file.rs`. `AcceptedChecks::read` y `accept` no tienen uso en la app hasta T5 y T6. Pruebas `aceptar_*`. Clean-code: none · close calls: none.
 
 ## T5 — Decidir cuándo se verifica
 

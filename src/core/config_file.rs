@@ -5,6 +5,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 #[derive(Debug)]
 pub struct ConfigFile {
@@ -58,6 +60,31 @@ pub fn read(path: &Path) -> Result<Option<String>, String> {
         Ok(text) => Ok(Some(text)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(t!("error.read", path = path.display(), err = err).into_owned()),
+    }
+}
+
+/// Lo que guarda un archivo JSON de la app. Sin archivo, lo que se tiene al partir.
+pub fn read_json<T: Default + DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let Some(text) = read(path)? else {
+        return Ok(T::default());
+    };
+    serde_json::from_str(&text)
+        .map_err(|err| t!("error.read", path = path.display(), err = err).into_owned())
+}
+
+pub fn write_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(value)
+        .map_err(|err| t!("error.write", path = path.display(), err = err).into_owned())?;
+    write(path, &text)
+}
+
+/// Borra el archivo, si existe.
+pub fn remove(path: &Path) -> Result<(), String> {
+    match fs::remove_file(path) {
+        Err(err) if err.kind() != io::ErrorKind::NotFound => {
+            Err(t!("error.write", path = path.display(), err = err).into_owned())
+        }
+        _ => Ok(()),
     }
 }
 
