@@ -302,6 +302,11 @@ impl Panel {
         self.rules.is_pending()
     }
 
+    /// Si el workspace pasó a tener reglas desde la última vez que se preguntó.
+    pub fn take_rules_turned_on(&mut self) -> bool {
+        self.rules.take_turned_on()
+    }
+
     /// El asistente ya se puede abrir.
     pub fn allow_assistant(&mut self) {
         self.assistant.allowed = true;

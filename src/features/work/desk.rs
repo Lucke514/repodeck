@@ -18,7 +18,7 @@ use crate::features::panel::Panel;
 use crate::features::publish::state::WorkspaceState;
 use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
-use crate::services::accepted_rules::{AcceptedRules, State};
+use crate::services::accepted_rules::AcceptedRules;
 use crate::services::agent::{Options, Place, Start};
 use crate::services::task::Task;
 use crate::services::terminal::Status;
@@ -144,7 +144,7 @@ impl Desk {
             specs_in_progress: sdd::in_progress(&root),
             rules_changed: accepted
                 .read(&root)
-                .is_ok_and(|reading| matches!(reading.state, State::Pending { .. })),
+                .is_ok_and(|reading| reading.state.awaits_acceptance()),
         });
     }
 

@@ -736,6 +736,7 @@
     "own_protects_none": "Sin ramas protegidas",
     "changed_outside": "Las reglas cambiaron fuera de Configurar",
     "previous_in_force": "Siguen rigiendo las anteriores hasta que aceptes.",
+    "nothing_until_accepted": "No se pueden hacer commits ni subidas hasta que aceptes.",
     "file_deleted": "Se borró el archivo.",
     "signature_on": "Se quita la firma de los agentes.",
     "signature_off": "La firma de los agentes deja de quitarse.",
@@ -1302,6 +1303,7 @@
     "fate": {
       "undoable": "Sin subir: se puede deshacer.",
       "pushed": "Ya se subió: no se puede deshacer desde aquí.",
+      "unknown": "No se sabe si ya se subió: no se puede deshacer desde aquí.",
       "covered": "Tiene otro commit encima: no se puede deshacer desde aquí.",
       "merge": "Une dos ramas: no se puede deshacer desde aquí.",
       "first": "Es el primer commit del repo: no se puede deshacer desde aquí.",
@@ -1336,6 +1338,7 @@
     "protected": "la rama %{branch} está protegida.\nPasa el trabajo a otra rama con git switch -c <nombre> y haz el commit ahí.",
     "empty": "sin la firma del agente, el mensaje queda vacío.\nEscribe un mensaje que diga qué cambia.",
     "unreadable": "no puede leer las reglas.\n%{file} tiene un error en la línea %{line}. Corrígelo y vuelve a intentarlo.",
+    "unaccepted": "hay que aceptar las reglas en RepoDeck.",
     "cannot_check": "no pudo revisar las reglas.\nVuelve a abrir la terminal desde RepoDeck. Detalle: %{err}",
     "moved": "no puede revisar las reglas porque la app ya no está donde estaba.\nVuelve a abrir la terminal desde RepoDeck.",
     "unknown_event": "este hook no se conoce",

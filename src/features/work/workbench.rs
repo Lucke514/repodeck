@@ -353,9 +353,10 @@ impl Workbench {
                 _ => Some(place(at)),
             },
             AgentAction::StartShell(cwd) => Some((front()?, cwd.clone())),
-            AgentAction::Script(_) | AgentAction::Run { .. } | AgentAction::Assistant => {
-                front().map(|root| (root.clone(), root))
-            }
+            AgentAction::Script(_)
+            | AgentAction::Run { .. }
+            | AgentAction::Assistant
+            | AgentAction::CheckGit => front().map(|root| (root.clone(), root)),
             AgentAction::Resume(id)
             | AgentAction::ResumeWith(id, _)
             | AgentAction::StartOver(id) => agent(*id).map(|agent| place(agent.place())),
@@ -509,6 +510,8 @@ impl Workbench {
                 self.agent_mut(id).map(AgentSession::stop);
             }
             AgentAction::ForgetConversation(id) => conversations.forget(&id),
+            // Solo pedía saber si el Git alcanza.
+            AgentAction::CheckGit => {}
         }
     }
 

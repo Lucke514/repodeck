@@ -19,7 +19,7 @@ use crate::core::rules::log;
 use crate::core::rules::signature::strip;
 use crate::core::rules::{RuleSet, Signature};
 use crate::core::workspace::Workspace;
-use crate::services::accepted_rules::AcceptedRules;
+use crate::services::accepted_rules::{AcceptedRules, Unknown};
 use crate::services::guard::{DATA_VAR, ROOT_VAR};
 
 /// Lo que se le da a cada comando de Git.
@@ -95,9 +95,14 @@ fn review(event: Event, args: &[OsString]) -> Result<Option<String>, String> {
     };
     let rules = match reading?.state.in_force() {
         Ok(rules) => rules,
-        Err(mistake) => {
-            let file = root.join(file::PATH).display().to_string();
-            let why = t!("hook.unreadable", file = file, line = mistake.line);
+        Err(unknown) => {
+            let why = match unknown {
+                Unknown::Broken(mistake) => {
+                    let file = root.join(file::PATH).display().to_string();
+                    t!("hook.unreadable", file = file, line = mistake.line)
+                }
+                Unknown::Unaccepted => t!("hook.unaccepted"),
+            };
             return Ok(Some(header(Some(event), &why)));
         }
     };
@@ -170,12 +175,15 @@ fn locate(root: &Path) -> Result<Option<Place>, String> {
         .canonicalize()
         .map_err(|err| t!("error.open", path = common.display(), err = err))?;
     let owner = |git: &Path| {
-        let owns = |repo: &Path| common_dir(repo).is_some_and(|own| git.starts_with(own));
-        if owns(&workspace.root) {
-            return Some(Place::Workspace);
-        }
-        let member = workspace.repos.iter().find(|r| owns(&workspace.path_of(r)));
-        member.map(|repo| Place::Member(repo.name.clone()))
+        let owns = |repo: &Path| common_dir(repo).filter(|own| git.starts_with(own));
+        // Primero los repos: uno que es submódulo del workspace tiene su carpeta de Git dentro
+        // de la de este. Si coinciden varios, el más cercano.
+        let members = workspace.repos.iter();
+        let member = members
+            .filter_map(|repo| Some((owns(&workspace.path_of(repo))?, repo)))
+            .max_by_key(|(own, _)| own.as_os_str().len())
+            .map(|(_, repo)| Place::Member(repo.name.clone()));
+        member.or_else(|| owns(&workspace.root).map(|_| Place::Workspace))
     };
     if let Some(place) = owner(&common) {
         return Ok(Some(place));
@@ -219,7 +227,9 @@ fn before_commit(event: Event, rules: &RuleSet, workspace: bool) -> Result<Optio
         branch,
         main_branch: main.as_deref(),
         merge: event == Event::PreMergeCommit || is_merging(),
-        first: ask_git(&["rev-parse", "--quiet", "--verify", "HEAD"]).is_none(),
+        // Una rama huérfana en un repo con historia no es su primer commit.
+        first: ask_git(&["rev-parse", "--quiet", "--verify", "HEAD"]).is_none()
+            && read_git(&["rev-list", "--max-count=1", "--all"])?.is_empty(),
         workspace,
         ..Commit::default()
     };
@@ -247,6 +257,8 @@ fn message(path: &Path, rules: &RuleSet, workspace: bool) -> Result<Option<Strin
     let commit = Commit {
         message: Some(&text),
         merge: is_merging() || amends_a_merge(&text),
+        // Así avisa Git a sus hooks.
+        no_editor: std::env::var_os("GIT_EDITOR").is_some_and(|editor| editor == ":"),
         workspace,
         ..Commit::default()
     };
@@ -313,7 +325,12 @@ fn push(remote: &str, rules: &RuleSet, workspace: bool) -> Result<Option<String>
         let [.., local, target, old] = fields[..] else {
             return Err(line.to_owned());
         };
-        if let Some(branch) = target.strip_prefix("refs/heads/") {
+        let branch = target.strip_prefix("refs/heads/");
+        // Lo demás, como las notas de Git, no es trabajo que las reglas miren.
+        if branch.is_none() && !target.starts_with("refs/tags/") {
+            continue;
+        }
+        if let Some(branch) = branch {
             let destination = Destination {
                 branch,
                 main_branch: main.as_deref(),
@@ -360,15 +377,25 @@ fn broken_commits(
     args.extend(known);
     args.push("--");
     let read = read_git(&args)?;
+    let parsed = log::parse(&read);
+    let mut roots = Vec::new();
+    if parsed.iter().any(|commit| commit.parent.is_none()) {
+        let mut args = log::ROOTS.to_vec();
+        args.extend(tips);
+        args.push("--");
+        roots = read_git(&args)?;
+    }
+    let roots = String::from_utf8_lossy(&roots);
+    let first = log::sole_root(&roots);
     let mut lines = Vec::new();
     let mut types = None;
     let mut commits = 0;
-    for commit in log::parse(&read) {
+    for commit in parsed {
         let pushed = Commit {
             message: Some(&commit.message),
             files: commit.files,
             merge: commit.merge,
-            first: commit.parent.is_none(),
+            first: first == Some(commit.hash),
             workspace,
             stage: Stage::Push,
             ..Commit::default()

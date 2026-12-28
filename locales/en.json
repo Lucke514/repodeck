@@ -736,6 +736,7 @@
     "own_protects_none": "No protected branches",
     "changed_outside": "The rules changed outside Configure",
     "previous_in_force": "The previous ones stay in force until you accept.",
+    "nothing_until_accepted": "No commits or pushes can be made until you accept.",
     "file_deleted": "The file was deleted.",
     "signature_on": "Agent signatures are now removed.",
     "signature_off": "Agent signatures are no longer removed.",
@@ -1302,6 +1303,7 @@
     "fate": {
       "undoable": "Not pushed: it can be undone.",
       "pushed": "Already pushed: it can't be undone from here.",
+      "unknown": "It is unknown whether it was pushed: it can't be undone from here.",
       "covered": "Another commit is on top of it: it can't be undone from here.",
       "merge": "It merges two branches: it can't be undone from here.",
       "first": "It's the repo's first commit: it can't be undone from here.",
@@ -1336,6 +1338,7 @@
     "protected": "the branch %{branch} is protected.\nMove your work to another branch with git switch -c <name> and commit there.",
     "empty": "without the agent's signature, the message is empty.\nWrite a message that says what changes.",
     "unreadable": "it cannot read the rules.\n%{file} has an error on line %{line}. Fix it and try again.",
+    "unaccepted": "the rules need to be accepted in RepoDeck.",
     "cannot_check": "it could not check the rules.\nReopen the terminal from RepoDeck. Detail: %{err}",
     "moved": "it cannot check the rules because the app is no longer where it was.\nReopen the terminal from RepoDeck.",
     "unknown_event": "this hook is not known",

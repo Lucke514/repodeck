@@ -22,6 +22,8 @@ pub enum Fate {
     Undoable,
     /// Ya está en un remoto.
     Pushed,
+    /// La copia no trae su rama de ningún remoto: pudo subirse sin que quede anotado.
+    Unknown,
     Merge,
     /// No tiene uno anterior al cual volver.
     First,
@@ -79,7 +81,7 @@ impl Checked {
 }
 
 /// Revisa lo hecho desde `since`, en segundos desde 1970, en el repo del workspace y en los suyos.
-/// Donde no hay reglas no se lee nada.
+/// Donde no hay reglas no se revisa nada.
 pub fn review(workspace: &Workspace, rules: &Rules, since: u64) -> Checked {
     let mut found = Checked::default();
     let own = (None, workspace.root.clone(), rules.shared.clone());
@@ -88,9 +90,15 @@ pub fn review(workspace: &Workspace, rules: &Rules, since: u64) -> Checked {
         (Some(repo.name.clone()), workspace.path_of(repo), rules)
     });
     let mut seen = HashSet::new();
-    for (member, path, rules) in std::iter::once(own).chain(members) {
+    // Primero los repos: uno que es submódulo del workspace se revisa con sus reglas.
+    for (member, path, rules) in members.chain(std::iter::once(own)) {
         // Sin `.git`, Git leería el repo que contiene la carpeta.
-        if rules == RuleSet::default() || !path.join(".git").exists() {
+        if !path.join(".git").exists() {
+            continue;
+        }
+        if rules == RuleSet::default() {
+            // Tampoco se revisa como submódulo del workspace.
+            seen.extend(common_dir(&Repo::new(&path)).ok());
             continue;
         }
         let owner = Owner {
@@ -131,9 +139,7 @@ impl Owner<'_> {
         let repo = Repo::new(&path);
         let place = self.place(&path);
         // Los worktrees de un repo comparten su carpeta de Git: se revisa una vez.
-        let common = repo.line(&["rev-parse", "--git-common-dir"]);
-        let common = common.map(|dir| path.join(dir));
-        match common.map(|dir| dir.canonicalize().unwrap_or(dir)) {
+        match common_dir(&repo) {
             Ok(common) if !seen.insert(common.clone()) => return,
             Ok(_) => {}
             Err(err) => return found.unread.push((place, say(err))),
@@ -173,8 +179,15 @@ impl Owner<'_> {
         let mut args = log::LOG.to_vec();
         args.extend([since.as_str(), "--branches", "--"]);
         let read = repo.git(&args)?;
-        let unpushed =
-            repo.text(&["rev-list", &since, "--branches", "--not", "--remotes", "--"])?;
+        let unpushed = repo.text(&[
+            log::AS_STORED,
+            "rev-list",
+            &since,
+            "--branches",
+            "--not",
+            "--remotes",
+            "--",
+        ])?;
         let unpushed: HashSet<_> = unpushed.lines().collect();
         let main = match &self.rules.protected_branches {
             Some(_) => log::main_branch(&repo.text(&log::MAIN_REFS)?, "origin"),
@@ -183,19 +196,30 @@ impl Owner<'_> {
         let format = "--format=%(refname)%00%(objectname)%00%(worktreepath)";
         let branches = repo.text(&["for-each-ref", format, "refs/heads"])?;
         let head = repo.line(&["symbolic-ref", "--quiet", "HEAD"]).ok();
+        let has_remotes = !repo.text(&["remote"])?.is_empty();
+        // Sin ninguno, Git termina con error.
+        let fetches = repo.text(&["config", "--get-regexp", r"^remote\..*\.fetch$"]);
+        let fetches = fetches.unwrap_or_default();
+        let logged = log::parse(&read);
+        let mut roots = String::new();
+        if logged.iter().any(|commit| commit.parent.is_none()) {
+            roots = repo.text(&log::ROOTS)?;
+        }
+        let first = log::sole_root(&roots);
 
         // Los que se pueden deshacer, con su anterior.
         let mut undoable = HashMap::new();
         let first_of_repo = found.commits.len();
-        for commit in log::parse(&read) {
+        for commit in logged {
             let Some(made_on) = created.get(commit.hash) else {
                 continue;
             };
             if commit.time < self.since {
                 continue;
             }
-            let Some((broken, holders)) = self.broken(repo, &commit, made_on, main.as_deref())?
-            else {
+            let is_first = first == Some(commit.hash);
+            let found_broken = self.broken(repo, &commit, is_first, made_on, main.as_deref())?;
+            let Some((broken, holders)) = found_broken else {
                 continue;
             };
             let open = |name: &str| {
@@ -206,6 +230,8 @@ impl Owner<'_> {
             };
             let fate = if !unpushed.contains(commit.hash) {
                 Fate::Pushed
+            } else if has_remotes && !holders.iter().all(|name| is_fetched(&fetches, name)) {
+                Fate::Unknown
             } else if commit.merge {
                 Fate::Merge
             } else if commit.parent.is_none() {
@@ -274,6 +300,7 @@ impl Owner<'_> {
         &self,
         repo: &Repo,
         commit: &Logged,
+        first: bool,
         made_on: &BTreeSet<String>,
         main: Option<&str>,
     ) -> Result<Option<Breaks>, Failure> {
@@ -282,7 +309,7 @@ impl Owner<'_> {
             files: commit.files,
             main_branch: main,
             merge: commit.merge,
-            first: commit.parent.is_none(),
+            first,
             workspace: self.member.is_none(),
             stage: Stage::Push,
             ..Commit::default()
@@ -304,6 +331,7 @@ impl Owner<'_> {
         }
         let contains = format!("--contains={}", commit.hash);
         let holders = repo.text(&[
+            log::AS_STORED,
             "for-each-ref",
             &contains,
             "--format=%(refname)",
@@ -371,6 +399,36 @@ impl<'a> Repo<'a> {
         }
         Ok(found)
     }
+}
+
+/// La carpeta de Git que comparten un repo y sus worktrees.
+fn common_dir(repo: &Repo) -> Result<PathBuf, Failure> {
+    let dir = repo
+        .path
+        .join(repo.line(&["rev-parse", "--git-common-dir"])?);
+    Ok(dir.canonicalize().unwrap_or(dir))
+}
+
+/// Si al traer de algún remoto llega esa rama. Recibe líneas `remote.<nombre>.fetch <refspec>`.
+fn is_fetched(fetches: &str, branch: &str) -> bool {
+    let matches = |pattern: &str| match pattern.split_once('*') {
+        Some((start, end)) => branch
+            .strip_prefix(start)
+            .is_some_and(|rest| rest.ends_with(end)),
+        None => branch == pattern || short(branch) == pattern,
+    };
+    let specs: Vec<_> = fetches
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .collect();
+    specs.iter().any(|(remote, spec)| {
+        let source = spec.split_once(':').map(|(source, _)| source);
+        let excluded = |(own, other): &(&str, &str)| {
+            own == remote && other.strip_prefix('^').is_some_and(matches)
+        };
+        source.is_some_and(|source| matches(source.trim_start_matches('+')))
+            && !specs.iter().any(excluded)
+    })
 }
 
 fn say(failure: Failure) -> String {
@@ -528,6 +586,20 @@ mod tests {
             ..Rules::default()
         };
         assert_eq!(review(&workspace, &rules, 0).unread.len(), 1);
+    }
+
+    #[test]
+    fn a_branch_is_fetched_when_some_remote_brings_it() {
+        let all = "remote.origin.fetch +refs/heads/*:refs/remotes/origin/*\n";
+        let one = "remote.origin.fetch +refs/heads/main:refs/remotes/origin/main\n";
+        let but = format!("{all}remote.origin.fetch ^refs/heads/tmp/*\n");
+        let branch = "refs/heads/tmp/x";
+        assert!(is_fetched(all, branch));
+        assert!(!is_fetched(one, branch) && is_fetched(one, "refs/heads/main"));
+        assert!(!is_fetched(&but, branch) && is_fetched(&but, "refs/heads/x"));
+        let other = format!("{but}remote.fork.fetch +refs/heads/*:refs/remotes/fork/*\n");
+        assert!(is_fetched(&other, branch));
+        assert!(!is_fetched("", branch));
     }
 
     #[test]

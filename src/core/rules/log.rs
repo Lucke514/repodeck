@@ -1,8 +1,12 @@
 //! Cómo se le pide a Git lo que hay que revisar de unos commits, y cómo se lee. Lo usan la subida
 //! y la revisión de lo que hizo un agente.
 
+/// Se revisan los commits tal como están: un `git replace` no cambia lo que se sube.
+pub const AS_STORED: &str = "--no-replace-objects";
+
 /// `git log` con lo que entiende [`parse`]. Las revisiones van al final.
-pub const LOG: [&str; 11] = [
+pub const LOG: [&str; 12] = [
+    AS_STORED,
     "-c",
     "log.showRoot=true",
     "log",
@@ -55,6 +59,23 @@ pub fn parse(log: &[u8]) -> Vec<Logged<'_>> {
         });
     }
     commits
+}
+
+/// Los commits sin anterior que hay en las ramas propias y en las de los remotos. Se le pueden
+/// sumar revisiones al final.
+pub const ROOTS: [&str; 5] = [
+    AS_STORED,
+    "rev-list",
+    "--max-parents=0",
+    "--branches",
+    "--remotes",
+];
+
+/// El primer commit del repo según [`ROOTS`]: el único sin anterior. Con más de uno, los demás se
+/// hicieron en un repo que ya tenía historia.
+pub fn sole_root(roots: &str) -> Option<&str> {
+    let mut roots = roots.lines();
+    roots.next().filter(|_| roots.next().is_none())
 }
 
 /// Las referencias de donde sale cuál es la rama principal.

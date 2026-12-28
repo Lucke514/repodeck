@@ -2,7 +2,7 @@
 //! un cambio no rige hasta que una persona lo acepta. Lo leen la app y el hook de Git, que es otro
 //! proceso.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +15,9 @@ use crate::core::rules::Rules;
 use crate::core::rules::file::{self, Mistake};
 
 const FILE: &str = "accepted-rules.json";
+/// Los workspaces que rechazan commits aunque les falte el archivo de reglas, uno por línea. Lo lee
+/// el `sh` de los hooks cuando el programa ya no está.
+const GUARDED: &str = "guarded-workspaces";
 
 #[derive(Default, Serialize, Deserialize)]
 struct Store {
@@ -22,6 +25,9 @@ struct Store {
     language: Option<String>,
     /// Por workspace, el texto de su archivo de reglas que se aceptó. `None` si no lo tenía.
     workspaces: BTreeMap<String, Option<String>>,
+    /// Los que se abrieron con el archivo roto: nada rige hasta que alguien acepte.
+    #[serde(default)]
+    unaccepted: BTreeSet<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,6 +49,17 @@ pub enum State {
     BrokenUnaccepted {
         line: usize,
     },
+    /// Se abrió con el archivo roto y ahora se puede leer: falta aceptarlo.
+    Unaccepted {
+        new: Rules,
+    },
+}
+
+/// Por qué no se sabe qué reglas cumplir.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unknown {
+    Broken(Mistake),
+    Unaccepted,
 }
 
 impl State {
@@ -51,13 +68,19 @@ impl State {
         self.in_force() != Ok(Rules::default())
     }
 
-    /// Las que hay que cumplir, o el error que no deja saberlo.
-    pub fn in_force(&self) -> Result<Rules, Mistake> {
+    /// Lo que dice el archivo espera a que alguien lo acepte.
+    pub fn awaits_acceptance(&self) -> bool {
+        matches!(self, Self::Pending { .. } | Self::Unaccepted { .. })
+    }
+
+    /// Las que hay que cumplir, o por qué no se sabe.
+    pub fn in_force(&self) -> Result<Rules, Unknown> {
         match self {
             Self::Absent => Ok(Rules::default()),
             Self::InForce(rules) => Ok(rules.clone()),
             Self::Pending { accepted, .. } | Self::Broken { accepted, .. } => Ok(accepted.clone()),
-            Self::BrokenUnaccepted { line } => Err(Mistake { line: *line }),
+            Self::BrokenUnaccepted { line } => Err(Unknown::Broken(Mistake { line: *line })),
+            Self::Unaccepted { .. } => Err(Unknown::Unaccepted),
         }
     }
 }
@@ -100,12 +123,12 @@ impl AcceptedRules {
     /// Lo que hay, sin anotar nada.
     pub fn read(&self, root: &Path) -> Result<Reading, String> {
         let store = self.load()?;
-        let file = config_file::read(&root.join(file::PATH))?;
-        let current = file.as_deref().map(file::parse).transpose();
-        let current = current.map(Option::unwrap_or_default);
-        let known = store.workspaces.get(&key(root));
+        let (file, current) = read_file(&root.join(file::PATH))?;
+        let key = key(root);
+        let known = store.workspaces.get(&key);
         let accepted = known.cloned().flatten();
         let state = match (known, current) {
+            (None, Ok(new)) if store.unaccepted.contains(&key) => State::Unaccepted { new },
             // La primera vez, las reglas rigen de inmediato.
             (None, Ok(_)) if file.is_none() => State::Absent,
             (None, Ok(rules)) => State::InForce(rules),
@@ -141,8 +164,10 @@ impl AcceptedRules {
     pub fn open(&self, root: &Path) -> Result<Reading, String> {
         let reading = self.read(root)?;
         // También con el mismo significado: al rechazar vuelven los últimos comentarios.
-        if matches!(reading.state, State::Absent | State::InForce(_)) {
-            self.remember(root, reading.file.clone())?;
+        match reading.state {
+            State::Absent | State::InForce(_) => self.remember(root, reading.file.clone())?,
+            State::BrokenUnaccepted { .. } => self.distrust(root)?,
+            _ => {}
         }
         Ok(reading)
     }
@@ -150,7 +175,9 @@ impl AcceptedRules {
     /// Acepta el cambio que se mostró, aunque el archivo haya vuelto a cambiar.
     pub fn accept(&self, root: &Path, shown: &Reading) -> Result<(), String> {
         match shown.state {
-            State::Pending { .. } => self.remember(root, shown.file.clone()),
+            State::Pending { .. } | State::Unaccepted { .. } => {
+                self.remember(root, shown.file.clone())
+            }
             _ => Ok(()),
         }
     }
@@ -194,11 +221,20 @@ impl AcceptedRules {
 
     /// Olvida lo aceptado en todos los workspaces. Sus archivos no se tocan.
     pub fn erase(&self) -> Result<(), String> {
-        let path = self.path();
-        match fs::remove_file(&path) {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(cannot(&path, &err)),
-            _ => Ok(()),
+        for path in [self.path(), self.guarded_list()] {
+            match fs::remove_file(&path) {
+                Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                    return Err(cannot(&path, &err));
+                }
+                _ => {}
+            }
         }
+        Ok(())
+    }
+
+    /// Ver [`GUARDED`].
+    pub fn guarded_list(&self) -> PathBuf {
+        self.dir.join(GUARDED)
     }
 
     /// La ruta del archivo de reglas, si sigue como se mostró.
@@ -220,6 +256,16 @@ impl AcceptedRules {
     }
 
     fn store(&self, store: &Store) -> Result<(), String> {
+        let has_rules = |text: &Option<String>| {
+            let parsed = text.as_deref().map(file::parse);
+            parsed.is_some_and(|rules| rules != Ok(Rules::default()))
+        };
+        let accepted = store.workspaces.iter();
+        let accepted = accepted.filter_map(|(key, text)| has_rules(text).then_some(key));
+        let guarded = accepted.chain(&store.unaccepted);
+        let guarded: String = guarded.map(|key| format!("{key}\n")).collect();
+        config_file::write(&self.guarded_list(), &guarded)?;
+
         let path = self.path();
         let text = serde_json::to_string_pretty(store)
             .map_err(|err| t!("error.write", path = path.display(), err = err).into_owned())?;
@@ -232,7 +278,18 @@ impl AcceptedRules {
         if store.workspaces.get(&key) == Some(&file) {
             return Ok(());
         }
+        store.unaccepted.remove(&key);
         store.workspaces.insert(key, file);
+        self.store(&store)
+    }
+
+    /// Anota que, sin haber aceptado nada, lo que se lea después tampoco rige solo.
+    fn distrust(&self, root: &Path) -> Result<(), String> {
+        let mut store = self.load()?;
+        let key = key(root);
+        if store.workspaces.contains_key(&key) || !store.unaccepted.insert(key) {
+            return Ok(());
+        }
         self.store(&store)
     }
 
@@ -245,8 +302,21 @@ impl AcceptedRules {
     }
 }
 
+/// El archivo de reglas y lo que dice. Sin archivo no hay reglas.
+fn read_file(path: &Path) -> Result<(Option<String>, Result<Rules, Mistake>), String> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return Ok((None, Ok(Rules::default())));
+        }
+        Err(err) => return Err(t!("error.read", path = path.display(), err = err).into_owned()),
+    };
+    let (text, rules) = file::decode(bytes);
+    Ok((Some(text), rules))
+}
+
 /// El workspace se reconoce por su carpeta, se llegue por donde se llegue.
-fn key(root: &Path) -> String {
+pub(super) fn key(root: &Path) -> String {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
     root.to_string_lossy().into_owned()
 }
