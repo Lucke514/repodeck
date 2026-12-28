@@ -124,12 +124,12 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 Si no se puede revisar, se rechaza (E9) — because dejar pasar en silencio rompería la garantía.
 - 2026-12-28 El usuario aprobó la spec antes del plan, que se presenta después junto con las tareas y el diseño.
 - 2026-12-28 La sección «Reglas», el aviso de la fila, la confirmación y la aceptación de cambios se dibujan en Claude Design y se aprueban antes del código — because lo pide `AGENTS.md`.
+- 2026-12-28 Pulsar la fila abre la lista de commits solo la primera vez, y otra vez si aparece uno nuevo que no cumple (respuesta del usuario) — because un commit ya subido no se puede deshacer y el paso extra se repetiría en cada clic.
+- 2026-12-28 No se deshace un commit en un repo donde trabaja un agente — because podría mezclar sus cambios con los del agente.
 
 ## Open questions
 
 Ninguna.
-- 2026-12-28 Pulsar la fila abre la lista de commits solo la primera vez, y otra vez si aparece uno nuevo que no cumple (respuesta del usuario) — because un commit ya subido no se puede deshacer y el paso extra se repetiría en cada clic.
-- 2026-12-28 No se deshace un commit en un repo donde trabaja un agente — because podría mezclar sus cambios con los del agente.
 
 ## Success criteria
 
