@@ -19,6 +19,8 @@ historial; el workspace los ignora en git.
   SDD) y muestra sus specs. Más en [Configurar un workspace](docs/configurar.md).
 - Hace cumplir las reglas del equipo en los commits y las subidas que se hacen desde la app. Más en
   [Reglas de commits](docs/reglas-commits.md).
+- Corre las pruebas u otros comandos de cada repo cuando un agente termina, después de que los aceptas. Más en
+  [Verificaciones de cada repo](docs/verificaciones-agente.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
@@ -86,7 +88,7 @@ mi-workspace/
   repos.sh          clone, pull y status, también sin la app
   CLAUDE.md         instrucciones compartidas para Claude
   .claude/          ajustes compartidos de Claude Code, en settings.json
-  .repodeck/        reglas de commits, en rules.json, si las activas
+  .repodeck/        reglas de commits (rules.json) y verificaciones (checks.json), si las usas
   specs/            especificaciones por estado: backlog, in-progress y archive
   api/  web/ ...    los repos, ignorados por el .gitignore
 ```

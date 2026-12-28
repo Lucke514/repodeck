@@ -34,7 +34,8 @@ Las reglas del equipo van en un archivo compartido del workspace.
 
 - Programado, todavía sin publicar: las [reglas de commits](reglas-commits.md), con el aviso y la opción de
   deshacer cuando un commit de la sesión no cumple.
-- Pendiente: verificaciones de cada repo, por ejemplo sus pruebas, antes de dar un agente por listo.
+- Programado, todavía sin publicar: las [verificaciones de cada repo](verificaciones-agente.md), por ejemplo sus
+  pruebas, cuando un agente termina.
 - Las reglas valen para lo que se abre desde RepoDeck.
 
 ## Etapa 3: Codex y Antigravity

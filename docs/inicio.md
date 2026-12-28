@@ -60,7 +60,8 @@ Sus licencias y los tonos ajustados están en [`packaging/temas.txt`](../packagi
 
 Quedan solo en este computador, en `~/Library/Application Support/repodeck` (macOS) o
 `~/.local/share/repodeck` (Linux): nombre, usuario y foto de GitHub, idioma, tema, carpeta para los workspaces, los
-workspaces recientes con su fecha, las conversaciones para retomar y qué scripts revisaste.
+workspaces recientes con su fecha, las conversaciones para retomar, qué scripts revisaste y qué comandos de
+[verificaciones](verificaciones-agente.md) aceptaste.
 
 **Borrar mis datos de este computador**, en Ajustes, borra todo eso y vuelve a la bienvenida. No toca tus
 workspaces ni sus repos, las conversaciones que guarda Claude Code ni la sesión de `gh`. Si hay agentes trabajando,

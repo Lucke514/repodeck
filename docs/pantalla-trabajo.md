@@ -54,6 +54,8 @@ Con [reglas de commits](reglas-commits.md), la barra también avisa **Las reglas
 por aceptar, y la fila de un agente que terminó dice cuántos commits no cumplen. Pulsar esa fila abre la
 primera vez la lista de esos commits; después te lleva directo al agente.
 
+Con [verificaciones](verificaciones-agente.md), la fila de un agente también dice si pasaron.
+
 ### Varios a la vista
 
 - **Todos los agentes**, arriba a la derecha, los junta de todos los workspaces: te esperan, trabajando y
