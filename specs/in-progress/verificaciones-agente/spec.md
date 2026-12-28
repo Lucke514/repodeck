@@ -33,6 +33,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
   - Given un workspace recién clonado con verificaciones, when lo abro, then no corre ninguna, y RepoDeck muestra los comandos para aceptarlos.
   - Given un comando que cambió fuera de Configurar, por un agente o un pull, when un agente termina, then ese repo no se verifica y la fila lo dice, hasta que acepte el cambio.
   - Given que agregué o cambié el comando en Configurar, when guardo, then ya está aceptado en este computador.
+  - Given un repo con otro comando sin aceptar que no escribí en Configurar, when guardo, then no se acepta ninguno de ese repo y RepoDeck vuelve a preguntar.
   - Al pedir la aceptación, el foco no parte en el botón que acepta.
 - **R3** — Cuando un agente termina, RepoDeck corre las verificaciones de los repos cuyo contenido cambió mientras trabajaba.
   - Given un agente que cambió `api` y no `web`, when termina, then corren las de `api` y no las de `web`.
@@ -100,6 +101,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - 2026-12-28 La salida se muestra en un solo color — because casi todas las herramientas no colorean cuando no escriben en una terminal.
 - 2026-12-28 El usuario aprobó `tempfile` como dependencia directa — because la app ya la incluía a través del actualizador.
 - 2026-12-28 Se vuelve a pedir aceptación si un comando cambia, se quita o cambia de lugar, y no si solo cambia su nombre — because el nombre no ejecuta nada.
+- 2026-12-28 Guardar en Configurar no acepta un repo que tiene otro comando sin aceptar: se vuelve a preguntar (respuesta del usuario) — because guardar aprobaría de paso un comando que quizás no miró.
 
 ## Open questions
 
