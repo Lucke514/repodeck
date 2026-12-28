@@ -23,6 +23,8 @@ pub enum Action {
     Commits(CommitsAction),
     /// Las verificaciones de un agente.
     Checks(ChecksAction),
+    /// Enviarle a un agente lo que falló en sus verificaciones. Aparte: puede abrir sesiones.
+    SendFailures(u64),
     PickRepos,
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
@@ -99,8 +101,6 @@ pub enum ChecksAction {
         from_row: bool,
     },
     VerifyNow(u64),
-    /// Enviarle lo que falló.
-    Send(u64),
     /// Ir a «Verificaciones» de su workspace.
     Review(u64),
 }

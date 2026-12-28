@@ -566,11 +566,11 @@ impl Panel {
                     self.studio(ui, host, &mut request);
                     return;
                 }
-                if self.header(ui) && self.ask_to_close() {
-                    request = Some(Request::Close);
+                if self.section == Section::Checks && self.checks.asks(host.repos) {
+                    self.checks_question(ui, host.repos, &mut request);
+                    return;
                 }
-                style::rule_across(ui);
-                ui.add_space(16.0);
+                self.top(ui, &mut request);
                 self.body(ui, host, &mut request);
             });
         // Seguir en una sesión también cierra el panel: antes se pregunta por lo no guardado.
@@ -632,6 +632,15 @@ impl Panel {
             self.focused = focused;
         }
         self.had_dialog = is_open;
+    }
+
+    /// El título, las pestañas y la raya que las separa de la sección.
+    fn top(&mut self, ui: &mut Ui, request: &mut Option<Request>) {
+        if self.header(ui) && self.ask_to_close() {
+            *request = Some(Request::Close);
+        }
+        style::rule_across(ui);
+        ui.add_space(16.0);
     }
 
     /// Devuelve si pidió volver.
@@ -815,7 +824,41 @@ impl Panel {
             });
             return;
         }
-        match self.checks.notice(ui, repos) {
+        let asked = self.checks.notice(ui);
+        self.attend_checks(asked, request);
+    }
+
+    /// La pregunta por los comandos, con sus botones fijos. En una ventana baja, el título y las
+    /// pestañas se desplazan con la lista: si no, casi no se vería lo que se acepta.
+    fn checks_question(&mut self, ui: &mut Ui, repos: &[String], request: &mut Option<Request>) {
+        const SHORT: f32 = 600.0;
+        let is_short = ui.ctx().content_rect().height() < SHORT;
+        if !is_short {
+            self.top(ui, request);
+            self.notes(ui, request);
+        }
+        let answer = self.checks.buttons(ui, repos, is_short);
+        let area = ui.available_rect_before_wrap();
+        let id = egui::Id::unique("lista por aceptar");
+        let name = t!("checks.to_accept_list");
+        let (focus, delta) = style::scroll_keys(ui, id, area, &name);
+        scroll(ui, |ui| {
+            if is_short {
+                self.top(ui, request);
+                self.notes(ui, request);
+            }
+            self.checks.list(ui, repos);
+            if delta != 0.0 {
+                ui.scroll_with_delta(egui::vec2(0.0, delta));
+            }
+        });
+        style::focus_ring(ui, area, &focus);
+        let asked = answer.and_then(|answer| self.checks.respond(answer));
+        self.attend_checks(asked, request);
+    }
+
+    fn attend_checks(&mut self, asked: Option<checks::Asked>, request: &mut Option<Request>) {
+        match asked {
             Some(checks::Asked::Open(path)) => *request = Some(Request::Edit(path)),
             // El teclado vuelve a la pestaña: la pregunta ya no está.
             Some(checks::Asked::Declined) => self.focus = true,

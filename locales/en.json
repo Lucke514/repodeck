@@ -802,11 +802,12 @@
     "reject": "Don’t accept",
     "accept": "Accept these commands",
     "reject_note": "If you don’t accept, nothing runs in %{repos} and the files stay as they are.",
+    "reject_note_short": "Unaccepted, nothing runs in %{repos}.",
     "list_changed": "The list changed. Review it before accepting.",
     "to_accept_list": "Commands to accept, as a list",
     "count": {
-      "one": "That is %{count} command.",
-      "other": "That is %{count} commands."
+      "one": "%{count} command to review",
+      "other": "%{count} commands to review"
     },
     "before": "Before",
     "after": "Now",
@@ -861,7 +862,6 @@
       "waiting": "Waiting",
       "not_run": "Not run",
       "running": "Running · %{took}",
-      "stopped": "Stopped · %{took}",
       "passed": "Passed · %{took}",
       "failed": "Failed · %{took}"
     },
@@ -873,12 +873,11 @@
       "typed": "Something is typed in the agent’s terminal. Send it or delete it before sending the failure.",
       "sent": "It was already sent. Wait for the agent to get it.",
       "unknown": "The agent doesn’t report its state: there is no way to know it is free.",
-      "stale": "The repo changed after this result. Check again to send it.",
-      "hint": "The agent gets the end of the output and starts working."
+      "stale": "The repo changed after this result. Check again to send it."
     },
     "sending": {
-      "one": "It will get %{count} failure.",
-      "other": "It will get %{count} failures."
+      "one": "It will get %{count} failure, with the end of its output.",
+      "other": "It will get %{count} failures, with the end of their output."
     },
     "verify": {
       "working": "The agent is working. You can check when it finishes.",

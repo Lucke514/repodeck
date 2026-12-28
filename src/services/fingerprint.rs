@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::core::git;
+use crate::services::tools::{Output, Tools};
 
 /// Lo que, heredado del entorno, haría mirar otro repo u otro índice.
 const ELSEWHERE: [&str; 7] = [
@@ -23,30 +24,52 @@ const ELSEWHERE: [&str; 7] = [
     "GIT_PREFIX",
 ];
 const ALTERNATES: &str = "GIT_ALTERNATE_OBJECT_DIRECTORIES";
-/// Sin programas que miren o reaccionen, y sin escribir un índice compartido en el repo.
-const INERT: [&str; 3] = [
+/// Sin programas que miren o reaccionen, sin escribir un índice compartido en el repo y sin
+/// negarse a preparar un archivo por sus finales de línea.
+const INERT: [&str; 4] = [
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
     "core.splitIndex=false",
+    "core.safecrlf=false",
 ];
+const COUNT: &str = "GIT_CONFIG_COUNT";
 
 /// La huella del repo en `path`, en no más de `limit`. `None` si no se puede saber, también la de
 /// un repo que tenga dentro: el repo cuenta como cambiado.
-pub fn read(path: &Path, limit: Duration) -> Option<String> {
-    read_until(path, Instant::now() + limit)
+///
+/// Si con el entorno de la app no se puede, se prueba con el de la terminal de la persona, que
+/// encuentra los programas de sus filtros.
+pub fn read(path: &Path, limit: Duration, tools: &Tools) -> Option<String> {
+    let deadline = Instant::now() + limit;
+    read_until(path, deadline, &[]).or_else(|| {
+        // Lo que no está clonado no tiene nada que mirar.
+        if !path.join(".git").exists() {
+            return None;
+        }
+        read_until(path, deadline, &shell_env(tools)?)
+    })
 }
 
-fn read_until(path: &Path, deadline: Instant) -> Option<String> {
+type Env = [(OsString, OsString)];
+
+/// Las variables que ve un comando de la persona.
+fn shell_env(tools: &Tools) -> Option<Vec<(OsString, OsString)>> {
+    let output = tools.run(&["env", "-0"]).ok().filter(Output::ok)?;
+    let entries = output.stdout.split(|&byte| byte == 0);
+    let pairs = entries.filter_map(|entry| {
+        let at = entry.iter().position(|&byte| byte == b'=')?;
+        let text = |bytes: &[u8]| OsStr::from_bytes(bytes).to_owned();
+        Some((text(&entry[..at]), text(&entry[at + 1..])))
+    });
+    Some(pairs.collect())
+}
+
+fn read_until(path: &Path, deadline: Instant, shell: &Env) -> Option<String> {
     if !path.join(".git").exists() {
         return None;
     }
     let temp = tempfile::tempdir().ok()?;
-    let mut repo = Repo {
-        path,
-        deadline,
-        options: INERT.map(str::to_owned).to_vec(),
-        env: Vec::new(),
-    };
+    let mut repo = Repo::new(path, deadline, shell);
 
     let found = repo.git(&[
         "rev-parse",
@@ -55,12 +78,21 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
         "index",
         "--git-path",
         "objects",
+        "--git-common-dir",
     ])?;
     let mut lines = found.out.split(|&byte| byte == b'\n');
     let mut next = || Some(PathBuf::from(OsString::from_vec(lines.next()?.to_vec())));
-    let (index, objects) = (next()?, next()?);
+    let (index, objects, common) = (next()?, next()?, next()?);
 
-    // Los hooks declarados en la configuración no dependen de `core.hooksPath`.
+    // Los hooks declarados en la configuración no dependen de `core.hooksPath`. Se apagan por
+    // variables, porque `-c` parte un nombre con `=`; las que ya venían se conservan.
+    let inherited = shell.iter().find(|(name, _)| name == COUNT);
+    let inherited = inherited.map(|(_, count)| count.clone());
+    let count: u32 = inherited
+        .or_else(|| env::var_os(COUNT))
+        .and_then(|count| count.to_str()?.parse().ok())
+        .unwrap_or(0);
+    let mut next = count;
     let config = repo.git(&["config", "--list", "--name-only", "-z"])?;
     for key in config.out.split(|&byte| byte == 0) {
         let key = str::from_utf8(key).unwrap_or_default();
@@ -68,19 +100,23 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
             .strip_prefix("hook.")
             .and_then(|key| key.strip_suffix(".event"));
         if let Some(name) = hook {
-            repo.options.push(format!("hook.{name}.enabled=false"));
+            let key = format!("hook.{name}.enabled");
+            repo.set(format!("GIT_CONFIG_KEY_{next}"), key);
+            repo.set(format!("GIT_CONFIG_VALUE_{next}"), "false");
+            next += 1;
         }
+    }
+    if next > count {
+        repo.set(COUNT, next.to_string());
     }
 
     let copy = temp.path().join("index");
     copy_index(&index, &copy)?;
     let added = temp.path().join("objects");
     fs::create_dir(&added).ok()?;
-    repo.env = vec![
-        ("GIT_INDEX_FILE", copy.into()),
-        ("GIT_OBJECT_DIRECTORY", added.into()),
-        (ALTERNATES, alternates(&objects)),
-    ];
+    repo.set("GIT_INDEX_FILE", copy);
+    repo.set("GIT_OBJECT_DIRECTORY", added);
+    repo.set(ALTERNATES, alternates(&objects));
 
     // De un repo dentro, Git solo anotaría su último commit, y de uno sin commits no puede anotar
     // nada: se sacan del árbol y se suma la huella de cada uno. Primero los ya anotados; entre lo
@@ -99,7 +135,10 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
     // Git nombra como carpeta, sin entrar, un repo que no está anotado.
     let others = repo.git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
     let untracked = repo.repos_in(&others.out, |entry| entry.strip_suffix(b"/"));
-    let mut add = ["add", "--all", "--", "."].map(OsString::from).to_vec();
+    // Con `--sparse`, lo que está fuera de un sparse checkout no es un error.
+    let mut add = ["add", "--all", "--sparse", "--", "."]
+        .map(OsString::from)
+        .to_vec();
     add.extend(untracked.iter().map(|inner| {
         let mut exclude = OsString::from(":(exclude,literal)");
         exclude.push(inner);
@@ -107,7 +146,7 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
     }));
     nested.extend(untracked);
     // Para que se entienda lo que se excluye.
-    repo.env.push(("GIT_LITERAL_PATHSPECS", "0".into()));
+    repo.set("GIT_LITERAL_PATHSPECS", "0");
     let added = repo.git(&add)?;
     // Git termina bien aunque no haya podido entrar a una carpeta.
     if String::from_utf8_lossy(&added.err).contains("could not open directory") {
@@ -116,7 +155,12 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
     let tree = repo.git(&["write-tree"])?;
     let mut print = String::from_utf8(tree.out).ok()?.trim().to_owned();
     for inner in nested {
-        let found = read_until(&path.join(&inner), deadline)?;
+        // Otro worktree de este mismo repo no cuenta: los comandos corren en esta carpeta.
+        let inside = path.join(&inner);
+        if Repo::new(&inside, deadline, shell).common_dir().as_ref() == Some(&common) {
+            continue;
+        }
+        let found = read_until(&inside, deadline, shell)?;
         // Entre comillas y con la suya entre llaves, para que dos no se confundan.
         print.push_str(&format!(" {inner:?}{{{found}}}"));
     }
@@ -126,17 +170,41 @@ fn read_until(path: &Path, deadline: Instant) -> Option<String> {
 struct Repo<'a> {
     path: &'a Path,
     deadline: Instant,
-    /// Ajustes que van con `-c`.
-    options: Vec<String>,
-    env: Vec<(&'static str, OsString)>,
+    /// El entorno de la terminal de la persona, si hace falta.
+    shell: &'a Env,
+    /// Lo que se agrega para mirar, en orden: lo último gana.
+    env: Vec<(OsString, OsString)>,
 }
 
-impl Repo<'_> {
+impl<'a> Repo<'a> {
+    fn new(path: &'a Path, deadline: Instant, shell: &'a Env) -> Self {
+        Self {
+            path,
+            deadline,
+            shell,
+            env: Vec::new(),
+        }
+    }
+
+    fn set(&mut self, name: impl Into<OsString>, value: impl Into<OsString>) {
+        self.env.push((name.into(), value.into()));
+    }
+
+    /// Donde guarda el repo lo que comparten sus worktrees.
+    fn common_dir(&self) -> Option<PathBuf> {
+        let args = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+        let mut out = self.git(&args)?.out;
+        out.pop_if(|byte| *byte == b'\n');
+        Some(PathBuf::from(OsString::from_vec(out)))
+    }
+
     fn git<S: AsRef<OsStr>>(&self, args: &[S]) -> Option<git::Output> {
-        let options = self.options.iter().flat_map(|option| ["-c", option]);
+        let options = INERT.iter().flat_map(|option| ["-c", option]);
         let options = options.map(OsStr::new);
         let args: Vec<_> = options.chain(args.iter().map(AsRef::as_ref)).collect();
         let mut command = git::command(self.path, &args);
+        // Primero lo de la terminal, para que no traiga de vuelta lo que se quita.
+        command.envs(self.shell.iter().map(|(name, value)| (name, value)));
         for name in ELSEWHERE {
             command.env_remove(name);
         }

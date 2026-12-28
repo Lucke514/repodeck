@@ -31,6 +31,13 @@ const QUIET: [(&str, &str); 7] = [
     ("NO_COLOR", "1"),
 ];
 
+/// Deja un vigilante en el grupo y sigue como el programa que recibe en `$0`, sin entrada. El
+/// vigilante espera que se cierre el pipe, y corta su propio grupo: mientras él exista, ese número
+/// no puede ser de otro, y se va con el grupo. Parte desde un subshell que termina, para no quedar
+/// como hijo del programa.
+const WATCHED: &str = "exec 3<&0; ( { read -r _; kill -9 0; } <&3 >/dev/null 2>&1 & ); \
+                       exec \"$0\" \"$@\" </dev/null 3<&-";
+
 /// Los programas que RepoDeck necesita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -135,23 +142,26 @@ impl Tools {
     ) -> io::Result<Group> {
         let (program, args) = login_shell(&self.shell, script, argv);
         let mut command = Command::new(program);
+        command.args(args).stdin(Stdio::null());
+        spawn(command, prepare)
+    }
+
+    /// Como `start`, pero el grupo también se corta si RepoDeck muere sin cerrarlo. Antes del
+    /// shell de la persona parte un vigilante que lee un pipe de RepoDeck.
+    pub(crate) fn start_watched(
+        &self,
+        script: &str,
+        argv: &[&str],
+        prepare: impl FnOnce(&mut Command),
+    ) -> io::Result<Group> {
+        let (program, args) = login_shell(&self.shell, script, argv);
+        let mut command = Command::new("/bin/sh");
+        // El otro extremo queda en el `Child` del grupo, sin que nadie escriba.
         command
+            .args(["-c", WATCHED, &program])
             .args(args)
-            .envs(QUIET)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        prepare(&mut command);
-        // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
-        // una, y así se puede cortar junto con lo que haya lanzado.
-        // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
-        unsafe {
-            command.pre_exec(|| match libc::setsid() {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(()),
-            });
-        }
-        command.spawn().map(Group)
+            .stdin(Stdio::piped());
+        spawn(command, prepare)
     }
 
     /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
@@ -233,6 +243,24 @@ impl Tools {
     }
 }
 
+fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result<Group> {
+    command
+        .envs(QUIET)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    prepare(&mut command);
+    // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
+    // una, y así se puede cortar junto con lo que haya lanzado.
+    // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
+    unsafe {
+        command.pre_exec(|| match libc::setsid() {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    command.spawn().map(Group)
+}
+
 /// Cómo saber si un programa está y funciona. El `git` de Apple es un señuelo hasta que se instalan
 /// sus herramientas, y llamarlo antes abre un diálogo del sistema.
 fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
@@ -295,10 +323,15 @@ impl Group {
 
     /// Corta el grupo entero. Solo antes de recoger al que lo encabeza.
     pub(crate) fn kill(&self) {
-        if let Ok(pid) = libc::pid_t::try_from(self.0.id()) {
-            // SAFETY: sin recoger al proceso, su número no se ha reutilizado.
-            unsafe { libc::kill(-pid, libc::SIGKILL) };
-        }
+        kill_group(self.0.id());
+    }
+}
+
+/// Corta el grupo que encabeza el proceso `id`, que todavía no se ha recogido.
+pub(crate) fn kill_group(id: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(id) {
+        // SAFETY: sin recoger al proceso, su número no se ha reutilizado.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
     }
 }
 

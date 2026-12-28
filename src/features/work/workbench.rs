@@ -270,7 +270,8 @@ impl Workbench {
             }
             Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
             Action::Nav(NavAction::Select(id))
-            | Action::Checks(ChecksAction::Send(id) | ChecksAction::Review(id)) => self
+            | Action::SendFailures(id)
+            | Action::Checks(ChecksAction::Review(id)) => self
                 .desks
                 .iter()
                 .position(|desk| desk.session(*id).is_some()),
@@ -393,8 +394,6 @@ impl Workbench {
                     desk.view = View::Panel(Box::new(panel));
                 }
             }
-            // Necesita abrir sesiones: llega por `send_failures`.
-            ChecksAction::Send(_) => {}
         }
     }
 
@@ -707,19 +706,19 @@ impl Workbench {
         for desk in &mut self.desks {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
-        self.start_checks(ctx);
+        self.start_checks(ctx, tools);
         tool_failed
     }
 
     /// Ocupa los lugares libres para verificar, por turnos entre los workspaces.
-    fn start_checks(&mut self, ctx: &Context) {
+    fn start_checks(&mut self, ctx: &Context, tools: &Tools) {
         let count = self.desks.len();
         let running: usize = self.desks.iter().map(|desk| desk.checks.running()).sum();
         for _ in running..checks::AT_ONCE {
             let mut order = (0..count).map(|step| (self.next_to_verify + step) % count);
             let started = order.find(|&index| {
                 let desk = &mut self.desks[index];
-                desk.checks.start_next(ctx, &desk.workspace)
+                desk.checks.start_next(ctx, tools, &desk.workspace)
             });
             let Some(index) = started else { return };
             self.next_to_verify = index + 1;

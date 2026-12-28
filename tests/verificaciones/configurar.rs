@@ -451,7 +451,7 @@ fn configurar_la_pregunta_dice_cuantos_comandos_son_y_se_recorre_con_el_teclado(
     let mut ws = Agents::new(&["api"], &[]);
     arrives(&ws, &[("api", &many)]);
     open_section(&mut ws);
-    expect(&mut ws.harness, "Son 60 comandos.");
+    expect(&mut ws.harness, "60 comandos por revisar");
     let list = "Comandos por aceptar en la lista";
     let top = |ws: &Agents| ws.harness.get_by_label("echo 0").rect().top();
     let start = top(&ws);
@@ -570,4 +570,45 @@ fn configurar_con_el_archivo_roto_en_la_ventana_chica_se_llega_a_los_botones() {
     ws.harness.run_steps(10);
     let rect = ws.harness.get_by_label("Volver a leer").rect();
     assert!(rect.bottom() <= 460.0, "{rect:?}");
+}
+
+#[test]
+fn configurar_la_pregunta_cuenta_solo_los_comandos_que_muestra_por_revisar() {
+    let was = [check("A", "a"), check("B", "b"), check("C", "c")];
+    let mut ws = Agents::new(&["api"], &[("api", &was)]);
+    let now = [was[0].clone(), was[1].clone(), check("C", "otro")];
+    arrives(&ws, &[("api", &now)]);
+    open_section(&mut ws);
+    expect(&mut ws.harness, "1 comando por revisar");
+}
+
+#[test]
+fn configurar_la_pregunta_en_la_ventana_chica_se_desplaza_entera_y_deja_los_botones() {
+    let many: Vec<_> = (0..30)
+        .map(|n| check(&format!("C{n}"), &format!("echo {n}")))
+        .collect();
+    let mut ws = Agents::new(&["api"], &[]);
+    arrives(&ws, &[("api", &many)]);
+    open_section(&mut ws);
+    let accept = "Aceptar estos comandos";
+    let long = "Si no aceptas, no corre nada de api y los archivos quedan igual.";
+    let short = "Sin aceptar, no corre nada de api.";
+    expect(&mut ws.harness, long);
+    let top = |ws: &Agents, label: &str| ws.harness.get_by_label(label).rect().top();
+    for (size, moves) in [([1280.0, 800.0], false), ([760.0, 460.0], true)] {
+        ws.harness.set_size(size.into());
+        ws.harness.run_steps(5);
+        assert_eq!(has(&ws.harness, short), moves, "{size:?}");
+        let list = "Comandos por aceptar en la lista";
+        ws.harness.get_by_label(list).focus();
+        ws.harness.run_steps(3);
+        let was = [top(&ws, "Configurar ws"), top(&ws, accept)];
+        ws.harness.key_press(egui::Key::PageDown);
+        ws.harness.run_steps(10);
+        let now = [top(&ws, "Configurar ws"), top(&ws, accept)];
+        assert_eq!(now[0] < was[0], moves, "{size:?}: {was:?} {now:?}");
+        assert_eq!(now[1], was[1], "{size:?}");
+        ws.harness.key_press(egui::Key::Home);
+        ws.harness.run_steps(10);
+    }
 }

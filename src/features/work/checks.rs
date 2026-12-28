@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::Duration;
 
 use eframe::egui::Context;
@@ -21,6 +22,8 @@ use crate::services::tools::Tools;
 
 /// Cuántos repos se verifican a la vez, entre todos los workspaces.
 pub(super) const AT_ONCE: usize = 2;
+/// De cuántos repos se toma la huella a la vez.
+const LOOKS_AT_ONCE: usize = 4;
 /// Cuánto se espera la huella de un repo. Sin ella, cuenta como cambiado.
 const LOOK_LIMIT: Duration = Duration::from_secs(30);
 
@@ -36,16 +39,32 @@ struct Look {
 
 /// Mira los repos de `repos` que declaran verificaciones; con el archivo sin poder leerse, todos,
 /// para no perder lo que cambió. Sin verificaciones no corre ningún programa.
-fn look(accepted: &AcceptedChecks, root: &Path, repos: Vec<(String, PathBuf)>) -> Look {
+fn look(
+    accepted: &AcceptedChecks,
+    tools: &Tools,
+    root: &Path,
+    repos: Vec<(String, PathBuf)>,
+) -> Look {
     let declared = accepted.read(root);
-    let prints = repos
+    let known = declared.as_ref().ok();
+    let repos: Vec<_> = repos
         .into_iter()
         .filter(|(name, path)| {
-            let known = declared.as_ref().ok();
             known.is_none_or(|declared| declared.contains_key(name)) && path.join(".git").exists()
         })
-        .map(|(name, path)| (name, fingerprint::read(&path, LOOK_LIMIT)))
         .collect();
+    let share = repos.len().div_ceil(LOOKS_AT_ONCE).max(1);
+    let prints = thread::scope(|scope| {
+        let read = |(name, path): &(String, PathBuf)| {
+            (name.clone(), fingerprint::read(path, LOOK_LIMIT, tools))
+        };
+        let lookers: Vec<_> = repos
+            .chunks(share)
+            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
+            .collect();
+        let found = lookers.into_iter().map(thread::ScopedJoinHandle::join);
+        found.flat_map(Result::unwrap_or_default).collect()
+    });
     Look { declared, prints }
 }
 
@@ -56,22 +75,31 @@ enum Seen {
 }
 
 impl Seen {
-    fn spawn(ctx: &Context, accepted: &AcceptedChecks, workspace: &Workspace) -> Self {
-        let (accepted, root) = (accepted.clone(), workspace.root.clone());
+    fn spawn(
+        ctx: &Context,
+        accepted: &AcceptedChecks,
+        tools: &Tools,
+        workspace: &Workspace,
+    ) -> Self {
+        let (accepted, tools) = (accepted.clone(), tools.clone());
+        let root = workspace.root.clone();
         let repos = workspace
             .repos
             .iter()
             .map(|repo| (repo.name.clone(), workspace.path_of(repo)))
             .collect();
-        Self::Waiting(Task::spawn(ctx, move || look(&accepted, &root, repos)))
+        let look = move || look(&accepted, &tools, &root, repos);
+        Self::Waiting(Task::spawn(ctx, look))
     }
 
-    fn poll(&mut self) {
-        if let Self::Waiting(task) = self
-            && let Some(look) = task.poll()
-        {
-            *self = Self::Here(look);
-        }
+    /// Responde con la mirada cuando recién llega.
+    fn poll(&mut self) -> Option<&Look> {
+        let Self::Waiting(task) = self else {
+            return None;
+        };
+        let look = task.poll()?;
+        *self = Self::Here(look);
+        self.get()
     }
 
     fn get(&self) -> Option<&Look> {
@@ -166,8 +194,8 @@ struct Job {
     path: PathBuf,
     step: Step,
     report: Report,
-    /// Un agente trabajó ahí en algún momento de la corrida.
-    worked_there: bool,
+    /// Los agentes que trabajaron en algún momento de la corrida, estén donde estén.
+    workers: BTreeSet<u64>,
     /// Se detuvo: queda hasta que no quede nada corriendo.
     cancelled: bool,
 }
@@ -178,8 +206,8 @@ struct Tracked {
     unverified: bool,
     /// Corre aunque haya un resultado que valga.
     forced: bool,
-    /// El contenido cambió mientras corría y había un agente ahí: espera a que no quede ninguno.
-    waits_for_quiet: bool,
+    /// El contenido cambió mientras corría y había agentes trabajando: espera a que terminen.
+    waits_for: BTreeSet<u64>,
     job: Option<Job>,
     /// El último resultado completo.
     last: Option<Report>,
@@ -210,6 +238,12 @@ pub struct Verification {
     repos: BTreeMap<String, Tracked>,
     /// Los repos por verificar, en el orden en que se pidieron.
     queue: VecDeque<String>,
+    /// La última huella que se vio de cada repo.
+    known: BTreeMap<String, String>,
+    /// Los que cambiaron y ya no son del workspace.
+    gone: BTreeSet<String>,
+    /// Cuánto puede tardar cada comando.
+    limit: Duration,
 }
 
 impl Verification {
@@ -221,7 +255,16 @@ impl Verification {
             turns: Vec::new(),
             repos: BTreeMap::new(),
             queue: VecDeque::new(),
+            known: BTreeMap::new(),
+            gone: BTreeSet::new(),
+            limit: check_run::LIMIT,
         }
+    }
+
+    /// Para probar, sin esperar tanto, lo que pasa al acabarse el tiempo.
+    #[doc(hidden)]
+    pub fn set_limit(&mut self, limit: Duration) {
+        self.limit = limit;
     }
 
     pub(super) fn accepted(&self) -> &AcceptedChecks {
@@ -250,11 +293,21 @@ impl Verification {
         }
     }
 
+    /// Deja de verificar lo que ya no es del workspace.
+    pub(super) fn follow(&mut self, workspace: &Workspace) {
+        let is_gone = |name: &&String| !workspace.repos.iter().any(|repo| repo.name == **name);
+        self.gone = self.repos.keys().filter(is_gone).cloned().collect();
+        for name in self.gone.clone() {
+            self.cancel(&name);
+        }
+    }
+
     /// Lo que está haciendo un agente ahora. Abierto sin informar más también abre un turno: puede
     /// estar trabajando.
     pub(super) fn observe(
         &mut self,
         ctx: &Context,
+        tools: &Tools,
         workspace: &Workspace,
         id: u64,
         place: Option<&str>,
@@ -274,6 +327,10 @@ impl Verification {
         let is_working = agent.is_working();
         if is_working && !was_working {
             self.stop_for(id);
+            let jobs = self.repos.values_mut().filter_map(|it| it.job.as_mut());
+            for job in jobs {
+                job.workers.insert(id);
+            }
         }
 
         let open = self
@@ -284,7 +341,7 @@ impl Verification {
         match open {
             None if is_busy => self.turns.push(Turn {
                 agent: id,
-                before: Seen::spawn(ctx, &self.accepted, workspace),
+                before: Seen::spawn(ctx, &self.accepted, tools, workspace),
                 after: None,
                 worked: is_working,
             }),
@@ -300,7 +357,7 @@ impl Verification {
             }
             Some(at) => {
                 let finished = matches!(activity, Activity::Done | Activity::Idle);
-                let after = Seen::spawn(ctx, &self.accepted, workspace);
+                let after = Seen::spawn(ctx, &self.accepted, tools, workspace);
                 self.turns[at].after = Some((finished, after));
             }
         }
@@ -309,9 +366,13 @@ impl Verification {
     /// Recibe lo que llegó de otros hilos y hace avanzar las corridas.
     pub(super) fn poll(&mut self, ctx: &Context, tools: &Tools) {
         for turn in &mut self.turns {
-            turn.before.poll();
-            if let Some((_, after)) = &mut turn.after {
-                after.poll();
+            if let Some(look) = turn.before.poll() {
+                remember(&mut self.known, look);
+            }
+            if let Some((_, after)) = &mut turn.after
+                && let Some(look) = after.poll()
+            {
+                remember(&mut self.known, look);
             }
         }
         let is_complete = |turn: &mut Turn| {
@@ -330,14 +391,12 @@ impl Verification {
             .map(|(name, _)| name.clone())
             .collect();
         for name in running {
-            let there = self.works_in(&name);
             let Some(tracked) = self.repos.get_mut(&name) else {
                 continue;
             };
-            let Some(mut job) = tracked.job.take() else {
+            let Some(job) = tracked.job.take() else {
                 continue;
             };
-            job.worked_there |= there;
             let job = self.advance(ctx, tools, &name, job);
             if let Some(tracked) = self.repos.get_mut(&name) {
                 tracked.job = job;
@@ -390,6 +449,7 @@ impl Verification {
                 return Some(job);
             };
             // Lo aceptado recién leído: es exactamente lo que se corre.
+            remember(&mut self.known, &look);
             let declared = look.declared.as_ref().ok();
             let state = declared.and_then(|declared| declared.get(name)).cloned();
             self.declare(look.declared);
@@ -420,12 +480,12 @@ impl Verification {
             });
             if let Some(Item { check, run }) = next {
                 run.get_or_insert_with(|| {
-                    CheckRun::start(ctx, tools, &job.path, &check.command, check_run::LIMIT)
+                    CheckRun::start(ctx, tools, &job.path, &check.command, self.limit)
                 });
                 return Some(job);
             }
-            let path = job.path.clone();
-            let task = Task::spawn(ctx, move || fingerprint::read(&path, LOOK_LIMIT));
+            let (path, tools) = (job.path.clone(), tools.clone());
+            let task = Task::spawn(ctx, move || fingerprint::read(&path, LOOK_LIMIT, &tools));
             job.step = Step::Closing(task);
         }
         let Step::Closing(task) = &mut job.step else {
@@ -437,8 +497,15 @@ impl Verification {
         let tracked = self.repos.get_mut(name)?;
         let known = job.report.print.is_some();
         let is_same = known && job.report.print == after;
-        tracked.unverified = !is_same && job.worked_there;
-        tracked.waits_for_quiet = tracked.unverified;
+        if let Some(after) = &after {
+            self.known.insert(name.to_owned(), after.clone());
+        }
+        tracked.unverified = !is_same && !job.workers.is_empty();
+        tracked.waits_for = if tracked.unverified {
+            job.workers
+        } else {
+            BTreeSet::new()
+        };
         if tracked.unverified {
             enqueue(&mut self.queue, name);
         } else {
@@ -449,9 +516,13 @@ impl Verification {
         None
     }
 
-    fn works_in(&self, repo: &str) -> bool {
-        let mut agents = self.agents.values();
-        agents.any(|agent| agent.is_working() && agent.is_in(repo))
+    /// Lo que cambió mientras corría espera a quienes trabajaban, y a quien trabaje ahí.
+    fn holds_back(&self, tracked: &Tracked, repo: &str) -> bool {
+        let mut agents = self.agents.iter();
+        !tracked.waits_for.is_empty()
+            && agents.any(|(id, agent)| {
+                agent.is_working() && (agent.is_in(repo) || tracked.waits_for.contains(id))
+            })
     }
 
     /// Si el agente, al trabajar, impide verificar `repo`: lo cambió y, o trabaja ahí, o ningún
@@ -476,7 +547,16 @@ impl Verification {
             .cloned()
             .collect();
         for repo in blocked {
+            // Lo que ya se había pedido sigue pedido si otro lo espera: este puede cortarse.
+            let is_job = |it: &Tracked| it.job.as_ref().is_some_and(|job| !job.cancelled);
+            let was_asked = self.queue.contains(&repo) || self.repos.get(&repo).is_some_and(is_job);
+            let is_awaited = self.agents.iter().any(|(other, agent)| {
+                *other != id && !agent.is_working() && agent.touched.contains(&repo)
+            });
             self.cancel(&repo);
+            if was_asked && is_awaited {
+                enqueue(&mut self.queue, &repo);
+            }
         }
     }
 
@@ -507,16 +587,19 @@ impl Verification {
     }
 
     /// Parte con el primero de la cola que pueda. Responde si había uno.
-    pub(super) fn start_next(&mut self, ctx: &Context, workspace: &Workspace) -> bool {
+    pub(super) fn start_next(
+        &mut self,
+        ctx: &Context,
+        tools: &Tools,
+        workspace: &Workspace,
+    ) -> bool {
         let Ok(declared) = &self.declared else {
             return false;
         };
         let may_start = |name: &String| {
             let tracked = self.repos.get(name);
             matches!(declared.get(name), Some(State::Accepted(_)))
-                && tracked.is_some_and(|it| {
-                    it.job.is_none() && !(it.waits_for_quiet && self.works_in(name))
-                })
+                && tracked.is_some_and(|it| it.job.is_none() && !self.holds_back(it, name))
                 && !self
                     .agents
                     .iter()
@@ -532,16 +615,18 @@ impl Verification {
         let Some(name) = self.queue.remove(at) else {
             return false;
         };
-        let (accepted, root) = (self.accepted.clone(), workspace.root.clone());
+        let (accepted, tools) = (self.accepted.clone(), tools.clone());
+        let root = workspace.root.clone();
         let repos = vec![(name.clone(), path.clone())];
-        let task = Task::spawn(ctx, move || look(&accepted, &root, repos));
-        let worked_there = self.works_in(&name);
+        let task = Task::spawn(ctx, move || look(&accepted, &tools, &root, repos));
+        let working = self.agents.iter().filter(|(_, agent)| agent.is_working());
+        let workers = working.map(|(id, _)| *id).collect();
         if let Some(tracked) = self.repos.get_mut(&name) {
             tracked.job = Some(Job {
                 path,
                 step: Step::Preparing(task),
                 report: Report::default(),
-                worked_there,
+                workers,
                 cancelled: false,
             });
         }
@@ -593,7 +678,10 @@ impl Verification {
         let declared = self.declared.as_ref().ok();
         let touched = touched.into_iter().flatten();
         touched
-            .filter(move |name| declared.is_some_and(|declared| declared.contains_key(*name)))
+            .filter(move |name| {
+                let is_declared = declared.is_some_and(|declared| declared.contains_key(*name));
+                is_declared && !self.gone.contains(*name)
+            })
             .map(String::as_str)
     }
 
@@ -630,7 +718,15 @@ impl Verification {
     /// después del cual no se vio cambiar nada.
     pub fn is_current(&self, repo: &str) -> bool {
         let tracked = self.repos.get(repo);
-        self.running_report(repo).is_some() || tracked.is_some_and(|it| !it.unverified)
+        self.running_report(repo).is_some()
+            || tracked.is_some_and(|it| !it.unverified && !self.is_stale(repo, it))
+    }
+
+    /// Lo último que se vio del repo no es lo que se verificó.
+    fn is_stale(&self, repo: &str, tracked: &Tracked) -> bool {
+        let verified = tracked.last.as_ref().and_then(|last| last.print.as_ref());
+        let known = self.known.get(repo);
+        verified.zip(known).is_some_and(|(was, is)| was != is)
     }
 
     /// Lo que se dice de un agente, por los repos que cambió.
@@ -651,13 +747,15 @@ impl Verification {
             return Summary::Verifying;
         }
         // El resultado que vale para lo que hay, si lo hay.
-        let current = |tracked: &Tracked, state: &State| {
+        let current = |name: &str, tracked: &Tracked, state: &State| {
             let last = tracked.last.as_ref();
-            !tracked.unverified && last.is_some_and(|last| last.is_for(state.checks()))
+            self.is_current(name) && last.is_some_and(|last| last.is_for(state.checks()))
         };
         let failed = repos.iter().find_map(|&(name, tracked, state)| {
             let last = tracked.last.as_ref()?;
-            let at = current(tracked, state).then(|| last.failed()).flatten()?;
+            let at = current(name, tracked, state)
+                .then(|| last.failed())
+                .flatten()?;
             Some(Summary::Failed {
                 // Con el nombre que tiene hoy: no es parte de lo que se ejecuta.
                 check: state.checks()[at].name.clone(),
@@ -669,7 +767,7 @@ impl Verification {
         }
         let missing: Vec<_> = repos
             .iter()
-            .filter(|(_, tracked, state)| !current(tracked, state))
+            .filter(|(name, tracked, state)| !current(name, tracked, state))
             .collect();
         if missing
             .iter()
@@ -682,6 +780,12 @@ impl Verification {
             Summary::Passed
         }
     }
+}
+
+fn remember(known: &mut BTreeMap<String, String>, look: &Look) {
+    let prints = look.prints.iter();
+    let found = prints.filter_map(|(name, print)| Some((name.clone(), print.clone()?)));
+    known.extend(found);
 }
 
 fn enqueue(queue: &mut VecDeque<String>, name: &str) {

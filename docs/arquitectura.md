@@ -66,7 +66,7 @@ reglas o no. `tests/arquitectura.rs` falla si otro archivo usa `Terminal::spawn`
 ## Las verificaciones
 
 Qué hacen está en [Verificaciones de cada repo](verificaciones-agente.md). Cada comando corre sin terminal, en su
-propio grupo de procesos. Para saber si un repo cambió se calcula una huella de su contenido con un índice y unos
+propio grupo de procesos, con un vigilante que lo corta si RepoDeck muere sin cerrarlo. Para saber si un repo cambió se calcula una huella de su contenido con un índice y unos
 objetos de Git en una carpeta temporal.
 
 | Pieza | Dónde |

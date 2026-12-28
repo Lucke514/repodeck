@@ -189,7 +189,7 @@ impl Desk {
                 let seen = [before_change, was_cut.then_some(Activity::Cut), Some(now)];
                 for activity in seen.into_iter().flatten() {
                     self.checks
-                        .observe(ctx, &self.workspace, id, repo, activity);
+                        .observe(ctx, tools, &self.workspace, id, repo, activity);
                 }
             }
             undone |= session
@@ -211,6 +211,7 @@ impl Desk {
             self.specs_in_progress = reading.specs_in_progress;
             self.rules_changed = reading.rules_changed;
             self.checks.declare(reading.checks);
+            self.checks.follow(&self.workspace);
         }
         self.checks.poll(ctx, tools);
         let mut pulled = false;

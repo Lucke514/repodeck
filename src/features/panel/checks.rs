@@ -62,6 +62,12 @@ enum Focus {
     Add(String),
 }
 
+/// Lo que la persona respondió a la pregunta que se le mostró.
+pub struct Answer {
+    accepts: bool,
+    shown: Question,
+}
+
 /// Los comandos de un repo que esperan que alguien los acepte.
 type Question = Vec<(String, Vec<Check>)>;
 
@@ -307,7 +313,8 @@ impl ChecksSection {
             .collect()
     }
 
-    fn asks(&self, repos: &[String]) -> bool {
+    /// Si hay comandos que preguntar ahora.
+    pub fn asks(&self, repos: &[String]) -> bool {
         let pending = self.pending(repos).into_iter();
         let question: Question = pending.map(|(repo, _, new)| (repo, new)).collect();
         !self.is_dirty() && !question.is_empty() && question != self.declined
@@ -318,8 +325,8 @@ impl ChecksSection {
         matches!(self.states, Some(Ok(_))) && !self.asks(repos)
     }
 
-    /// Lo que se ve en lugar de los campos.
-    pub fn notice(&mut self, ui: &mut Ui, repos: &[String]) -> Option<Asked> {
+    /// Lo que se ve en lugar de los campos cuando no se sabe qué se puede correr.
+    pub fn notice(&mut self, ui: &mut Ui) -> Option<Asked> {
         match self.states.as_ref()? {
             Err(Unknown::Failed(err)) => {
                 let title = t!("checks.cannot_read");
@@ -333,7 +340,7 @@ impl ChecksSection {
                 let line = mistake.line;
                 self.broken(ui, line)
             }
-            Ok(_) => self.question(ui, repos),
+            Ok(_) => None,
         }
     }
 
@@ -359,8 +366,9 @@ impl ChecksSection {
         }
     }
 
-    /// La pregunta por los comandos sin aceptar. Se acepta exactamente lo que se dibujó.
-    fn question(&mut self, ui: &mut Ui, repos: &[String]) -> Option<Asked> {
+    /// Los botones fijos de la pregunta, con una nota más corta en una ventana baja. Va antes de
+    /// la lista; lo que responda se atiende con `respond`, ya dibujada.
+    pub fn buttons(&mut self, ui: &mut Ui, repos: &[String], is_short: bool) -> Option<Answer> {
         let pending = self.pending(repos);
         let shown: Question = pending
             .iter()
@@ -377,46 +385,54 @@ impl ChecksSection {
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(wait));
         }
-        let mut note = t!(
-            "checks.reject_note",
-            repos = i18n::list(&visible_names(&pending))
-        )
+        let names = i18n::list(&visible_names(&pending));
+        let mut note = if is_short {
+            t!("checks.reject_note_short", repos = names)
+        } else {
+            t!("checks.reject_note", repos = names)
+        }
         .into_owned();
         if self.changed.is_some() {
             note = format!("{}\n{note}", t!("checks.list_changed"));
         }
         // Sin responder todavía, el teclado queda en «No aceptar».
-        let answer = super::answers(
+        let accepts = super::answers(
             ui,
             "comandos por aceptar",
             Some(note),
             Some(t!("checks.reject").into_owned()),
             (t!("checks.accept").into_owned(), wait == 0.0),
             is_new,
-        );
-        asked_list(ui, &pending);
+        )?;
         // Lo que cambió justo ahora todavía no se ha visto.
-        match answer.filter(|accepted| !accepted || !is_new)? {
-            true => {
-                let accepted = self.accepted.as_ref()?;
-                for (repo, list) in &shown {
-                    if let Err(err) = accepted.accept(&self.root, repo, list) {
-                        return Some(Asked::Failed(err));
-                    }
-                }
-                self.wrote = true;
-                self.forget_question();
-                // El teclado sigue en los campos del primero que se aceptó.
-                self.focus = shown.first().map(|(repo, _)| Focus::Add(repo.clone()));
-                self.refresh();
-                None
-            }
-            false => {
-                self.declined = shown;
-                self.forget_question();
-                Some(Asked::Declined)
+        (!accepts || !is_new).then_some(Answer { accepts, shown })
+    }
+
+    /// Acepta exactamente lo que se dibujó, o anota que no se quiso.
+    pub fn respond(&mut self, answer: Answer) -> Option<Asked> {
+        let Answer { accepts, shown } = answer;
+        if !accepts {
+            self.declined = shown;
+            self.forget_question();
+            return Some(Asked::Declined);
+        }
+        let accepted = self.accepted.as_ref()?;
+        for (repo, list) in &shown {
+            if let Err(err) = accepted.accept(&self.root, repo, list) {
+                return Some(Asked::Failed(err));
             }
         }
+        self.wrote = true;
+        self.forget_question();
+        // El teclado sigue en los campos del primero que se aceptó.
+        self.focus = shown.first().map(|(repo, _)| Focus::Add(repo.clone()));
+        self.refresh();
+        None
+    }
+
+    /// Lo que se pregunta.
+    pub fn list(&self, ui: &mut Ui, repos: &[String]) {
+        asked_list(ui, &self.pending(repos));
     }
 
     fn forget_question(&mut self) {
@@ -643,34 +659,28 @@ fn visible_names(pending: &[Pending]) -> Vec<String> {
     names.collect()
 }
 
-/// Lo que se pregunta, desplazable también con el teclado.
 fn asked_list(ui: &mut Ui, pending: &[Pending]) {
-    let area = ui.available_rect_before_wrap();
-    let id = egui::Id::unique("lista por aceptar");
-    let (focus, delta) = style::scroll_keys(ui, id, area, &t!("checks.to_accept_list"));
-    super::scroll(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 6.0;
-        style::heading(ui, t!("checks.to_accept"));
-        ui.label(style::strong(t!("checks.warning")));
-        let count: usize = pending.iter().map(|(.., new)| new.len()).sum();
-        let key = if count == 1 { "one" } else { "other" };
-        ui.label(t!(format!("checks.count.{key}"), count = count));
-        let names = visible_names(pending);
-        let key = if names.len() == 1 { "one" } else { "other" };
-        ui.label(t!(
-            format!("checks.until_then.{key}"),
-            repos = i18n::list(&names)
-        ));
+    ui.spacing_mut().item_spacing.y = 6.0;
+    style::heading(ui, t!("checks.to_accept"));
+    ui.label(style::strong(t!("checks.warning")));
+    let changes: Vec<_> = pending
+        .iter()
+        .map(|(repo, accepted, new)| (repo, checks::changes(accepted, new)))
+        .collect();
+    let count: usize = changes.iter().map(|(_, lines)| lines.len()).sum();
+    let key = if count == 1 { "one" } else { "other" };
+    ui.label(t!(format!("checks.count.{key}"), count = count));
+    let names = visible_names(pending);
+    let key = if names.len() == 1 { "one" } else { "other" };
+    ui.label(t!(
+        format!("checks.until_then.{key}"),
+        repos = i18n::list(&names)
+    ));
+    ui.add_space(8.0);
+    for (repo, lines) in &changes {
+        asked_card(ui, repo, lines);
         ui.add_space(8.0);
-        for (repo, accepted, new) in pending {
-            asked_card(ui, repo, &checks::changes(accepted, new));
-            ui.add_space(8.0);
-        }
-        if delta != 0.0 {
-            ui.scroll_with_delta(vec2(0.0, delta));
-        }
-    });
-    style::focus_ring(ui, area, &focus);
+    }
 }
 
 /// La tarjeta de un repo en la pregunta.

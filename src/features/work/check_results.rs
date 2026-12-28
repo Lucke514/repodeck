@@ -183,8 +183,7 @@ impl Entry<'_> {
     }
 
     fn has_failed(&self) -> bool {
-        self.end()
-            .is_some_and(|end| ending(end).is_some_and(|it| it != Ending::Code(0)))
+        self.end().is_some_and(|end| ending(end) != Ending::Code(0))
     }
 
     fn is_running(&self) -> bool {
@@ -209,7 +208,6 @@ impl Entry<'_> {
             Standing::Ran(run) => {
                 let (key, took) = match run.finished() {
                     None => ("checks.item.running", run.elapsed()),
-                    Some(done) if done.end == End::Stopped => ("checks.item.stopped", done.took),
                     Some(done) if done.end == End::Exited(0) => ("checks.item.passed", done.took),
                     Some(done) => ("checks.item.failed", done.took),
                 };
@@ -220,13 +218,13 @@ impl Entry<'_> {
     }
 }
 
-fn ending(end: &End) -> Option<Ending> {
+fn ending(end: &End) -> Ending {
     match end {
-        End::Exited(code) => Some(Ending::Code(*code)),
-        End::Signaled(signal) => Some(Ending::Signal(*signal)),
-        End::TimedOut => Some(Ending::TimedOut),
-        End::NotStarted(_) => Some(Ending::NotStarted),
-        End::Stopped => None,
+        End::Exited(code) => Ending::Code(*code),
+        End::Signaled(signal) => Ending::Signal(*signal),
+        End::TimedOut => Ending::TimedOut,
+        // Una detenida no se muestra: su corrida se suelta sin ser el resultado.
+        End::NotStarted(_) | End::Stopped => Ending::NotStarted,
     }
 }
 
@@ -368,7 +366,7 @@ fn failures_message(checks: &Verification, entries: &[Entry<'_>]) -> String {
                 End::NotStarted(said) => said.clone(),
                 _ => run.log().text,
             };
-            Some((entry, ending(end)?, output))
+            Some((entry, ending(end), output))
         })
         .collect();
     let failures: Vec<_> = failed
@@ -611,7 +609,7 @@ fn header(
             if let Some(blocked) = &send {
                 let text = t!("checks.send_to_agent");
                 if style::primary(ui, blocked.is_none(), text).clicked() {
-                    actions.push(Action::Checks(ChecksAction::Send(id)));
+                    actions.push(Action::SendFailures(id));
                 }
             }
         },
@@ -623,7 +621,7 @@ fn header(
             let count = current_failures(checks, entries).len();
             let key = if count == 1 { "one" } else { "other" };
             let sending = t!(format!("checks.sending.{key}"), count = count);
-            said.extend([sending.into_owned(), t!("checks.send.hint").into_owned()]);
+            said.push(sending.into_owned());
         }
         Some(Some(why)) => said.push(why.clone()),
         None => {}
@@ -789,18 +787,15 @@ fn status(ui: &mut Ui, run: &CheckRun) {
     };
     let took = dates::duration(finished.took.as_secs());
     match ending(&finished.end) {
-        Some(Ending::Code(0)) => {
+        Ending::Code(0) => {
             ui.colored_label(colors().ok, t!("checks.item.passed", took = took));
         }
-        Some(Ending::TimedOut) => {
+        Ending::TimedOut => {
             ui.colored_label(colors().error, Ending::TimedOut.words());
         }
-        Some(ending) => {
+        ending => {
             ui.colored_label(colors().error, ending.words());
             ui.label(t!("checks.took", took = took));
-        }
-        None => {
-            ui.label(t!("checks.item.stopped", took = took));
         }
     }
 }

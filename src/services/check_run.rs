@@ -9,13 +9,13 @@ use std::path::Path;
 use std::process::ExitStatus;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 
 use crate::services::guard;
-use crate::services::tools::{Group, MARK, Tools, after_mark};
+use crate::services::tools::{Group, MARK, Tools, after_mark, kill_group};
 
 /// Cuánto puede tardar un comando.
 pub const LIMIT: Duration = Duration::from_secs(10 * 60);
@@ -62,6 +62,8 @@ pub struct Log {
 struct Shared {
     tail: Mutex<Tail>,
     stop: AtomicBool,
+    /// El grupo del comando, mientras su número siga siendo suyo.
+    group: Mutex<Option<u32>>,
     finished: OnceLock<Finished>,
 }
 
@@ -71,7 +73,6 @@ pub struct CheckRun {
     serial: u64,
     started: Instant,
     shared: Arc<Shared>,
-    worker: Option<JoinHandle<()>>,
 }
 
 impl CheckRun {
@@ -80,7 +81,7 @@ impl CheckRun {
         static SERIAL: AtomicU64 = AtomicU64::new(0);
         let shared = Arc::new(Shared::default());
         let started = Instant::now();
-        let worker = {
+        {
             let (ctx, tools, shared) = (ctx.clone(), tools.clone(), shared.clone());
             let (cwd, command) = (cwd.to_owned(), command.to_owned());
             thread::spawn(move || {
@@ -88,13 +89,12 @@ impl CheckRun {
                 let took = started.elapsed();
                 let _ = shared.finished.set(Finished { end, took });
                 ctx.request_repaint();
-            })
-        };
+            });
+        }
         Self {
             serial: SERIAL.fetch_add(1, Ordering::Relaxed),
             started,
             shared,
-            worker: Some(worker),
         }
     }
 
@@ -124,11 +124,12 @@ impl CheckRun {
 }
 
 impl Drop for CheckRun {
-    /// Espera a que no quede nada: al cerrar la app, el hilo no alcanzaría a cortar el grupo.
+    /// No espera, para no detener la ventana. El grupo se corta aquí mismo, porque al cerrar la
+    /// app el hilo puede no alcanzar; lo demás lo hace el hilo.
     fn drop(&mut self) {
         self.stop();
-        if let Some(worker) = self.worker.take() {
-            let _ = worker.join();
+        if let Some(group) = *self.shared.group.lock().unwrap() {
+            kill_group(group);
         }
     }
 }
@@ -145,6 +146,7 @@ fn run(
         Ok(started) => started,
         Err(err) => return End::NotStarted(err.to_string()),
     };
+    *shared.group.lock().unwrap() = Some(group.0.id());
     let mut output = Output::default();
     let interrupted = loop {
         if pipes.read(STEP, &mut output, shared) {
@@ -166,6 +168,8 @@ fn run(
             break;
         }
     }
+    // Recogido, su número puede pasar a ser de otro.
+    *shared.group.lock().unwrap() = None;
     let status = group.0.wait();
     match (interrupted, status) {
         (Some(end), _) => end,
@@ -196,7 +200,7 @@ fn start(tools: &Tools, cwd: &Path, command: &str) -> io::Result<(Group, Pipes)>
     let enter = "cd \"$1\" && exec /bin/sh -c \"$2\"";
     let argv = ["/bin/sh", "-c", enter, "sh", cwd, command];
     // Como una terminal, el shell parte en la carpeta: hay perfiles que eligen ahí las versiones.
-    let mut group = tools.start(&script, &argv, |shell| {
+    let mut group = tools.start_watched(&script, &argv, |shell| {
         shell.current_dir(cwd);
         guard::unhook(shell);
     })?;

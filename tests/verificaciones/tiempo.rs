@@ -66,6 +66,40 @@ fn tiempo_de_la_huella() {
     report("con un repo de 1000 archivos dentro", measure());
 }
 
+#[test]
+#[ignore = "mide tiempos: cargo test --release --test verificaciones tiempo -- --ignored --nocapture"]
+fn tiempo_de_la_huella_inicial_con_20_repos() {
+    let names: Vec<String> = (0..20).map(|n| format!("r{n}")).collect();
+    let repos: Vec<&str> = names.iter().map(String::as_str).collect();
+    let checks = [counted("Pruebas")];
+    let declared: Vec<(&str, &[Check])> = repos.iter().map(|repo| (*repo, &checks[..])).collect();
+    let mut ws = Agents::new(&repos, &declared);
+    for repo in &repos {
+        let repo = ws.root.join(repo);
+        identify(&repo);
+        fill(&repo, 1000);
+        commit_all(&repo);
+    }
+    ws.start("Todo", None);
+    let mut times = Vec::new();
+    for _ in 0..ROUNDS {
+        ws.setup.order("ws", "trabaja");
+        // Desde que se pide hasta que llega: el turno recién abierto todavía no la tiene.
+        while !ws.verification().is_looking() {
+            ws.harness.step();
+        }
+        let start = Instant::now();
+        while ws.verification().is_looking() {
+            ws.harness.step();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        times.push(start.elapsed());
+        ws.end("ws", "Todo", "termina");
+    }
+    println!("huella inicial de 20 repos de 1000 archivos, {ROUNDS} veces");
+    report("sin cambios", times);
+}
+
 /// La memoria del proceso según Linux, en KiB. En otro sistema no se sabe.
 fn memory(field: &str) -> Option<u64> {
     let status = fs::read_to_string("/proc/self/status").ok()?;

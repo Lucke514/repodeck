@@ -89,13 +89,14 @@ verificaciones. Lo que tú cambies mientras el agente trabaja también cuenta.
 - Si el contenido es igual al de la última verificación, no corren de nuevo y vale ese resultado.
 - Si el agente vuelve a trabajar, por lo general se detienen las de los repos que cambió, y corren cuando termina.
   Una detenida no cuenta como fallo.
-- Si un agente trabajaba en el repo y el contenido cambió durante la verificación, se verifica de nuevo.
+- Si el contenido cambió durante la verificación mientras trabajaba un agente del workspace, esté en el repo que
+  esté, el resultado no vale y se verifica de nuevo cuando termine.
 
 No corren solas:
 
 - si el agente solo respondió y no cambió nada;
 - si el agente se cortó o se cerró antes de terminar;
-- si los cambios los hiciste tú, sin un agente trabajando;
+- si los cambios los hiciste tú, hasta que un agente termine otro turno;
 - en terminales y scripts;
 - en un repo sin aceptar, sin clonar o fuera del workspace.
 
@@ -144,14 +145,22 @@ RepoDeck nunca lo envía solo. El botón se apaga, y dice por qué, cuando:
 - **10 minutos por comando.** Después se detiene y cuenta como fallo.
 - **Dos repos a la vez**, entre todos los workspaces. Los comandos de un mismo repo corren uno tras otro.
 - **Los resultados no se guardan.** Se pierden al cerrar RepoDeck o el workspace, y ahí se detiene lo que corría.
-- **Procesos separados.** Al detener o terminar, se corta el grupo del comando. Un proceso que se separa de su
-  grupo puede quedar corriendo.
+- **Procesos separados.** Al detener o terminar, se corta el grupo del comando, también si RepoDeck muere sin
+  cerrar. Un proceso que se separa de su grupo puede quedar corriendo.
 - **Filtros de Git.** Para saber si un repo cambió, RepoDeck no toca el repo, pero los filtros como Git LFS sí
   corren y pueden escribir lo suyo.
 - **Sin reglas de commits.** Los comandos no llevan las [reglas de commits](reglas-commits.md) de RepoDeck, porque
   muchas pruebas crean repos.
 - **Un fallo no bloquea la subida.** Solo se avisa.
-- **Cambios tuyos entre turnos.** No se detectan: el resultado anterior sigue a la vista.
+- **Cambios tuyos entre turnos.** No corren nada. RepoDeck los ve cuando un agente empieza otro turno: ahí el
+  resultado anterior deja de valer. Con **Verificar ahora** se comprueban.
+- **Al empezar un turno**, RepoDeck mira los repos en una fracción de segundo. Lo que el agente alcance a cambiar
+  antes de esa mirada no cuenta como cambio.
+- **Otros worktrees.** Un worktree del mismo repo que esté dentro de él no cuenta, porque los comandos corren en la
+  carpeta principal: lo que un agente cambie ahí no se verifica.
+- **Carpetas temporales.** Para saber si un repo cambió, los archivos nuevos que Git no ignora se copian a una
+  carpeta temporal, que se borra al terminar. Si RepoDeck muere a mitad, queda ahí: conviene ignorar los archivos
+  grandes.
 - **Lo aceptado no está protegido.** Se guarda en `accepted-checks.json`, en
   [los datos de la app](inicio.md#tus-datos). Cualquier programa con tus permisos puede cambiarlo, también un
   agente.
