@@ -107,6 +107,7 @@
     "configure": "Configurar",
     "in_progress": "%{count} en proceso",
     "rules_changed": "Las reglas cambiaron",
+    "checks_stopped": "Verificaciones detenidas",
     "to_accept": "Comandos por aceptar"
   },
   "add_repo": {

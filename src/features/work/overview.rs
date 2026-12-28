@@ -58,10 +58,15 @@ pub fn waiting(desks: &[Desk]) -> usize {
 }
 
 pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
-    let agents: Vec<_> = desks
+    let mut agents: Vec<_> = desks
         .iter()
         .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)))
-        .filter_map(|(desk, session)| Some((desk, session, session.agent()?)))
+        .filter_map(|(desk, session)| {
+            let agent = session.agent()?;
+            let group = Group::of(session.activity());
+            let buttons = buttons(desk, session, agent, group);
+            Some((desk, session, agent, group, buttons))
+        })
         .collect();
     let frame = egui::Frame::new().inner_margin(24);
     egui::ScrollArea::vertical()
@@ -73,10 +78,16 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
                 if agents.is_empty() {
                     ui.label(t!("overview.none"));
                 }
+                // El mismo para todas las filas: así las columnas quedan alineadas.
+                let widths = agents.iter().map(|(.., buttons)| {
+                    let names: Vec<_> = buttons.iter().map(|button| &*button.text).collect();
+                    style::width_of(ui, &names)
+                });
+                let room = widths.fold(0.0, f32::max);
                 for group in Group::ALL {
                     let rows: Vec<_> = agents
-                        .iter()
-                        .filter(|(_, session, _)| Group::of(session.activity()) == group)
+                        .iter_mut()
+                        .filter(|(.., of, _)| *of == group)
                         .collect();
                     if rows.is_empty() {
                         continue;
@@ -85,13 +96,16 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
                     let title = RichText::new(group.title()).size(18.0);
                     ui.label(title.color(colors().strong));
                     table(ui, |ui| {
-                        for (index, (desk, session, agent)) in rows.into_iter().enumerate() {
+                        for (index, (desk, session, agent, _, buttons)) in
+                            rows.into_iter().enumerate()
+                        {
                             if index > 0 {
                                 let (_, rect) = ui.allocate_space(vec2(ui.available_width(), 1.0));
                                 ui.painter().rect_filled(rect, 0.0, colors().line);
                             }
                             ui.push_id(session.id, |ui| {
-                                row(ui, desk, session, agent, group, actions);
+                                let buttons = std::mem::take(buttons);
+                                row(ui, desk, session, agent, group, (buttons, room), actions);
                             });
                         }
                     });
@@ -147,13 +161,11 @@ fn row(
     session: &Session,
     agent: &AgentSession,
     group: Group,
+    (mut buttons, room): (Vec<Button>, f32),
     actions: &mut Vec<Action>,
 ) {
     let margin = egui::Margin::symmetric(16, 12);
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-        let mut buttons = buttons(desk, session, agent, group);
-        let names: Vec<_> = buttons.iter().map(|button| &*button.text).collect();
-        let room = style::width_of(ui, &names);
         // Sin lugar para el título al lado, los botones van debajo.
         let others = PLACE_WIDTH + SINCE_WIDTH + 40.0;
         let is_narrow = ui.available_width() - room - others < TITLE_WIDTH;
@@ -162,7 +174,12 @@ fn row(
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if !is_narrow {
-                put(ui, session, std::mem::take(&mut buttons), actions);
+                let buttons = std::mem::take(&mut buttons);
+                let size = vec2(room, 40.0);
+                ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+                    ui.set_width(room);
+                    put(ui, session, buttons, actions);
+                });
                 ui.add_space(8.0);
             }
             let since = Instant::now().duration_since(session.since).as_secs();

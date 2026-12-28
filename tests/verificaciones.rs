@@ -5,6 +5,8 @@ mod comun;
 mod configurar;
 #[path = "verificaciones/resultados.rs"]
 mod resultados;
+#[path = "verificaciones/tiempo.rs"]
+mod tiempo;
 
 use std::collections::BTreeMap;
 use std::fs;

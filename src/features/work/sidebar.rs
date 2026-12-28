@@ -76,8 +76,14 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         let state = desk.checks.declared(&repo.name);
         matches!(state, Some(State::Pending { .. }))
     };
-    if desk.workspace.repos.iter().any(is_pending) {
-        let title = t!("sidebar.to_accept");
+    // Sin poder leer lo declarado o lo aceptado, nada corre; si se puede, puede faltar aceptar.
+    let checks_notice = if desk.checks.unknown().is_some() {
+        Some(t!("sidebar.checks_stopped"))
+    } else {
+        let pending = desk.workspace.repos.iter().any(is_pending);
+        pending.then(|| t!("sidebar.to_accept"))
+    };
+    if let Some(title) = checks_notice {
         let review = t!("panel.review");
         let row = menu_row(ui, style::warning, &title, colors().strong, &review, false);
         if row.clicked() {

@@ -302,3 +302,23 @@ fn configurar_dejar_la_del_archivo_descarta_lo_editado() {
     expect(&mut ws.harness, "Cambió fuera de Configurar");
     assert_eq!(declared(&ws), repos(&[("api", &other)]));
 }
+
+#[test]
+fn configurar_sin_poder_leer_lo_declarado_o_lo_aceptado_la_barra_lo_avisa() {
+    const STOPPED: &str = "Verificaciones detenidas. Revisar";
+    let pruebas = [counted("Pruebas")];
+    for broken in [true, false] {
+        let mut ws = Agents::new(&["api"], &[("api", &pruebas)]);
+        ws.harness.run_steps(5);
+        assert!(!has(&ws.harness, STOPPED));
+        if broken {
+            ws.write(checks::PATH, "{");
+        } else {
+            let accepted = AcceptedChecks::new(ws.setup.computer.path("datos"));
+            fs::write(accepted.path(), "{").unwrap();
+        }
+        // Lo ve al releer el workspace, sin que nadie toque nada.
+        click(&mut ws.harness, STOPPED);
+        expect(&mut ws.harness, "No pudimos leer las verificaciones");
+    }
+}

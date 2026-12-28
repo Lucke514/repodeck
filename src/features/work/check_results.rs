@@ -390,7 +390,7 @@ fn wrapped(mut line: &str) -> Vec<String> {
 /// La pantalla de resultados de un agente.
 #[derive(Default)]
 pub struct Results {
-    /// La que eligió la persona, por su repo y su lugar.
+    /// La que se ve, por su repo y su lugar: con la que abrió o la que eligió la persona.
     selected: Option<(String, usize)>,
     output: Option<Output>,
 }
@@ -435,11 +435,12 @@ impl Results {
             let is_it = |entry: &Entry<'_>| entry.repo == repo && entry.at == *at;
             entries.iter().position(is_it)
         });
-        // Sin elegir: la que corre o, sin ninguna, la que falló.
+        // Al abrir: la que falló, la que corre o la primera. Después no cambia sola.
         let chosen = chosen
-            .or_else(|| entries.iter().position(Entry::is_running))
             .or_else(|| entries.iter().position(Entry::has_failed))
+            .or_else(|| entries.iter().position(Entry::is_running))
             .unwrap_or(0);
+        let mut selected = chosen;
         let height = ui.available_height().max(160.0);
         let width = if ui.available_width() >= 880.0 {
             280.0
@@ -450,16 +451,15 @@ impl Results {
             ui.spacing_mut().item_spacing.x = 16.0;
             ui.allocate_ui_with_layout(vec2(width, height), Layout::top_down(Align::Min), |ui| {
                 ui.set_width(width);
-                if let Some(at) = list(ui, entries, chosen) {
-                    let entry = &entries[at];
-                    self.selected = Some((entry.repo.to_owned(), entry.at));
-                }
+                selected = list(ui, entries, chosen).unwrap_or(chosen);
             });
             let room = vec2(ui.available_width(), height);
             ui.allocate_ui_with_layout(room, Layout::top_down(Align::Min), |ui| {
                 self.detail(ui, checks, id, &entries[chosen], actions);
             });
         });
+        let entry = &entries[selected];
+        self.selected = Some((entry.repo.to_owned(), entry.at));
     }
 
     fn detail(

@@ -18,6 +18,7 @@ const MONEDA: &str = "Moneda en los pedidos";
 const NPM: &str = r#"
 case "$(basename "$PWD") $*" in
 "api test")
+    [ -e ../pasa ] && exit 0
     for i in $(seq 1 40); do echo "  PASS  src/modulo$i/servicio.spec.ts"; done
     cat <<'FIN'
   FAIL  src/pedidos/pedido.controller.spec.ts
@@ -263,6 +264,8 @@ fn checks_failed_and_running() {
     running.declare(&declared);
     running.accept(&declared);
     running.hold("freno");
+    // Como en el tablero: las pruebas ya pasaron y corre la que sigue.
+    running.hold("pasa");
     let mut screen = results(&running, &["api/nuevo.ts"]);
     shot(&mut screen, "VerifCorriendo", "Linting src/pedidos");
     fs::remove_file(running.design.root.join("freno")).unwrap();
@@ -324,7 +327,8 @@ fn checks_special_cases() {
     fs::write(broken, text).unwrap();
     click(&mut screen, "mi-workspace");
     screen.event(egui::Event::PointerGone);
-    configure(&mut screen);
+    // La barra lateral lo avisa al releer el workspace, y lleva a la sección.
+    click(&mut screen, "Verificaciones detenidas. Revisar");
     shot(
         &mut screen,
         "VerifAvisosArchivo",
