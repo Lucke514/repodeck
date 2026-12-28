@@ -4,7 +4,7 @@
 
 > Last updated: 2026-12-28
 
-La etapa 4 de la [hoja de ruta](../../../docs/hoja-de-ruta.md), repartida según las tres propuestas dibujadas en Claude Design, página «Propuestas»: A (avisos), B (paleta) y C (revisión). El reparto y el orden esperan la aprobación de Lucas. El punto «Aspecto» de esa etapa no tiene tableros y queda fuera.
+La etapa 4 de la [hoja de ruta](../../../docs/hoja-de-ruta.md), repartida según las tres propuestas dibujadas en Claude Design, página «Propuestas»: A (avisos), B (paleta) y C (revisión). Lucas pidió implementar las tres el 2026-12-28. El punto «Aspecto» de esa etapa no tiene tableros y queda fuera.
 
 | Slug | Responsibility | Depends-on | Rank | Status |
 |---|---|---|---|---|
