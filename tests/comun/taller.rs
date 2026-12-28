@@ -43,6 +43,7 @@ while :; do
         dice) echo "$rest" ;;
         menu) clear; printf '%s\n' "$rest" ' ❯ 1. Yes' '   2. No' ;;
         limpia) clear; box ;;
+        tapa) clear; echo "$rest" ;;
         escribe) clear; box "$rest" ;;
         ejemplo) clear; box "\\033[7mT\\033[0;2mry \"$rest\"\\033[0m" ;;
         avisa) { /usr/bin/curl -s -H "authorization: Bearer $REPODECK_KEY" -d "$rest" "$url" > ROOT/respuesta-$here.tmp
