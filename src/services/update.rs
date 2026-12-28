@@ -535,7 +535,7 @@ fn lock(path: &Path) -> Result<File, TryLockError> {
     Ok(file)
 }
 
-/// La llave pública, en hexadecimal. Vacía mientras el proyecto no tenga una.
+/// La llave pública, escrita en hexadecimal. Sin sus 64 cifras, no hay llave.
 fn parse_key(text: &str) -> Option<VerifyingKey> {
     let text = text.trim();
     if text.len() != 64 || !text.is_ascii() {

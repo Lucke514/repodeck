@@ -22,7 +22,8 @@ eframe, `ui`, `features` o `app`; si `services/` o `ui/` usan `features` o `app`
 
 `services::agent::claude`, lo propio de Claude Code, solo se ve dentro de `services/`: desde una pantalla no
 compila. Las pantallas usan la sesión común de `services::agent`. El asistente que redacta borradores de
-`.claude/` recibe lo que necesita de `services/draft_session.rs`.
+`.claude/` recibe lo que necesita de `services/draft_session.rs`. La excepción es `ClaudeLaunch`, público para
+`tests/claude_real.rs`: la prueba lo prohíbe en `ui/`, `features/` y `app/`.
 
 Hay dos excepciones a la flecha, que la prueba no prohíbe:
 
