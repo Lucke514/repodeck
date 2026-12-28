@@ -30,14 +30,14 @@ T1, T2 y T3 no tocan `src/`. El resto parte con `feat/verificaciones-agente` en 
 
 ## T3 — Dibujar las pantallas en Claude Design
 
-- [ ] Done
-- **Owner**: claude/project-thread-w8gq60, desde 2026-12-28
+- [x] Done
+- **Owner**: —
 - **Component**: C7, C8, C9 · **Implements**: R3, R4, R9, R10, R11, E1, E2, E3, E4, E5
 - **Files**: el diseño de RepoDeck en Claude Design
 - **Do**: Dibujar en «Propuestas»: «Nuevo agente» con la recomendación y su motivo, el aviso de `CLAUDE.md`, un agente que no está listo y ninguno listo; «Agentes» en Ajustes con sus cinco estados; la bienvenida; la fila y las conversaciones con su agente; y lo que necesita Claude Code.
 - **Acceptance**: El usuario aprueba los tableros. Sin esa aprobación no parten T11, T12, T13 ni T14.
 - **Verify**: aprobación del usuario, anotada en Decisions
-- **Notes**: —
+- **Notes**: tableros `Agentes*` en «Propuestas», F1 a F8, en español e inglés. El inicio del workspace también recomienda y deja elegir el agente. Clean-code: 0 hits · close calls: none
 
 ## T4 — Guardar conversaciones de cualquier agente sin perder ninguna
 
