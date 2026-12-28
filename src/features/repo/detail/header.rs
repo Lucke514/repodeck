@@ -51,7 +51,7 @@ fn title(ui: &mut Ui, view: &RepoView, name: &str, host: &Host<'_>) {
         .on_hover_text(host.url);
     let Some(review) = view.found() else {
         if view.review.is_none() {
-            ui.label(t!("repo.reading"));
+            style::waiting(ui, t!("repo.reading"));
         }
         return;
     };

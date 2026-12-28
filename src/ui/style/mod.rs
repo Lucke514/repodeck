@@ -23,8 +23,8 @@ pub use inputs::{
     small_choices, switch,
 };
 pub use marks::{
-    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, warning,
-    warning_icon,
+    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, waiting,
+    warning, warning_icon, working_icon,
 };
 pub use text::{brief, code, heading, line, message, strong, title, warned};
 
