@@ -121,7 +121,8 @@ vale y no vuelve a correr solo. Ese aviso también sale si fuiste tú quien camb
 
 En los resultados, pulsa **Enviar al agente**. Recibe, en un solo mensaje, todos los fallos vigentes: repo,
 nombre, comando, cómo terminó y el final de la salida. Entre todos se envían como máximo 200 líneas o 16 KB de
-salida. Con eso parte a trabajar. Si su sesión estaba cerrada, retoma la conversación.
+salida. Con eso parte a trabajar. Si su sesión estaba cerrada, retoma la conversación. En el mensaje, cada `@`
+que no sigue a una letra o un número lleva `\` delante, para que el agente no adjunte archivos.
 
 RepoDeck nunca lo envía solo. El botón espera si el agente trabaja o espera una respuesta, o si quedan
 verificaciones corriendo. Si el repo cambió después del resultado, pide verificar de nuevo.
