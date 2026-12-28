@@ -1149,5 +1149,33 @@
   "number": {
     "thousands": ",",
     "decimal": "."
+  },
+  "hook": {
+    "commit": "RepoDeck did not create the commit: %{why}",
+    "push": "RepoDeck did not push anything: %{why}",
+    "format": "the message is not written as type: description.\n\nYour message:  %{subject}\nTypes:         %{types}\nExample:       %{kind}: add the total to orders",
+    "too_many": "it has %{files} files and the maximum is %{max}.\nSplit it into smaller commits.",
+    "protected": "the branch %{branch} is protected.\nMove your work to another branch with git switch -c <name> and commit there.",
+    "empty": "without the agent's signature, the message is empty.\nWrite a message that says what changes.",
+    "unreadable": "it cannot read the rules.\n%{file} has an error on line %{line}. Fix it and try again.",
+    "cannot_check": "it could not check the rules.\nReopen the terminal from RepoDeck. Detail: %{err}",
+    "moved": "it cannot check the rules because the app is no longer where it was.\nReopen the terminal from RepoDeck.",
+    "unknown_event": "this hook is not known",
+    "no_answer": "Git did not answer in time",
+    "not_followed": "the rules are not met.",
+    "protected_destination": "The branch %{branch} is protected: push to another branch and open a pull request.",
+    "protected_deletion": "The branch %{branch} is protected: it cannot be deleted.",
+    "commit_line": "  %{hash} %{subject}: %{why}",
+    "more": {
+      "one": "  and %{count} more commit",
+      "other": "  and %{count} more commits"
+    },
+    "line_format": "the message is not written as type: description",
+    "line_types": "Types: %{types}",
+    "line_too_many": "it has %{files} files and the maximum is %{max}",
+    "line_signature": "it has an agent's signature",
+    "line_unsquashed": "it is not squashed into its commit yet",
+    "line_empty": "without the agent's signature, the message is empty",
+    "fix": "Fix those commits and push again."
   }
 }

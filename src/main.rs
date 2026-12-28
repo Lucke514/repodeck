@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use eframe::egui;
 use repodeck::app::App;
+use repodeck::services::git_hook;
 use repodeck::services::update::{self, Channel, Reopen};
 
 /// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
@@ -16,6 +17,11 @@ const NESTED_SESSION_VARS: [&str; 4] = [
 const ICON: &[u8] = include_bytes!("../packaging/repodeck.png");
 
 fn main() -> eframe::Result {
+    // Git llama a este programa como hook: revisa y termina, sin abrir nada.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_some_and(|arg| arg == "hook") {
+        std::process::exit(git_hook::run(&args.collect::<Vec<_>>()));
+    }
     for name in NESTED_SESSION_VARS {
         // SAFETY: todavía no se ha creado ningún otro hilo.
         unsafe { std::env::remove_var(name) };

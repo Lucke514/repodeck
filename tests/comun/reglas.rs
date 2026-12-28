@@ -6,6 +6,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use repodeck::core::i18n;
+use repodeck::core::rules::file;
+use repodeck::services::accepted_rules::AcceptedRules;
+use repodeck::services::guard;
+
 use super::{git, origin};
 
 /// Los que RepoDeck agrega.
@@ -133,5 +138,144 @@ impl Hooked {
     /// Lo que recibió `who` en `pre-push`.
     pub fn received(&self, who: &str) -> String {
         fs::read_to_string(self.dir.path().join(format!("{who}.entrada"))).unwrap()
+    }
+}
+
+/// Un workspace con los repos `api` y `web`, sus remotos y las variables que arma RepoDeck. Las
+/// carpetas llevan espacios y comillas, como pueden llevarlos las de una persona.
+pub struct Guarded {
+    pub dir: tempfile::TempDir,
+    pub root: PathBuf,
+    pub data: PathBuf,
+    pub api: PathBuf,
+    /// El programa que llaman los hooks: un enlace al de verdad.
+    pub program: PathBuf,
+}
+
+/// Lo que Git no debe leer de quien corre las pruebas, y con qué firma.
+const ISOLATED: [(&str, &str); 7] = [
+    ("GIT_CONFIG_GLOBAL", "/dev/null"),
+    ("GIT_CONFIG_NOSYSTEM", "1"),
+    ("GIT_EDITOR", "true"),
+    ("GIT_AUTHOR_NAME", "t"),
+    ("GIT_AUTHOR_EMAIL", "t@example.com"),
+    ("GIT_COMMITTER_NAME", "t"),
+    ("GIT_COMMITTER_EMAIL", "t@example.com"),
+];
+
+/// Git sin reglas, para preparar el terreno.
+pub fn plain(dir: &Path, args: &[&str]) -> Output {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .envs(ISOLATED)
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{args:?}: {said}");
+    output
+}
+
+/// Un repo vacío con su remoto vacío.
+pub fn empty(repo: &Path, remote: &Path) {
+    fs::create_dir_all(repo).unwrap();
+    fs::create_dir_all(remote).unwrap();
+    plain(repo, &["init", "-q", "-b", "main"]);
+    plain(remote, &["init", "-q", "--bare", "-b", "main"]);
+    let url = remote.to_str().unwrap();
+    plain(repo, &["remote", "add", "origin", url]);
+}
+
+impl Guarded {
+    /// Con esas reglas en el archivo del workspace, o sin él. Cada repo parte con un commit ya
+    /// subido y en la rama `trabajo`.
+    pub fn new(rules: Option<&str>) -> Self {
+        require_git();
+        // El idioma de la app, con el que `guard` escribe su aviso.
+        i18n::set("es");
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap().join("de l'equipo");
+        let root = base.join("mi workspace");
+        let program = base.join("la app's/repodeck");
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_repodeck"), &program).unwrap();
+        for name in ["api", "web"] {
+            let repo = root.join(name);
+            empty(&repo, &base.join(format!("{name}.git")));
+            fs::write(repo.join("README.md"), "hola").unwrap();
+            plain(&repo, &["add", "."]);
+            plain(&repo, &["commit", "-qm", "chore: inicial"]);
+            plain(&repo, &["push", "-q", "origin", "main"]);
+            plain(&repo, &["switch", "-q", "-c", "trabajo"]);
+        }
+        fs::write(root.join("workspace.repos"), "api u\nweb u\n").unwrap();
+        let guarded = Self {
+            api: root.join("api"),
+            data: base.join("los datos"),
+            root,
+            program,
+            dir,
+        };
+        if let Some(rules) = rules {
+            guarded.write_rules(rules);
+        }
+        AcceptedRules::new(&guarded.data)
+            .set_language("es")
+            .unwrap();
+        guarded
+    }
+
+    pub fn write_rules(&self, rules: &str) {
+        let path = self.root.join(file::PATH);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, rules).unwrap();
+    }
+
+    pub fn accepted(&self) -> AcceptedRules {
+        AcceptedRules::new(&self.data)
+    }
+
+    /// Git como en una terminal del workspace.
+    pub fn command(&self, dir: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new("git");
+        command
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .envs(ISOLATED)
+            .envs(guard::variables(
+                &self.program,
+                &self.root,
+                &self.data,
+                None,
+            ));
+        command
+    }
+
+    /// Tiene que salir bien, y RepoDeck no decir nada.
+    pub fn ok(&self, dir: &Path, args: &[&str]) {
+        let output = self.command(dir, args).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{args:?}: {said}");
+        assert!(!said.contains("RepoDeck"), "{args:?}: {said}");
+    }
+
+    /// Tiene que fallar. Entrega lo que se vio.
+    pub fn rejected(&self, dir: &Path, args: &[&str]) -> String {
+        let output = self.command(dir, args).output().unwrap();
+        let said = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(!output.status.success(), "{args:?}: {said}");
+        said
+    }
+
+    /// Archivos nuevos, ya preparados.
+    pub fn stage(&self, dir: &Path, names: &[&str]) {
+        for name in names {
+            fs::write(dir.join(name), name).unwrap();
+        }
+        let mut args = vec!["add", "--"];
+        args.extend(names);
+        plain(dir, &args);
     }
 }

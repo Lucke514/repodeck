@@ -4,15 +4,19 @@ mod comun;
 
 use std::fs;
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
-use comun::reglas::Hooked;
+use comun::contents;
+use comun::reglas::{Guarded, Hooked, empty, plain};
 use comun::repos::text;
 use repodeck::core::config_file::SaveError;
 use repodeck::core::rules::Rules;
 use repodeck::core::rules::file;
 use repodeck::core::workspace::Workspace;
 use repodeck::services::accepted_rules::{AcceptedRules, State};
+use repodeck::services::guard;
 use repodeck::services::publish;
 
 /// Los dos, en el orden en que tienen que correr.
@@ -355,4 +359,520 @@ fn archivo_de_reglas_sube_al_publicar_el_workspace() {
     accepted.save(root, &shown, &rules(TWENTY)).unwrap();
     let contents = publish::contents(root, &workspace.repos).unwrap();
     assert!(contents.files.iter().any(|f| f.path == file::PATH));
+}
+
+const RULES: &str = r#"{
+  "signature": "remove",
+  "types": ["feat", "fix", "chore"],
+  "maxFiles": 2,
+  "protectedBranches": { "main": true, "others": ["release"] },
+  "repos": { "web": { "maxFiles": 5 } }
+}"#;
+
+const SIGNATURE: &str = "Co-Authored-By: Claude <noreply@anthropic.com>";
+
+fn head(repo: &Path) -> String {
+    text(repo, &["rev-parse", "HEAD"])
+}
+
+fn last_message(repo: &Path) -> String {
+    text(repo, &["log", "-1", "--format=%B"])
+}
+
+/// Un hook propio del repo, que anota lo que ve y termina con ese código.
+fn own_hook(repo: &Path, event: &str, script: &str) {
+    let path = repo.join(".git/hooks").join(event);
+    fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn commit_queda_sin_la_firma_y_el_hook_del_repo_la_ve_quitada() {
+    let ws = Guarded::new(Some(RULES));
+    let seen = ws.dir.path().join("visto");
+    own_hook(
+        &ws.api,
+        "commit-msg",
+        &format!("cat \"$1\" > '{}'", seen.display()),
+    );
+    ws.stage(&ws.api, &["a"]);
+    let message = format!(
+        "feat: algo\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\n\
+         Co-Authored-By: Ana <ana@example.com>\n{SIGNATURE}\n"
+    );
+    ws.ok(&ws.api, &["commit", "-qm", &message]);
+    let kept = last_message(&ws.api);
+    assert_eq!(kept, "feat: algo\n\nCo-Authored-By: Ana <ana@example.com>");
+    // El hook del repo ve el mensaje ya sin firmas, antes de que Git junte las líneas vacías.
+    let seen = fs::read_to_string(seen).unwrap();
+    assert!(seen.contains("Ana") && !seen.contains("Claude"), "{seen}");
+}
+
+#[test]
+fn commit_sin_formato_no_se_crea_y_dice_por_que() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    let before = head(&ws.api);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "agrega moneda a los pedidos"]);
+    assert_eq!(
+        said,
+        "RepoDeck no creó el commit: el mensaje no tiene la forma tipo: descripción.\n\n\
+         Tu mensaje:  agrega moneda a los pedidos\n\
+         Tipos:       chore, feat, fix\n\
+         Ejemplo:     feat: agrega el total a los pedidos\n"
+    );
+    assert_eq!(head(&ws.api), before);
+    ws.ok(&ws.api, &["commit", "-qm", "fix(api): corrige el total"]);
+}
+
+#[test]
+fn commit_en_el_idioma_elegido() {
+    let ws = Guarded::new(Some(RULES));
+    ws.accepted().set_language("en").unwrap();
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "cambios"]);
+    assert!(
+        said.starts_with("RepoDeck did not create the commit:"),
+        "{said}"
+    );
+}
+
+#[test]
+fn commit_con_archivos_de_mas_se_rechaza_salvo_la_excepcion() {
+    let ws = Guarded::new(Some(RULES));
+    let web = ws.root.join("web");
+    for repo in [&ws.api, &web] {
+        ws.stage(repo, &["a", "b", "c"]);
+    }
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: tres"]);
+    assert_eq!(
+        said,
+        "RepoDeck no creó el commit: lleva 3 archivos y el máximo es 2.\n\
+         Divídelo en commits más pequeños.\n"
+    );
+    ws.ok(&web, &["commit", "-qm", "feat: tres"]);
+}
+
+#[test]
+fn commit_cuenta_una_vez_un_archivo_renombrado() {
+    let ws = Guarded::new(Some(r#"{ "maxFiles": 1 }"#));
+    plain(&ws.api, &["mv", "README.md", "LEEME.md"]);
+    ws.ok(&ws.api, &["commit", "-qm", "mueve"]);
+}
+
+/// `commit -a` y `commit <archivo>` preparan un índice aparte: se cuenta ese.
+#[test]
+fn commit_cuenta_lo_que_va_a_llevar() {
+    let ws = Guarded::new(Some(r#"{ "maxFiles": 1 }"#));
+    ws.stage(&ws.api, &["a", "b"]);
+    ws.ok(&ws.api, &["commit", "-qm", "uno solo", "a"]);
+    ws.ok(&ws.api, &["commit", "-qm", "queda el otro"]);
+    for name in ["a", "b"] {
+        fs::write(ws.api.join(name), "cambio").unwrap();
+    }
+    let said = ws.rejected(&ws.api, &["commit", "-qam", "los dos"]);
+    assert!(said.contains("lleva 2 archivos"), "{said}");
+}
+
+#[test]
+fn commit_en_una_rama_protegida_se_rechaza() {
+    let ws = Guarded::new(Some(RULES));
+    for branch in ["main", "release"] {
+        plain(&ws.api, &["switch", "-q", "-C", branch]);
+        ws.stage(&ws.api, &[branch]);
+        let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+        assert_eq!(
+            said,
+            format!(
+                "RepoDeck no creó el commit: la rama {branch} está protegida.\n\
+                 Pasa el trabajo a otra rama con git switch -c <nombre> y haz el commit ahí.\n"
+            )
+        );
+    }
+}
+
+/// La rama principal es la que diga el remoto.
+#[test]
+fn commit_protege_la_principal_que_dice_el_remoto() {
+    let ws = Guarded::new(Some(r#"{ "protectedBranches": { "main": true } }"#));
+    plain(&ws.api, &["push", "-q", "origin", "trabajo:desarrollo"]);
+    plain(&ws.api, &["remote", "set-head", "origin", "desarrollo"]);
+    plain(&ws.api, &["switch", "-q", "main"]);
+    ws.stage(&ws.api, &["a"]);
+    ws.ok(&ws.api, &["commit", "-qm", "en main"]);
+    plain(&ws.api, &["switch", "-q", "-c", "desarrollo"]);
+    ws.stage(&ws.api, &["b"]);
+    ws.rejected(&ws.api, &["commit", "-qm", "en la principal"]);
+}
+
+#[test]
+fn commit_del_workspace_protege_su_principal_solo_si_se_activa() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.root, &["init", "-q", "-b", "main"]);
+    ws.stage(&ws.root, &["workspace.repos"]);
+    ws.ok(&ws.root, &["commit", "-qm", "chore: primero"]);
+    ws.stage(&ws.root, &["a"]);
+    ws.ok(&ws.root, &["commit", "-qm", "chore: en main"]);
+    ws.stage(&ws.root, &["b"]);
+    ws.rejected(&ws.root, &["commit", "-qm", "sin forma"]);
+
+    ws.write_rules(r#"{ "protectedBranches": { "workspace": true } }"#);
+    ws.rejected(&ws.root, &["commit", "-qm", "chore: en main"]);
+}
+
+#[test]
+fn commit_primero_de_un_repo_pasa_en_main_y_con_cualquier_cantidad() {
+    let ws = Guarded::new(Some(RULES));
+    fs::remove_dir_all(&ws.api).unwrap();
+    empty(&ws.api, &ws.dir.path().join("otro.git"));
+    ws.stage(&ws.api, &["a", "b", "c", "d"]);
+    ws.ok(&ws.api, &["commit", "-qm", "feat: inicial"]);
+}
+
+#[test]
+fn commit_sin_mensaje_tras_quitar_la_firma() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", SIGNATURE]);
+    assert_eq!(
+        said,
+        "RepoDeck no creó el commit: sin la firma del agente, el mensaje queda vacío.\n\
+         Escribe un mensaje que diga qué cambia.\n"
+    );
+}
+
+#[test]
+fn commit_de_un_merge_solo_responde_por_la_rama_y_la_firma() {
+    let ws = Guarded::new(Some(RULES));
+    plain(&ws.api, &["switch", "-q", "-c", "otra"]);
+    ws.stage(&ws.api, &["a", "b", "c"]);
+    plain(&ws.api, &["commit", "-qm", "feat: otra"]);
+    plain(&ws.api, &["switch", "-q", "trabajo"]);
+    ws.ok(&ws.api, &["merge", "-q", "--no-ff", "--no-edit", "otra"]);
+
+    plain(&ws.api, &["switch", "-q", "main"]);
+    let said = ws.rejected(&ws.api, &["merge", "-q", "--no-ff", "--no-edit", "otra"]);
+    assert!(said.contains("la rama main está protegida"), "{said}");
+    plain(&ws.api, &["merge", "--abort"]);
+}
+
+#[test]
+fn commit_fixup_se_puede_hacer() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    ws.ok(&ws.api, &["commit", "-q", "--fixup", "HEAD"]);
+}
+
+#[test]
+fn commit_en_un_worktree_de_fuera_usa_las_reglas_del_repo() {
+    let ws = Guarded::new(Some(RULES));
+    let worktree = ws.dir.path().join("aparte");
+    let path = worktree.to_str().unwrap();
+    ws.ok(&ws.api, &["worktree", "add", "-q", "-b", "x", path]);
+    ws.stage(&worktree, &["a", "b", "c"]);
+    let said = ws.rejected(&worktree, &["commit", "-qm", "feat: x"]);
+    assert!(said.contains("el máximo es 2"), "{said}");
+}
+
+/// Con su carpeta de Git dentro de la del repo, o en el propio submódulo.
+#[test]
+fn commit_en_un_submodulo_usa_las_reglas_del_repo() {
+    let ws = Guarded::new(Some(RULES));
+    let source = ws.dir.path().join("lib");
+    empty(&source, &ws.dir.path().join("lib.git"));
+    ws.stage(&source, &["x"]);
+    plain(&source, &["commit", "-qm", "chore: lib"]);
+    let url = source.to_str().unwrap();
+    let allow = "protocol.file.allow=always";
+    plain(
+        &ws.api,
+        &["-c", allow, "submodule", "add", "-q", url, "integrado"],
+    );
+    plain(&ws.api, &["clone", "-q", url, "propio"]);
+    plain(
+        &ws.api,
+        &["-c", allow, "submodule", "add", "-q", url, "propio"],
+    );
+    for name in ["integrado", "propio"] {
+        let sub = ws.api.join(name);
+        plain(&sub, &["switch", "-q", "-c", "x"]);
+        ws.stage(&sub, &["a"]);
+        let said = ws.rejected(&sub, &["commit", "-qm", "sin forma"]);
+        assert!(said.contains("tipo: descripción"), "{name}: {said}");
+    }
+}
+
+#[test]
+fn commit_fuera_de_los_repos_del_workspace_no_se_revisa() {
+    let ws = Guarded::new(Some(RULES));
+    for outside in [ws.dir.path().join("ajeno"), ws.root.join("sin-anotar")] {
+        empty(&outside, &ws.dir.path().join("ajeno.git"));
+        ws.stage(&outside, &["a", "b", "c"]);
+        ws.ok(&outside, &["commit", "-qm", "lo que sea"]);
+        ws.stage(&outside, &["d"]);
+        ws.ok(&outside, &["commit", "-qm", "en main"]);
+    }
+}
+
+#[test]
+fn commit_sigue_corriendo_el_hook_del_repo_y_si_falla_se_detiene() {
+    let ws = Guarded::new(Some(RULES));
+    own_hook(&ws.api, "pre-commit", "echo del repo >&2; exit 3");
+    ws.stage(&ws.api, &["a"]);
+    let before = head(&ws.api);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    assert_eq!(said, "del repo\n");
+    assert_eq!(head(&ws.api), before);
+}
+
+#[test]
+fn commit_conserva_la_configuracion_que_ya_venia_por_variables() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    let previous = [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "i18n.commitEncoding"),
+        ("GIT_CONFIG_VALUE_0", "UTF-8"),
+    ];
+    let guarded = guard::variables(&ws.program, &ws.root, &ws.data, Some("1"));
+    let run = |args: &[&str]| {
+        let mut command = ws.command(&ws.api, args);
+        command.envs(previous).envs(guarded.clone());
+        command.output().unwrap()
+    };
+    let mine = run(&["config", "i18n.commitEncoding"]);
+    assert_eq!(mine.stdout, b"UTF-8\n");
+    assert!(!run(&["commit", "-qm", "sin forma"]).status.success());
+}
+
+#[test]
+fn commit_sin_el_programa_se_rechaza_solo_si_hay_reglas() {
+    let ws = Guarded::new(Some(RULES));
+    fs::remove_file(&ws.program).unwrap();
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    assert!(said.contains("Vuelve a abrir la terminal"), "{said}");
+
+    fs::remove_file(ws.root.join(file::PATH)).unwrap();
+    ws.ok(&ws.api, &["commit", "-qm", "lo que sea"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo"]);
+}
+
+#[test]
+fn commit_sin_reglas_todo_sigue_igual() {
+    let ws = Guarded::new(None);
+    plain(&ws.api, &["switch", "-q", "main"]);
+    ws.stage(&ws.api, &["a", "b", "c"]);
+    ws.ok(&ws.api, &["commit", "-qm", SIGNATURE]);
+    assert_eq!(last_message(&ws.api), SIGNATURE);
+    ws.ok(&ws.api, &["push", "-q", "origin", "main"]);
+}
+
+#[test]
+fn commit_con_las_reglas_rotas_sin_aceptadas_se_rechaza() {
+    let ws = Guarded::new(Some("{\n  \"maxFiles\": muchos\n}"));
+    ws.stage(&ws.api, &["a"]);
+    let said = ws.rejected(&ws.api, &["commit", "-qm", "feat: x"]);
+    let path = ws.root.join(file::PATH);
+    assert_eq!(
+        said,
+        format!(
+            "RepoDeck no creó el commit: no puede leer las reglas.\n\
+             {} tiene un error en la línea 2. Corrígelo y vuelve a intentarlo.\n",
+            path.display()
+        )
+    );
+}
+
+#[test]
+fn commit_siguen_las_aceptadas_aunque_cambie_el_archivo() {
+    let ws = Guarded::new(Some(RULES));
+    ws.accepted().open(&ws.root).unwrap();
+    ws.write_rules("{}");
+    ws.stage(&ws.api, &["a"]);
+    ws.rejected(&ws.api, &["commit", "-qm", "sin forma"]);
+}
+
+#[test]
+fn commit_no_se_puede_revisar_y_se_rechaza() {
+    let ws = Guarded::new(Some(RULES));
+    ws.stage(&ws.api, &["a"]);
+    fs::write(ws.accepted().path(), "{").unwrap();
+    // Sin poder leer el idioma elegido, sale en el del sistema.
+    let output = ws
+        .command(&ws.api, &["commit", "-qm", "feat: x"])
+        .env("LC_ALL", "es_CL.UTF-8")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(said.contains("no pudo revisar las reglas"), "{said}");
+    assert!(said.contains("Vuelve a abrir la terminal"), "{said}");
+
+    let unknown = Command::new(&ws.program)
+        .args(["hook", "post-nada"])
+        .output()
+        .unwrap();
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(!unknown.stderr.is_empty());
+}
+
+#[test]
+fn commit_y_subida_no_cambian_nada_del_repo() {
+    let ws = Guarded::new(Some(RULES));
+    let settings = |repo: &Path| {
+        let config = fs::read_to_string(repo.join(".git/config")).unwrap();
+        (config, contents(&repo.join(".git/hooks")))
+    };
+    let before = settings(&ws.api);
+    ws.stage(&ws.api, &["a"]);
+    ws.ok(&ws.api, &["commit", "-qm", "feat: x"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo"]);
+    assert_eq!(settings(&ws.api), before);
+    assert_eq!(text(&ws.api, &["status", "--porcelain"]), "");
+}
+
+/// Un commit que entra sin pasar por el control.
+fn unchecked(repo: &Path, names: &[&str], message: &str) -> String {
+    for name in names {
+        fs::write(repo.join(name), name).unwrap();
+    }
+    plain(repo, &["add", "-A"]);
+    plain(repo, &["commit", "-q", "--allow-empty", "-m", message]);
+    text(repo, &["rev-parse", "--short", "HEAD"])
+}
+
+fn on_remote(ws: &Guarded, branch: &str) -> String {
+    text(&ws.api, &["ls-remote", "origin", branch])
+}
+
+#[test]
+fn subida_detiene_y_nombra_lo_que_entro_sin_revisar() {
+    let ws = Guarded::new(Some(RULES));
+    let bad = unchecked(&ws.api, &["a"], "sin forma\n\ncuerpo\n\nde varias líneas");
+    plain(&ws.api, &["switch", "-q", "-c", "otra", "main"]);
+    unchecked(&ws.api, &["z"], "chore: antes");
+    ws.ok(&ws.api, &["cherry-pick", "trabajo"]);
+    let picked = text(&ws.api, &["rev-parse", "--short", "HEAD"]);
+    let many = unchecked(&ws.api, &["b", "c", "d"], "feat: tres");
+    ws.ok(&ws.api, &["revert", "--no-edit", "HEAD"]);
+    let reverted = text(&ws.api, &["rev-parse", "--short", "HEAD"]);
+
+    let said = ws.rejected(&ws.api, &["push", "origin", "otra"]);
+    let why = "el mensaje no tiene la forma tipo: descripción";
+    for line in [
+        "RepoDeck no subió nada: no se cumplen las reglas.".to_owned(),
+        format!("{picked} sin forma: {why}"),
+        format!("{many} feat: tres: lleva 3 archivos y el máximo es 2"),
+        format!("{reverted} Revert \"feat: tres\": lleva 3 archivos y el máximo es 2"),
+        "Tipos: chore, feat, fix".to_owned(),
+    ] {
+        assert!(said.contains(&line), "falta {line:?} en {said}");
+    }
+    assert!(!said.contains(&bad), "no está en esa rama: {said}");
+    assert_eq!(on_remote(&ws, "otra"), "");
+
+    ws.ok(&ws.api, &["rebase", "-q", "--force-rebase", "HEAD~2"]);
+    ws.rejected(&ws.api, &["push", "origin", "otra"]);
+}
+
+#[test]
+fn subida_de_una_firma_o_un_fixup_se_detiene() {
+    let ws = Guarded::new(Some(RULES));
+    let signed = unchecked(&ws.api, &["a"], &format!("feat: x\n\n{SIGNATURE}"));
+    let fixup = unchecked(&ws.api, &["b"], "fixup! feat: x");
+    let said = ws.rejected(&ws.api, &["push", "origin", "trabajo"]);
+    let lines = [
+        format!("{signed} feat: x: lleva la firma de un agente"),
+        format!("{fixup} fixup! feat: x: todavía no se junta con su commit"),
+    ];
+    for line in lines {
+        assert!(said.contains(&line), "falta {line:?} en {said}");
+    }
+}
+
+#[test]
+fn subida_a_una_rama_protegida_o_su_borrado_se_detiene() {
+    let ws = Guarded::new(Some(RULES));
+    unchecked(&ws.api, &["a"], "feat: x");
+    let main = on_remote(&ws, "main");
+    for args in [
+        &["push", "origin", "trabajo:main"][..],
+        &["push", "--force", "origin", "trabajo:main"],
+        &["push", "origin", ":main"],
+        &["push", "--delete", "origin", "main"],
+    ] {
+        let said = ws.rejected(&ws.api, args);
+        assert!(said.contains("La rama main está protegida"), "{said}");
+    }
+    assert_eq!(on_remote(&ws, "main"), main);
+    // La que todavía no existe en el remoto se puede crear.
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo:release"]);
+    unchecked(&ws.api, &["b"], "feat: y");
+    ws.rejected(&ws.api, &["push", "origin", "trabajo:release"]);
+}
+
+#[test]
+fn subida_no_revisa_lo_que_el_remoto_ya_tiene() {
+    let ws = Guarded::new(Some(RULES));
+    unchecked(&ws.api, &["a"], "sin forma");
+    plain(&ws.api, &["push", "-q", "origin", "trabajo"]);
+    ws.stage(&ws.api, &["b"]);
+    ws.ok(&ws.api, &["commit", "-qm", "feat: nuevo"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo"]);
+    // Ni con otro nombre, ni al reescribir la rama.
+    ws.ok(&ws.api, &["push", "-q", "origin", "trabajo:copia"]);
+    ws.ok(&ws.api, &["push", "-q", "--force", "origin", "main:copia"]);
+}
+
+#[test]
+fn subida_a_un_remoto_vacio_permite_el_primer_commit_en_main() {
+    let ws = Guarded::new(Some(RULES));
+    fs::remove_dir_all(&ws.api).unwrap();
+    empty(&ws.api, &ws.dir.path().join("nuevo.git"));
+    unchecked(&ws.api, &["a", "b", "c", "d"], "feat: inicial");
+    ws.ok(&ws.api, &["push", "-q", "origin", "main"]);
+}
+
+#[test]
+fn subida_de_una_etiqueta_revisa_sus_commits() {
+    let ws = Guarded::new(Some(RULES));
+    unchecked(&ws.api, &["a"], "sin forma");
+    plain(&ws.api, &["tag", "-a", "v1", "-m", "una etiqueta"]);
+    ws.rejected(&ws.api, &["push", "origin", "v1"]);
+    ws.ok(&ws.api, &["push", "-q", "origin", "main:refs/tags/v0"]);
+}
+
+#[test]
+fn subida_con_muchos_commits_muestra_los_primeros() {
+    let ws = Guarded::new(Some(RULES));
+    for n in 1..=13 {
+        unchecked(&ws.api, &[], &format!("sin forma {n}"));
+    }
+    let said = ws.rejected(&ws.api, &["push", "origin", "trabajo"]);
+    assert_eq!(said.matches(": el mensaje").count(), 10, "{said}");
+    assert!(said.contains("y 3 commits más"), "{said}");
+}
+
+#[test]
+fn subida_pasa_por_el_hook_del_repo_y_si_falla_se_detiene() {
+    let ws = Guarded::new(Some(RULES));
+    let seen = ws.dir.path().join("visto");
+    let script = format!("cat > '{}'; exit 1", seen.display());
+    own_hook(&ws.api, "pre-push", &script);
+    unchecked(&ws.api, &["a"], "feat: x");
+    ws.rejected(&ws.api, &["push", "origin", "trabajo"]);
+    let received = fs::read_to_string(seen).unwrap();
+    assert!(received.contains("refs/heads/trabajo"), "{received}");
+    assert_eq!(on_remote(&ws, "trabajo"), "");
+}
+
+#[test]
+fn subida_con_las_reglas_rotas_sin_aceptadas_se_detiene() {
+    let ws = Guarded::new(Some("{,"));
+    let said = ws.rejected(&ws.api, &["push", "origin", "trabajo"]);
+    assert!(
+        said.starts_with("RepoDeck no subió nada: no puede leer"),
+        "{said}"
+    );
 }
