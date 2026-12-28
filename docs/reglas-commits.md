@@ -166,7 +166,8 @@ Las reglas se revisan antes que los hooks propios del repo.
 
 ## Subidas
 
-Al hacer `git push` se revisan los commits que el remoto todavía no tiene y las ramas de destino. Así se detiene
+Al hacer `git push` se revisan las ramas de destino y los commits que todavía no están en ningún remoto que tu copia
+conozca. Así se detiene
 también lo que entró con `--no-verify`, `cherry-pick`, `rebase` o `revert`. Si algo no cumple, no se sube nada.
 
 ```text
@@ -259,6 +260,10 @@ cerrar el aviso, también con **Abrir una terminal**, se pierde el pedido que ha
 - **Excepción «no se quita».** El commit conserva la firma que traiga, pero no hace que Claude Code firme en ese
   repo: ese ajuste es del workspace.
 - **Repos fuera de la lista.** Un repo independiente clonado dentro de otro no se revisa.
+- **Varios remotos.** Un commit que ya está en un remoto no se revisa al subirlo a otro. Así puedes traer a tu copia
+  de GitHub (fork) lo que otros hicieron en el repo original.
+- **Clones de una sola rama.** Con `git clone --single-branch` o `--depth`, tu copia no sabe qué hay en las demás
+  ramas del remoto. Al subir puede revisar commits de otra persona que ya estaban ahí.
 - **Commits sueltos.** Los que no están en ninguna rama no aparecen en la fila del agente.
 - **Antigravity.** Su coautoría se reconoce solo por el nombre.
 - **Lo que publica RepoDeck.** El commit y la subida de [publicar el workspace](workspace-en-github.md) no se
