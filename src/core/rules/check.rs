@@ -1,9 +1,7 @@
 //! Qué reglas no cumple un commit o una subida. Recibe datos ya leídos: no llama a Git.
 
-use std::collections::BTreeSet;
-
 use super::signature::{split_scissors, strip};
-use super::{RuleSet, Signature};
+use super::{RuleSet, Signature, Types};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Stage {
@@ -49,7 +47,7 @@ pub enum Broken {
     Signature,
     Format {
         subject: String,
-        types: BTreeSet<String>,
+        types: Types,
     },
     /// Un `fixup!`, `squash!` o `amend!` que todavía no se juntó.
     Unsquashed {
@@ -168,7 +166,7 @@ fn is_revert(subject: &str, message: &str) -> bool {
 }
 
 /// `tipo: descripción`, con ámbito opcional y `!`: `fix(api)!: descripción`.
-fn is_formatted(subject: &str, types: &BTreeSet<String>) -> bool {
+fn is_formatted(subject: &str, types: &Types) -> bool {
     let Some((head, description)) = subject.split_once(": ") else {
         return false;
     };
@@ -180,7 +178,7 @@ fn is_formatted(subject: &str, types: &BTreeSet<String>) -> bool {
         },
         None => head,
     };
-    types.contains(kind) && !description.trim().is_empty()
+    types.iter().any(|allowed| allowed == kind) && !description.trim().is_empty()
 }
 
 #[cfg(test)]
@@ -193,7 +191,7 @@ mod tests {
     fn rules() -> RuleSet {
         RuleSet {
             signature: Some(Signature::Remove),
-            types: Some(["feat", "fix"].map(String::from).into()),
+            types: Some(["feat", "fix"].map(String::from).into_iter().collect()),
             max_files: NonZeroU32::new(20),
             protected_branches: Some(ProtectedBranches {
                 main: true,

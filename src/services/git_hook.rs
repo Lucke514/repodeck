@@ -16,7 +16,7 @@ use crate::core::i18n;
 use crate::core::rules::check::{Broken, Commit, Destination, Stage, check, check_destination};
 use crate::core::rules::file;
 use crate::core::rules::signature::strip;
-use crate::core::rules::{RuleSet, Rules, Signature};
+use crate::core::rules::{RuleSet, Signature};
 use crate::core::workspace::Workspace;
 use crate::services::accepted_rules::AcceptedRules;
 use crate::services::guard::{DATA_VAR, ROOT_VAR};
@@ -86,8 +86,7 @@ fn review(event: Event, args: &[OsString]) -> Result<Option<String>, String> {
     let root = PathBuf::from(var(ROOT_VAR)?);
     let reading = AcceptedRules::new(var(DATA_VAR)?).read(&root);
     // Sin reglas en ningún repo, no hay más que mirar.
-    let in_force = |rules: Result<_, _>| rules == Ok(Rules::default());
-    if reading.as_ref().is_ok_and(|r| in_force(r.state.in_force())) {
+    if reading.as_ref().is_ok_and(|r| !r.state.has_rules()) {
         return Ok(None);
     }
     let Some(place) = locate(&root)? else {
@@ -264,13 +263,23 @@ fn is_merging() -> bool {
     ask_git(&["rev-parse", "--quiet", "--verify", "MERGE_HEAD"]).is_some()
 }
 
+/// Al corregir un merge ya no hay `MERGE_HEAD`. Se reconoce por el título que Git le puso; si fuera
+/// un commit corriente encima de un merge, lo detiene la subida.
+fn amends_a_merge(message: &str) -> bool {
+    let subject = message
+        .lines()
+        .find(|line| !line.starts_with('#') && !line.trim().is_empty());
+    subject.is_some_and(|line| line.starts_with("Merge "))
+        && ask_git(&["rev-parse", "--quiet", "--verify", "HEAD^2"]).is_some()
+}
+
 /// `commit-msg`: revisa el mensaje y le quita la firma.
 fn message(path: &Path, rules: &RuleSet, workspace: bool) -> Result<Option<String>, String> {
     let bytes = fs::read(path).map_err(|err| t!("error.read", path = path.display(), err = err))?;
     let text = String::from_utf8_lossy(&bytes);
     let commit = Commit {
         message: Some(&text),
-        merge: is_merging(),
+        merge: is_merging() || amends_a_merge(&text),
         workspace,
         ..Commit::default()
     };
@@ -293,7 +302,8 @@ fn rejection(broken: &[Broken]) -> Option<String> {
     let why = |broken: &Broken| match broken {
         Broken::EmptyMessage => t!("hook.empty"),
         Broken::Format { subject, types } => {
-            let example = types.get("feat").or_else(|| types.first());
+            let feat = types.iter().find(|kind| *kind == "feat");
+            let example = feat.or_else(|| types.first());
             t!(
                 "hook.format",
                 subject = subject,

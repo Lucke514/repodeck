@@ -6,6 +6,7 @@ pub mod signature;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU32;
+use std::ops::Deref;
 
 use serde::Serialize;
 
@@ -26,7 +27,7 @@ pub struct RuleSet {
     pub signature: Option<Signature>,
     /// Los tipos que acepta un mensaje `tipo: descripción`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub types: Option<BTreeSet<String>>,
+    pub types: Option<Types>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_files: Option<NonZeroU32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -40,12 +41,45 @@ pub struct Overrides {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signature: Option<Option<Signature>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub types: Option<Option<BTreeSet<String>>>,
+    pub types: Option<Option<Types>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_files: Option<Option<NonZeroU32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protected_branches: Option<Option<ProtectedBranches>>,
 }
+
+/// Los tipos de un mensaje, sin repetidos y en el orden en que se escribieron, que es en el que se
+/// muestran. El orden no cambia lo que significan.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Types(Vec<String>);
+
+impl Deref for Types {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl FromIterator<String> for Types {
+    fn from_iter<T: IntoIterator<Item = String>>(items: T) -> Self {
+        let mut types = Vec::new();
+        for item in items {
+            if !types.contains(&item) {
+                types.push(item);
+            }
+        }
+        Self(types)
+    }
+}
+
+impl PartialEq for Types {
+    fn eq(&self, other: &Self) -> bool {
+        self.len() == other.len() && self.iter().all(|kind| other.contains(kind))
+    }
+}
+
+impl Eq for Types {}
 
 /// Qué se hace con la firma de los agentes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

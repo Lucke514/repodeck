@@ -1,7 +1,7 @@
 //! `.repodeck/rules.json`, el archivo con que el equipo comparte sus reglas. Admite comentarios, y
 //! guardarlo solo cambia las reglas que cambiaron.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use jsonc_parser::ast::{ObjectProp, Value as Node};
@@ -10,7 +10,7 @@ use jsonc_parser::cst::{CstObject, CstRootNode};
 use jsonc_parser::{CollectOptions, ParseOptions, parse_to_ast};
 use serde_json::{Map, Value, json};
 
-use super::{Overrides, ProtectedBranches, RuleSet, Rules, Signature};
+use super::{Overrides, ProtectedBranches, RuleSet, Rules, Signature, Types};
 use crate::core::claude_settings::{find, input};
 
 /// Dónde está, desde la raíz del workspace.
@@ -121,8 +121,8 @@ impl Reader<'_> {
         }
     }
 
-    fn types(&self, node: &Node) -> Result<BTreeSet<String>, Mistake> {
-        let types = self.names(node, &['(', ')', '!', ':'])?;
+    fn types(&self, node: &Node) -> Result<Types, Mistake> {
+        let types: Types = self.names(node, &['(', ')', '!', ':'])?;
         // Sin tipos, ningún mensaje podría pasar.
         if types.is_empty() {
             return Err(self.mistake(node));
@@ -131,7 +131,10 @@ impl Reader<'_> {
     }
 
     /// Una lista de textos sin espacios ni los signos prohibidos.
-    fn names(&self, node: &Node, forbidden: &[char]) -> Result<BTreeSet<String>, Mistake> {
+    fn names<T>(&self, node: &Node, forbidden: &[char]) -> Result<T, Mistake>
+    where
+        T: FromIterator<String>,
+    {
         let Node::Array(list) = node else {
             return Err(self.mistake(node));
         };
@@ -256,6 +259,19 @@ mod tests {
     fn spaces_comments_and_order_mean_nothing() {
         let same = r#"{"repos":{"web":{},"api":{"types":null,"maxFiles":50}},"protectedBranches":{"others":[],"workspace":false,"main":true},"maxFiles":20,"types":["feat","fix"],"signature":"remove"}"#;
         assert_eq!(parse(same), parse(FILE));
+    }
+
+    #[test]
+    fn types_keep_the_order_they_were_written_in() {
+        let types = parse(FILE).unwrap().shared.types.unwrap();
+        assert_eq!(*types, ["fix", "feat"]);
+        let repeated = parse(r#"{"types": ["feat", "fix", "feat"]}"#).unwrap();
+        assert_eq!(*repeated.shared.types.unwrap(), ["feat", "fix"]);
+        let written = edited(None, &parse(FILE).unwrap()).unwrap();
+        assert_eq!(
+            *parse(&written).unwrap().shared.types.unwrap(),
+            ["fix", "feat"]
+        );
     }
 
     #[test]
