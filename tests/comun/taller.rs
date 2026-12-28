@@ -49,6 +49,26 @@ while :; do
 done
 "#;
 
+/// Dónde quedan los workspaces de una prueba. En las capturas se ve su ruta: va en la carpeta
+/// personal de mentira y con el nombre de la prueba, igual en cada corrida.
+fn folder() -> TempDir {
+    if env!("CARGO_CRATE_NAME") != "capturas" {
+        return tempfile::tempdir().unwrap();
+    }
+    let test = std::thread::current().name().unwrap().replace("::", "-");
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    // Una prueba puede tener más de uno a la vez.
+    let name = (1..)
+        .map(|n| format!("{test}-{n}"))
+        .find(|name| !home.join(name).exists())
+        .unwrap();
+    tempfile::Builder::new()
+        .prefix(&name)
+        .rand_bytes(0)
+        .tempdir_in(home)
+        .unwrap()
+}
+
 pub struct Setup {
     pub computer: Computer,
     pub dir: TempDir,
@@ -61,7 +81,7 @@ impl Setup {
         computer.program("claude", &FAKE.replace("ROOT", root.trim_end_matches('/')));
         Self {
             computer,
-            dir: tempfile::tempdir().unwrap(),
+            dir: folder(),
         }
     }
 
