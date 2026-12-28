@@ -91,22 +91,32 @@ fn nothing_starts_until_everything_is_ready() {
     let computer = Computer::new();
     // El workspace que se pasa al abrir tampoco se salta la bienvenida.
     let root = workspace(&computer);
-    for (program, name) in [("claude", "Claude Code"), ("gh", "GitHub CLI")] {
+    for (program, missing, how) in [
+        (
+            "claude",
+            "Falta al menos un agente.",
+            "Cómo instalarlo: Claude Code",
+        ),
+        ("gh", "Falta GitHub CLI.", "Cómo instalarlo"),
+    ] {
         computer.install(program, false);
         computer.set("signed-in", true);
         let mut harness = open(&computer, &first_time(), Some(root.clone()));
         expect(
             &mut harness,
-            &format!("Falta {name}. Instala lo que falta y vuelve a revisar."),
+            &format!("{missing} Instala lo que falta y vuelve a revisar."),
         );
         expect(&mut harness, "No está instalado");
-        expect(&mut harness, "Cómo instalarlo");
+        expect(&mut harness, how);
         assert!(!enabled(&harness, "Empezar"));
         // Los atajos tampoco abren nada.
         harness.key_press_modifiers(
             eframe::egui::Modifiers::CTRL | eframe::egui::Modifiers::SHIFT,
             Key::T,
         );
+        // Los botones quedan bajo la lista de agentes: hay que bajar para pulsarlos.
+        harness.get_by_label("Empezar").scroll_to_me();
+        harness.run_steps(4);
         harness.get_by_label("Empezar").click();
         harness.run_steps(5);
         assert!(!has(&harness, "Nuevo agente"));
@@ -154,6 +164,8 @@ fn the_welcome_connects_the_account_and_shows_once() {
     let mut again = open(&computer, &saved, None);
     expect(&mut again, "Lo que necesitas instalado");
 
+    // Con la lista de agentes, el botón queda más abajo de lo que se ve de una vez.
+    harness.get_by_label("Empezar").scroll_to_me();
     click(&mut harness, "Empezar");
     expect(&mut harness, "Abrir carpeta");
     save(&mut harness, &mut saved);
@@ -659,11 +671,20 @@ fn a_tool_that_disappears_is_named_when_it_is_used() {
     let computer = Computer::signed_in();
     let root = workspace(&computer);
     let mut harness = open(&computer, &spanish(), Some(root));
+    // Desaparece con el formulario ya listo: si se sabe antes, no deja empezar.
+    click(&mut harness, "Nuevo agente");
+    assert!(wait(|| {
+        harness.step();
+        let start = harness.query_all_by_label("Empezar").last();
+        start.is_some_and(|start| !start.accesskit_node().is_disabled())
+    }));
     computer.install("claude", false);
-    start_agent(&mut harness, "", None);
+    harness.get_all_by_label("Empezar").last().unwrap().click();
     expect(
         &mut harness,
-        "Falta Claude Code. Se instala desde https://code.claude.com/docs/en/setup",
+        "Falta al menos un agente. Claude Code: https://code.claude.com/docs/en/setup \
+         Codex: https://learn.chatgpt.com/docs/codex/cli \
+         Antigravity: https://antigravity.google/docs/install/",
     );
 }
 

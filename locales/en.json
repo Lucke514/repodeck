@@ -425,7 +425,9 @@
     "missing_one": "%{name} is missing.",
     "missing_many": "%{names} and %{last} are missing.",
     "shell": "Couldn't use your shell: %{err}",
-    "how_to": "Get it at %{url}"
+    "how_to": "Get it at %{url}",
+    "where": "%{name}: %{url}",
+    "no_agent": "At least one agent is missing."
   },
   "readiness": {
     "slow": "it didn't respond in time.",
@@ -487,14 +489,20 @@
     "kept": "What you typed is still saved.",
     "back": "Back"
   },
+  "needs_claude": {
+    "title": "This works with Claude Code",
+    "assistant": "The assistant in Configure uses Claude Code, and it isn't installed. Everything else works with the agent you have.",
+    "other": "This uses Claude Code, and it isn't installed. Everything else works with the agent you have.",
+    "back": "Back"
+  },
   "welcome": {
     "title": "Welcome",
     "hello": "Hi, %{name}",
     "subtitle": "Set up RepoDeck your way before you start. You can change it at any time.",
     "point_repos": "Bring your repos together",
     "point_repos_detail": "A workspace holds the ones you work on together.",
-    "point_claude": "Open Claude where you need it",
-    "point_claude_detail": "Across the whole workspace or inside one repo.",
+    "point_agent": "Open an agent where you need it",
+    "point_agent_detail": "Across the whole workspace or inside one repo.",
     "point_state": "See how each one is doing",
     "point_state_detail": "Branch, changes, and commits to push or pull.",
     "connect_why": "You need it to get started. It brings in your name and photo.",
@@ -503,6 +511,8 @@
     "name": "What should we call you?",
     "name_hint": "Your name or nickname",
     "needs": "What you need installed",
+    "one_agent": "At least one agent",
+    "optional": "Optional, not installed",
     "ready": "Ready",
     "not_installed": "Not installed",
     "checking": "Checking…",

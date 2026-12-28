@@ -140,14 +140,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T13 — Usar RepoDeck con uno solo de los tres
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C8 · **Implements**: R10
 - **Files**: `src/features/welcome.rs`, `src/features/panel/studio/talk.rs`, `src/features/repo/detail/notices.rs`, `src/features/specs.rs`, `src/features/home/card.rs`, `locales/es.json`, `locales/en.json`, `tests/bienvenida.rs`, `tests/studio.rs`
 - **Do**: La bienvenida pide al menos un agente. Lo que solo funciona con Claude Code lo dice antes de abrirse.
 - **Acceptance**: Con solo Codex se puede seguir. Sin ninguno, enlaza a los tres. Sin Claude Code, el asistente y cada botón «con Claude» explican qué falta y enlazan a su instalación.
 - **Verify**: `cargo test --test bienvenida` y `cargo test --test studio sin_claude`
-- **Notes**: —
+- **Notes**: La decisión de avisar que falta Claude Code está en un solo lugar, `Workbench::lacks_claude`; el asistente pasa siempre por él. `Tool::ALL` suma Codex y Antigravity, y `needed()` dice qué falta de verdad. Para lo que no es el asistente, la frase es «Esto usa Claude Code, y no está instalado. Lo demás funciona con el agente que tienes.». Suite completa: 704 pasan. Clean-code: 0 hits · close calls: «Resolverlo con Claude» de Publicar cierra su ventana antes del aviso
 
 ## T14 — Nombrar al agente correcto
 

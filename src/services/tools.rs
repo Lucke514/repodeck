@@ -38,7 +38,7 @@ const QUIET: [(&str, &str); 7] = [
 const WATCHED: &str = "exec 3<&0; ( { read -r _; kill -9 0; } <&3 >/dev/null 2>&1 & ); \
                        exec \"$0\" \"$@\" </dev/null 3<&-";
 
-/// Los programas que RepoDeck necesita.
+/// Los programas que RepoDeck usa. De los agentes basta con tener uno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Git,
@@ -48,7 +48,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Self; 3] = [Self::Git, Self::Agent(Provider::Claude), Self::GitHub];
+    pub const ALL: [Self; 5] = [
+        Self::Git,
+        Self::GitHub,
+        Self::Agent(Provider::Claude),
+        Self::Agent(Provider::Codex),
+        Self::Agent(Provider::Antigravity),
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -269,30 +275,38 @@ impl Tools {
         guard::git_version(&output.ok().filter(Output::ok)?.text())
     }
 
-    /// Lo que falta para empezar: lo obligatorio y, solo si no hay ningún agente, los agentes.
-    pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
+    /// Los que no están instalados, también los agentes que no hacen falta.
+    pub fn absent(&self) -> Result<Vec<Tool>, Failure> {
         let checks = Tool::ALL.map(|tool| {
             let tools = self.clone();
             thread::spawn(move || tools.run(&probe(tool, cfg!(target_os = "macos"))))
         });
-        let mut missing = Vec::new();
+        let mut absent = Vec::new();
         for (tool, check) in Tool::ALL.into_iter().zip(checks) {
             let output = check
                 .join()
                 .unwrap_or_else(|_| Err(Failure::Shell(String::new())))?;
             if !output.ok() {
-                missing.push(tool);
+                absent.push(tool);
             }
         }
-        let is_agent = |tool: &Tool| matches!(tool, Tool::Agent(_));
-        let has_agent = Tool::ALL
-            .iter()
-            .any(|tool| is_agent(tool) && !missing.contains(tool));
-        if has_agent {
-            missing.retain(|tool| !is_agent(tool));
-        }
-        Ok(missing)
+        Ok(absent)
     }
+
+    /// Lo que falta para poder usar la app.
+    pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
+        self.absent().map(needed)
+    }
+}
+
+/// De los que no están, los que de verdad faltan: Git, GitHub CLI y, solo si no hay ningún agente,
+/// los agentes.
+pub fn needed(mut absent: Vec<Tool>) -> Vec<Tool> {
+    let is_agent = |tool: &Tool| matches!(tool, Tool::Agent(_));
+    if absent.iter().filter(|tool| is_agent(tool)).count() < Provider::ALL.len() {
+        absent.retain(|tool| !is_agent(tool));
+    }
+    absent
 }
 
 fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result<Group> {
@@ -522,9 +536,12 @@ pub(crate) mod tests {
         let tools = tools(dir.path());
         script(&dir.path().join("bin/git"), "echo git version 2");
         script(&dir.path().join("bin/gh"), "echo gh version 2");
-        assert_eq!(tools.missing().unwrap(), [Tool::Agent(Provider::Claude)]);
-        script(&dir.path().join("bin/claude"), "echo 2");
+        let agents = Provider::ALL.map(Tool::Agent);
+        assert_eq!(tools.missing().unwrap(), agents);
+        // Con uno basta, sea cual sea: los otros no faltan, aunque no estén.
+        script(&dir.path().join("bin/codex"), "echo 2");
         assert!(tools.missing().unwrap().is_empty());
+        assert_eq!(tools.absent().unwrap(), [agents[0], agents[2]]);
     }
 
     #[test]

@@ -112,7 +112,7 @@ pub enum Request {
     },
     /// Una sesión de Claude en la raíz, con este pedido escrito y sin enviar.
     Claude(String),
-    /// El asistente quiere abrirse en un workspace con reglas: avisa con `allow_assistant`.
+    /// El asistente quiere abrir Claude Code: si se puede, avisa con `allow_assistant`.
     Assistant,
 }
 
@@ -173,7 +173,7 @@ enum Held {
     Suggest { asked: String, prompt: String },
 }
 
-/// Con reglas, el asistente espera a que la app revise Git.
+/// El asistente espera a que la app lo deje: que esté Claude Code y, con reglas, que Git alcance.
 #[derive(Default)]
 struct Assistant {
     held: Option<Held>,
@@ -184,9 +184,6 @@ impl Cx<'_> {
     /// Recibe lo que la persona acaba de pedir, si pidió algo, y responde lo que ya se puede abrir.
     fn assist(&mut self, asked: Option<Held>) -> Option<Held> {
         if let Some(asked) = asked {
-            if !self.guard.has_rules(self.root) {
-                return Some(asked);
-            }
             self.assistant.held = Some(asked);
             self.assistant.allowed = false;
             *self.request = Some(Request::Assistant);
