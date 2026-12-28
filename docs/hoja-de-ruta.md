@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 > Estado: plan
-> Última actualización: 2026-12-27
+> Última actualización: 2026-12-28
 
 Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que ya funciona está en el
 [README](../README.md#qué-hace-hoy) y en [CHANGELOG.md](../CHANGELOG.md).
@@ -10,9 +10,9 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 
 | Etapa | Objetivo | Estado |
 |---|---|---|
-| 0 | La versión 0.1.0 publicada | Pendiente |
-| 1 | Base: normas del repo, código neutral al agente y diseño al día | En curso |
-| 2 | Reglas del equipo garantizadas | Pendiente |
+| 0 | La versión 0.1.0 publicada | Lista |
+| 1 | Base: normas del repo, código neutral al agente y diseño al día | Lista |
+| 2 | Reglas del equipo garantizadas | En curso |
 | 3 | Codex y Antigravity, con recomendación de cuál usar | Pendiente |
 | 4 | Interfaz: aspecto, paleta, revisión y avisos | Pendiente |
 
