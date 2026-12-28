@@ -1397,6 +1397,18 @@
     "confirm": "Delete my data",
     "failed": "Not everything could be deleted. Still saved: %{keys}."
   },
+  "notices": {
+    "title": "System notifications",
+    "on": "On",
+    "off": "Off",
+    "when": "While RepoDeck is in the background.",
+    "waiting": "When agents wait for me",
+    "ended": "When they finish",
+    "open": "Open",
+    "body": "%{what}, %{repo} in %{workspace}",
+    "body_whole": "%{what}, all of %{workspace}",
+    "verified": "Finished, verified"
+  },
   "number": {
     "thousands": ",",
     "decimal": "."
