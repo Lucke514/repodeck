@@ -1,8 +1,8 @@
 //! Marcas e imágenes chicas, y el foco del teclado.
 
 use eframe::egui::{
-    self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle,
-    Ui, Vec2, WidgetInfo, WidgetText, accesskit::Role, vec2,
+    self, Align2, Color32, EventFilter, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense,
+    Stroke, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, WidgetText, accesskit::Role, vec2,
 };
 
 use super::ICON;
@@ -19,6 +19,40 @@ pub fn field_name(ui: &Ui, response: &Response, name: &str) {
     ui.ctx().accesskit_node_builder(response.id, |node| {
         node.set_label(name);
     });
+}
+
+/// Cuánto baja o sube cada flecha al recorrer algo con el teclado.
+const STEP: f32 = 17.0;
+
+/// Deja recorrer con las flechas, AvPág, Inicio y Fin lo que se desplaza en `area`. Responde el
+/// control que toma el foco, para marcarlo, y cuánto mover en este cuadro con `scroll_with_delta`.
+pub fn scroll_keys(ui: &mut Ui, id: Id, area: Rect, name: &str) -> (Response, f32) {
+    let focus = ui.interact(area, id, Sense::focusable_noninteractive());
+    focus.widget_info(|| WidgetInfo::labeled(Role::Group, true, name));
+    let mut delta = 0.0;
+    if focus.has_focus() {
+        ui.memory_mut(|memory| {
+            let filter = EventFilter {
+                vertical_arrows: true,
+                ..EventFilter::default()
+            };
+            memory.set_focus_lock_filter(id, filter);
+        });
+        let page = area.height() - STEP;
+        for (key, step) in [
+            (Key::ArrowUp, STEP),
+            (Key::ArrowDown, -STEP),
+            (Key::PageUp, page),
+            (Key::PageDown, -page),
+            (Key::Home, f32::MAX),
+            (Key::End, f32::MIN),
+        ] {
+            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
+                delta = step;
+            }
+        }
+    }
+    (focus, delta)
 }
 
 /// Marca el control que tiene el foco del teclado, y lo trae a la vista al recibirlo.

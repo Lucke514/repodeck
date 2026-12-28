@@ -12,19 +12,17 @@ use crate::ui::theme::colors;
 
 /// Un comando en letra de ancho fijo, entero y con lo que no se ve a la vista, en otro color.
 pub fn command(text: &str, color: Color32) -> LayoutJob {
-    let format = |color| TextFormat::simple(FontId::monospace(13.0), color);
     let mut job = LayoutJob::default();
-    let mut plain = String::new();
-    for c in text.chars() {
-        match checks::escape(c) {
-            Some(shown) => {
-                job.append(&std::mem::take(&mut plain), 0.0, format(color));
-                job.append(&shown, 0.0, format(colors().warn));
-            }
-            None => plain.push(c),
+    for (piece, is_mark) in checks::drawn(text, true) {
+        let font = FontId::monospace(13.0);
+        let mut format = TextFormat::simple(font, color);
+        if is_mark {
+            format.color = colors().warn;
+            // Con su fondo: se lee igual sobre una línea teñida.
+            format.background = colors().card;
         }
+        job.append(&piece, 0.0, format);
     }
-    job.append(&plain, 0.0, format(color));
     job
 }
 

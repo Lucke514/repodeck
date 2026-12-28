@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use eframe::egui::{
-    self, Align, Color32, EventFilter, FontId, Frame, Id, Key, Label, Layout, Margin, Modifiers,
-    RichText, Sense, Stroke, Ui, accesskit::Role, vec2,
+    self, Align, Color32, FontId, Frame, Id, Label, Layout, Margin, RichText, Stroke, Ui,
+    accesskit::Role, vec2,
 };
 use rust_i18n::t;
 
-use super::checks::{Item, Summary, Verification, checks_of};
+use super::checks::{Item, Summary, Verification};
 use super::{Desk, Session, broken_commits, sidebar};
 use crate::core::checks::{self, Ending, Failure};
 use crate::core::dates;
@@ -21,8 +21,6 @@ use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
-/// Cuánto baja o sube cada flecha en una salida.
-const STEP: f32 = 17.0;
 /// Una línea más larga se muestra en varias: así dibujar no depende de su largo.
 const WRAP: usize = 400;
 
@@ -64,6 +62,20 @@ pub fn mark(checks: &Verification, session: &Session) -> Option<Mark> {
         text,
         color,
     })
+}
+
+/// El ícono de un agente en su fila y en su encabezado.
+pub fn icon(checks: &Verification, session: &Session) -> Icon {
+    let verification = mark(checks, session).and_then(|mark| mark.icon);
+    verification_or(session.icon(), verification)
+}
+
+/// El de la verificación dice más que el del agente, salvo que este se haya cortado.
+fn verification_or(own: Icon, verification: Option<Icon>) -> Icon {
+    match (own, verification) {
+        (Icon::Error, _) | (_, None) => own,
+        (_, Some(verification)) => verification,
+    }
 }
 
 /// Lo que pide atención en la fila de un agente: su verificación y sus commits. `long` cuando hay
@@ -225,7 +237,7 @@ fn entries(checks: &Verification, id: u64) -> Vec<Entry<'_>> {
         let Some(state) = checks.declared(repo) else {
             continue;
         };
-        let declared = checks_of(state);
+        let declared = state.checks();
         // Las que corren o, si no se espera otra corrida, el último resultado.
         let coming = checks.is_coming(repo);
         let report = checks.running_report(repo);
@@ -273,15 +285,30 @@ fn current_failures<'a>(checks: &Verification, entries: &'a [Entry<'a>]) -> Vec<
         .collect()
 }
 
-/// Por qué no se le puede enviar un fallo al agente ahora.
-fn send_blocked(checks: &Verification, session: &Session, entries: &[Entry<'_>]) -> Option<String> {
+/// Por qué no se le puede enviar un fallo al agente ahora. `is_sent`: retomarlo con esto todavía
+/// espera a Git.
+fn send_blocked(
+    checks: &Verification,
+    session: &Session,
+    entries: &[Entry<'_>],
+    is_sent: bool,
+) -> Option<String> {
     let agent = session.agent()?;
+    let is_running = agent.terminal.is_running();
     let is_asking = agent.ask().is_some() || agent.demand().is_some();
     let verifying = entries.iter().any(|entry| checks.is_coming(entry.repo));
     let text = if matches!(session.reported(), Activity::Waiting(_)) || is_asking {
         t!("checks.send.waiting")
     } else if is_working(session) {
         t!("checks.send.working")
+    } else if is_sent
+        || agent
+            .sent()
+            .any(|sent| sent == failures_message(checks, entries).trim())
+    {
+        t!("checks.send.sent")
+    } else if is_running && session.reported() == Activity::Open {
+        t!("checks.send.unknown")
     } else if agent.is_forgotten() {
         t!("agent.forgotten")
     } else if verifying {
@@ -290,6 +317,8 @@ fn send_blocked(checks: &Verification, session: &Session, entries: &[Entry<'_>])
         t!("checks.send.looking")
     } else if current_failures(checks, entries).is_empty() {
         t!("checks.send.stale")
+    } else if is_running && !agent.is_input_empty() {
+        t!("checks.send.typed")
     } else {
         return None;
     };
@@ -317,13 +346,18 @@ fn verify_blocked(
 }
 
 /// El mensaje con lo que falló, si ahora se puede enviar.
-pub fn message(desk: &Desk, id: u64) -> Option<String> {
+pub fn message(desk: &Desk, id: u64, is_sent: bool) -> Option<String> {
     let session = desk.session(id)?;
     let entries = entries(&desk.checks, id);
-    if send_blocked(&desk.checks, session, &entries).is_some() {
-        return None;
-    }
-    let failed: Vec<_> = current_failures(&desk.checks, &entries)
+    let blocked = send_blocked(&desk.checks, session, &entries, is_sent);
+    blocked
+        .is_none()
+        .then(|| failures_message(&desk.checks, &entries))
+}
+
+/// Lo que se le envía: cada fallo que vale para lo que hay.
+fn failures_message(checks: &Verification, entries: &[Entry<'_>]) -> String {
+    let failed: Vec<_> = current_failures(checks, entries)
         .into_iter()
         .filter_map(|entry| {
             let Standing::Ran(run) = entry.standing else {
@@ -347,7 +381,7 @@ pub fn message(desk: &Desk, id: u64) -> Option<String> {
             output,
         })
         .collect();
-    Some(checks::message(&failures))
+    checks::message(&failures)
 }
 
 /// La salida que se ve, copiada solo cuando cambia.
@@ -401,7 +435,7 @@ impl Results {
         &mut self,
         ui: &mut Ui,
         desk: &Desk,
-        session: &Session,
+        (session, is_sent): (&Session, bool),
         back: Action,
         actions: &mut Vec<Action>,
     ) {
@@ -413,7 +447,7 @@ impl Results {
         Frame::new().inner_margin(24).show(ui, |ui| {
             ui.set_min_size(ui.available_size());
             ui.spacing_mut().item_spacing.y = 12.0;
-            header(ui, desk, session, &entries, back, actions);
+            header(ui, desk, (session, is_sent), &entries, back, actions);
             ui.add_space(4.0);
             if entries.is_empty() {
                 nothing(ui, desk, session.id, actions);
@@ -520,7 +554,7 @@ fn card(fill: Color32) -> Frame {
 fn header(
     ui: &mut Ui,
     desk: &Desk,
-    session: &Session,
+    (session, is_sent): (&Session, bool),
     entries: &[Entry<'_>],
     back: Action,
     actions: &mut Vec<Action>,
@@ -528,9 +562,10 @@ fn header(
     let checks = &desk.checks;
     let id = session.id;
     let title = match checks.summary(id) {
+        _ if checks.unknown().is_some() => t!("checks.cannot_read").into_owned(),
+        Summary::Unaccepted => t!("checks.row.unaccepted").into_owned(),
         _ if entries.is_empty() => t!("checks.nothing").into_owned(),
         Summary::None => t!("checks.unverified").into_owned(),
-        Summary::Unaccepted => t!("checks.row.unaccepted").into_owned(),
         Summary::Verifying => t!("checks.verifying").into_owned(),
         Summary::Passed => t!("checks.passed").into_owned(),
         Summary::Failed { check, .. } => {
@@ -539,7 +574,7 @@ fn header(
     };
     let verifying = entries.iter().any(|entry| checks.is_coming(entry.repo));
     let can_send = verifying || entries.iter().any(Entry::has_failed);
-    let send = (can_send && !entries.is_empty()).then(|| send_blocked(checks, session, entries));
+    let send = can_send.then(|| send_blocked(checks, session, entries, is_sent));
     let verify = (!entries.is_empty()).then(|| verify_blocked(checks, session, entries));
     let names = [
         Some(t!("commits.back")),
@@ -584,7 +619,12 @@ fn header(
     // Lo que se apaga dice por qué. Verificando, con decirlo una vez basta.
     let mut said = Vec::new();
     match &send {
-        Some(None) => said.push(t!("checks.send.hint").into_owned()),
+        Some(None) => {
+            let count = current_failures(checks, entries).len();
+            let key = if count == 1 { "one" } else { "other" };
+            let sending = t!(format!("checks.sending.{key}"), count = count);
+            said.extend([sending.into_owned(), t!("checks.send.hint").into_owned()]);
+        }
         Some(Some(why)) => said.push(why.clone()),
         None => {}
     }
@@ -608,7 +648,10 @@ fn header(
 /// Sin ningún repo con verificaciones entre los que cambió, o sin poder saberlo.
 fn nothing(ui: &mut Ui, desk: &Desk, id: u64, actions: &mut Vec<Action>) {
     let (detail, button) = if desk.checks.unknown().is_some() {
-        (t!("checks.cannot_read"), t!("checks.review_file"))
+        (t!("checks.nothing_runs"), t!("checks.review_file"))
+    } else if desk.checks.summary(id) == Summary::Unaccepted {
+        // Se quitaron comandos aceptados.
+        (t!("checks.verify.unaccepted"), t!("checks.review_commands"))
     } else {
         (t!("checks.nothing_detail"), t!("checks.add"))
     };
@@ -767,36 +810,12 @@ fn status(ui: &mut Ui, run: &CheckRun) {
 fn written(ui: &mut Ui, entry: &Entry<'_>, output: &Output) {
     let area = ui.available_rect_before_wrap();
     let id = Id::unique(("salida", entry.repo, entry.at));
-    let focus = ui.interact(area, id, Sense::focusable_noninteractive());
     let name = t!(
         "checks.output_of",
         name = checks::visible(&entry.name),
         repo = checks::visible(entry.repo)
     );
-    focus.widget_info(|| egui::WidgetInfo::labeled(Role::Group, true, &*name));
-    let mut delta = 0.0;
-    if focus.has_focus() {
-        ui.memory_mut(|memory| {
-            let filter = EventFilter {
-                vertical_arrows: true,
-                ..EventFilter::default()
-            };
-            memory.set_focus_lock_filter(id, filter);
-        });
-        let page = area.height() - STEP;
-        for (key, step) in [
-            (Key::ArrowUp, STEP),
-            (Key::ArrowDown, -STEP),
-            (Key::PageUp, page),
-            (Key::PageDown, -page),
-            (Key::Home, f32::MAX),
-            (Key::End, f32::MIN),
-        ] {
-            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, key)) {
-                delta = step;
-            }
-        }
-    }
+    let (focus, delta) = style::scroll_keys(ui, id, area, &name);
     Frame::new()
         .inner_margin(Margin::symmetric(16, 8))
         .show(ui, |ui| {
@@ -839,4 +858,17 @@ pub fn back(id: u64, from_row: bool) -> Action {
     } else {
         NavAction::ShowAll
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_agent_is_not_covered_by_a_passing_check() {
+        let shown = verification_or;
+        assert!(shown(Icon::Error, Some(Icon::Ready)) == Icon::Error);
+        assert!(shown(Icon::Idle, Some(Icon::Ready)) == Icon::Ready);
+        assert!(shown(Icon::Ready, None) == Icon::Ready);
+    }
 }

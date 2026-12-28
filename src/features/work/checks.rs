@@ -239,7 +239,7 @@ impl Verification {
             let Some(tracked) = self.repos.get_mut(name) else {
                 continue;
             };
-            let old = |last: &Report| !last.is_for(checks_of(state));
+            let old = |last: &Report| !last.is_for(state.checks());
             if tracked.last.as_ref().is_some_and(old) {
                 tracked.last = None;
                 tracked.unverified = true;
@@ -367,7 +367,7 @@ impl Verification {
             let tracked = self.repos.entry(name.clone()).or_default();
             // Puede haber vuelto a algo que ya se verificó, o haberlo visto otro agente.
             tracked.unverified = !tracked.last.as_ref().is_some_and(|last| {
-                checks.is_some_and(|state| last.covers(print.as_deref(), checks_of(state)))
+                checks.is_some_and(|state| last.covers(print.as_deref(), state.checks()))
             });
         }
         // Cortado o cerrado no se verifica solo. Si ya sigue en otra cosa, será al terminarla.
@@ -638,6 +638,11 @@ impl Verification {
         let Ok(declared) = &self.declared else {
             return Summary::None;
         };
+        // Lo anterior no dice nada del turno que se está comparando.
+        let is_comparing = |turn: &Turn| turn.agent == id && turn.after.is_some();
+        if self.turns.iter().any(is_comparing) {
+            return Summary::None;
+        }
         let repos: Vec<_> = self
             .repos_of(id)
             .filter_map(|name| Some((name, self.repos.get(name)?, declared.get(name)?)))
@@ -648,14 +653,14 @@ impl Verification {
         // El resultado que vale para lo que hay, si lo hay.
         let current = |tracked: &Tracked, state: &State| {
             let last = tracked.last.as_ref();
-            !tracked.unverified && last.is_some_and(|last| last.is_for(checks_of(state)))
+            !tracked.unverified && last.is_some_and(|last| last.is_for(state.checks()))
         };
         let failed = repos.iter().find_map(|&(name, tracked, state)| {
             let last = tracked.last.as_ref()?;
             let at = current(tracked, state).then(|| last.failed()).flatten()?;
             Some(Summary::Failed {
                 // Con el nombre que tiene hoy: no es parte de lo que se ejecuta.
-                check: checks_of(state)[at].name.clone(),
+                check: state.checks()[at].name.clone(),
                 repo: name.to_owned(),
             })
         });
@@ -676,13 +681,6 @@ impl Verification {
         } else {
             Summary::Passed
         }
-    }
-}
-
-/// Las verificaciones declaradas, estén aceptadas o no.
-pub(super) fn checks_of(state: &State) -> &[Check] {
-    match state {
-        State::Accepted(checks) | State::Pending { new: checks, .. } => checks,
     }
 }
 

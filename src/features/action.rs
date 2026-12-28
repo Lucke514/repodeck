@@ -87,8 +87,6 @@ pub enum CommitsAction {
         id: u64,
         from_row: bool,
     },
-    /// Dejar la pantalla y volver a la lista de todos los agentes.
-    Close,
     AskUndo(u64),
     /// Con lo que se mostró al preguntar.
     Undo(u64, Vec<Cut>),

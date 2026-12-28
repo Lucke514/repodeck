@@ -46,7 +46,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
     let Some(session) = desk.sessions.iter_mut().find(|session| session.id == id) else {
         return;
     };
-    header(ui, session, &place, look, actions);
+    let icon = check_results::icon(&desk.checks, session);
+    header(ui, (session, icon), &place, look, actions);
     check_results::banner(ui, &desk.checks, session, actions);
     ended(ui, session, actions);
     conversation::demand(ui, session);
@@ -69,7 +70,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
 
 fn header(
     ui: &mut Ui,
-    session: &mut Session,
+    (session, icon): (&mut Session, Icon),
     place: &str,
     look: &Look<'_>,
     actions: &mut Vec<Action>,
@@ -87,7 +88,7 @@ fn header(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 buttons(ui, session, look, actions);
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    session.icon().show(ui);
+                    icon.show(ui);
                     ui.vertical(|ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         let title = RichText::new(session.title())

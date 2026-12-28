@@ -1,8 +1,9 @@
 //! Ventanas, tarjetas y filas.
 
 use eframe::egui::{
-    Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect,
-    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse,
+    Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2,
+    vec2,
 };
 
 use super::buttons::HEIGHT;
@@ -72,7 +73,12 @@ pub fn notice(
             ui.label(strong(title));
             let detail = detail.into();
             if !detail.is_empty() {
-                ui.label(detail);
+                // Uno muy largo se desplaza, sin sacar los botones de la ventana.
+                let room = ui.ctx().content_rect().height() * 0.3;
+                egui::ScrollArea::vertical()
+                    .id_salt("detalle del aviso")
+                    .max_height(room)
+                    .show(ui, |ui| ui.label(detail));
             }
             let mut pressed = None;
             if !buttons.is_empty() {

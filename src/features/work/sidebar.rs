@@ -138,7 +138,6 @@ fn agent_row(
     on: bool,
     actions: &mut Vec<Action>,
 ) {
-    let mark = check_results::mark(checks, session);
     let commits = broken_commits::summary(session, false);
     let title = session.title();
     let is_quiet = matches!(session.work, Work::Shell(_)) && session.terminal().is_running();
@@ -152,7 +151,7 @@ fn agent_row(
         format!("{}, {}", session.state(), session.place())
     };
     let row = Row {
-        icon: Some(mark.and_then(|mark| mark.icon).unwrap_or(session.icon())),
+        icon: Some(check_results::icon(checks, session)),
         title: &title,
         detail: &detail,
         warning: warning.as_ref().map(|(text, color)| (&**text, *color)),

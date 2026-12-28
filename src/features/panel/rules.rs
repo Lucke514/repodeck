@@ -345,7 +345,7 @@ impl RulesSection {
             "cambio de reglas",
             rejects.then(|| t!("rules.reject_note").into_owned()),
             rejects.then(|| t!("rules.reject").into_owned()),
-            t!("rules.accept").into_owned(),
+            (t!("rules.accept").into_owned(), true),
             false,
         );
         let subtitle = if rejects {

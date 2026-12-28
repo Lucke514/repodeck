@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use eframe::egui::{self, Align, Frame, Layout, Margin, RichText, Ui, vec2};
 use rust_i18n::t;
@@ -14,7 +15,7 @@ use crate::core::checks::{self, Change, Check, Checks, Origin};
 use crate::core::config_file::{ConfigFile, SaveError};
 use crate::core::i18n;
 use crate::core::rules::file::misses_comma;
-use crate::services::accepted_checks::{AcceptedChecks, State, Unknown};
+use crate::services::accepted_checks::{AcceptedChecks, State, Unknown, commands};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -23,6 +24,8 @@ use crate::ui::theme::colors;
 const TWO_COLUMNS: f32 = 760.0;
 const NAME_WIDTH: f32 = 104.0;
 const FIELD_HEIGHT: f32 = 36.0;
+/// Cuánto espera «Aceptar» después de que cambia la lista, en segundos.
+const SETTLE: f64 = 1.0;
 
 /// Por qué no se guardó.
 pub enum Failure {
@@ -77,6 +80,8 @@ pub struct ChecksSection {
     declined: Question,
     /// La pregunta que está a la vista.
     asked: Question,
+    /// Cuándo cambió la lista que estaba a la vista, mientras no se responda.
+    changed: Option<f64>,
     /// Lo del archivo que la persona ya decidió reemplazar.
     kept: Option<Checks>,
     focus: Option<Focus>,
@@ -84,16 +89,6 @@ pub struct ChecksSection {
     written: BTreeSet<(String, String)>,
     /// Se guardó o se aceptó algo, y la app todavía no lo sabe.
     wrote: bool,
-}
-
-fn checks_of(state: &State) -> &[Check] {
-    match state {
-        State::Accepted(checks) | State::Pending { new: checks, .. } => checks,
-    }
-}
-
-fn commands(checks: &[Check]) -> impl Iterator<Item = &str> {
-    checks.iter().map(|check| check.command.as_str())
 }
 
 impl ChecksSection {
@@ -115,8 +110,10 @@ impl ChecksSection {
         if let Ok(states) = &states
             && !self.is_dirty()
         {
-            let declared = states.iter();
-            let declared = declared.map(|(repo, state)| (repo.clone(), checks_of(state).to_vec()));
+            let declared = states
+                .iter()
+                .filter(|(_, state)| !state.checks().is_empty());
+            let declared = declared.map(|(repo, state)| (repo.clone(), state.checks().to_vec()));
             let loaded = Checks {
                 repos: declared.collect(),
             };
@@ -154,6 +151,20 @@ impl ChecksSection {
         self.refresh();
     }
 
+    /// La persona deja lo que dice el archivo en los repos que cambiaron ahí. Lo editado en los
+    /// demás se conserva.
+    pub fn keep_file(&mut self, disk: &Checks) {
+        let loaded = &self.loaded;
+        self.draft
+            .retain(|repo, _| loaded.repos.get(repo) == disk.repos.get(repo));
+        self.loaded = disk.clone();
+        self.kept = None;
+        self.refresh();
+        if let Some(Ok(states)) = &self.states {
+            self.loaded_states.clone_from(states);
+        }
+    }
+
     /// La persona deja lo suyo sobre lo del archivo que se le mostró.
     pub fn keep_mine(&mut self, shown: Checks) {
         self.kept = Some(shown);
@@ -165,15 +176,28 @@ impl ChecksSection {
         let changed = changed.filter(|(repo, rows)| self.differs(repo, rows));
         changed
             .map(|(repo, rows)| {
+                let loaded = self.loaded.repos.get(repo).map_or(&[][..], Vec::as_slice);
+                // Lo que la persona no tocó queda tal cual; recortado pasaría por escrito por ella.
+                let kept_name = |it: &str| loaded.iter().any(|check| check.name == it);
+                let kept_command = |it: &str| commands(loaded).any(|command| command == it);
                 let mut names = BTreeSet::new();
                 let mut list = Vec::new();
                 for row in rows {
-                    let (name, command) = (row.name.trim(), row.command.trim());
-                    if name.is_empty() && command.is_empty() {
+                    let mut name = row.name.as_str();
+                    if !kept_name(name) {
+                        name = name.trim();
+                    }
+                    let mut command = row.command.as_str();
+                    if !kept_command(command) {
+                        command = command.trim();
+                    }
+                    let [blank_name, blank_command] =
+                        [name, command].map(|it| it.trim().is_empty());
+                    if blank_name && blank_command {
                         continue;
                     }
                     let repo = checks::visible(repo);
-                    if name.is_empty() || command.is_empty() {
+                    if blank_name || blank_command {
                         return Err(t!("checks.incomplete", repo = repo).into_owned());
                     }
                     if !names.insert(name) {
@@ -194,20 +218,20 @@ impl ChecksSection {
     fn note_written(&mut self, repo: &str, list: &[Check]) {
         let loaded = self.loaded.repos.get(repo).map_or(&[][..], Vec::as_slice);
         let new = commands(list).filter(|command| !commands(loaded).any(|it| it == *command));
-        let new = new.map(|command| (repo.to_owned(), command.to_owned()));
+        let new = new.map(|command| (repo.to_owned(), command.clone()));
         self.written.extend(new);
     }
 
     /// Si guardar `list` puede aceptarla: cada comando ya estaba aceptado o lo escribió la persona.
     /// Uno que llegó por fuera y sigue ahí no se acepta de paso.
     fn may_accept(&self, repo: &str, list: &[Check]) -> bool {
-        let accepted: Vec<&str> = match self.loaded_states.get(repo) {
+        let accepted: Vec<&String> = match self.loaded_states.get(repo) {
             Some(State::Accepted(checks)) => commands(checks).collect(),
-            Some(State::Pending { accepted, .. }) => accepted.iter().map(String::as_str).collect(),
+            Some(State::Pending { accepted, .. }) => accepted.iter().collect(),
             None => Vec::new(),
         };
         commands(list).all(|command| {
-            let written = (repo.to_owned(), command.to_owned());
+            let written = (repo.to_owned(), command.clone());
             accepted.contains(&command) || self.written.contains(&written)
         })
     }
@@ -241,7 +265,8 @@ impl ChecksSection {
         if new != disk {
             let text = checks::edited(before.as_deref(), &new).map_err(mistake)?;
             match file.save(&text) {
-                Ok(()) => {}
+                // Desde aquí el archivo es el de la persona, aunque falle anotar lo aceptado.
+                Ok(()) => self.kept = Some(new.clone()),
                 // Volvió a cambiar: se compara de nuevo.
                 Err(SaveError::Changed) => return self.save(),
                 Err(SaveError::Failed(err)) => return Err(Failure::Failed(err)),
@@ -267,7 +292,7 @@ impl ChecksSection {
     }
 
     /// Lo que falta aceptar de los repos del workspace: lo aceptado antes y lo nuevo de cada uno.
-    fn pending(&self, repos: &[String]) -> Vec<(String, Vec<String>, Vec<Check>)> {
+    fn pending(&self, repos: &[String]) -> Vec<Pending> {
         let Some(Ok(states)) = &self.states else {
             return Vec::new();
         };
@@ -322,7 +347,10 @@ impl ChecksSection {
             excerpt: Some(broken::around(&text, line)),
             footnote: t!("checks.nothing_runs").into_owned(),
         };
-        match notice.show(ui)? {
+        let mut answer = None;
+        // En una ventana chica los botones quedan bajo el borde.
+        super::scroll(ui, |ui| answer = notice.show(ui));
+        match answer? {
             broken::Answer::Open => Some(Asked::Open(path)),
             broken::Answer::ReadAgain => {
                 self.refresh();
@@ -339,35 +367,34 @@ impl ChecksSection {
             .map(|(repo, _, new)| (repo.clone(), new.clone()))
             .collect();
         let is_new = shown != self.asked;
+        let now = ui.input(|input| input.time);
+        if is_new && !self.asked.is_empty() {
+            self.changed = Some(now);
+        }
         self.asked.clone_from(&shown);
+        let wait = self.changed.map_or(0.0, |at| (at + SETTLE - now).max(0.0));
+        if wait > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(wait));
+        }
+        let mut note = t!(
+            "checks.reject_note",
+            repos = i18n::list(&visible_names(&pending))
+        )
+        .into_owned();
+        if self.changed.is_some() {
+            note = format!("{}\n{note}", t!("checks.list_changed"));
+        }
         // Sin responder todavía, el teclado queda en «No aceptar».
         let answer = super::answers(
             ui,
             "comandos por aceptar",
-            Some(t!("checks.reject_note").into_owned()),
+            Some(note),
             Some(t!("checks.reject").into_owned()),
-            t!("checks.accept").into_owned(),
+            (t!("checks.accept").into_owned(), wait == 0.0),
             is_new,
         );
-        let names: Vec<_> = pending
-            .iter()
-            .map(|(repo, ..)| checks::visible(repo))
-            .collect();
-        super::scroll(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
-            style::heading(ui, t!("checks.to_accept"));
-            ui.label(style::strong(t!("checks.warning")));
-            let key = if names.len() == 1 { "one" } else { "other" };
-            ui.label(t!(
-                format!("checks.until_then.{key}"),
-                repos = i18n::list(&names)
-            ));
-            ui.add_space(8.0);
-            for (repo, accepted, new) in &pending {
-                asked_card(ui, repo, &checks::changes(accepted, new));
-                ui.add_space(8.0);
-            }
-        });
+        asked_list(ui, &pending);
         // Lo que cambió justo ahora todavía no se ha visto.
         match answer.filter(|accepted| !accepted || !is_new)? {
             true => {
@@ -378,21 +405,28 @@ impl ChecksSection {
                     }
                 }
                 self.wrote = true;
-                self.asked.clear();
+                self.forget_question();
+                // El teclado sigue en los campos del primero que se aceptó.
+                self.focus = shown.first().map(|(repo, _)| Focus::Add(repo.clone()));
                 self.refresh();
                 None
             }
             false => {
                 self.declined = shown;
-                self.asked.clear();
+                self.forget_question();
                 Some(Asked::Declined)
             }
         }
     }
 
+    fn forget_question(&mut self) {
+        self.asked.clear();
+        self.changed = None;
+    }
+
     /// Los campos de cada repo del workspace. Lo de los que ya no están se conserva sin mostrarlo.
     pub fn form(&mut self, ui: &mut Ui, repos: &[String]) {
-        self.asked.clear();
+        self.forget_question();
         style::heading(ui, t!("checks.title"));
         ui.label(t!("checks.intro"));
         ui.add_space(8.0);
@@ -525,6 +559,7 @@ fn fields(
         "" => number.clone(),
         name => checks::visible(name),
     };
+    let mut is_typing = false;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let room = ui.available_width() - NAME_WIDTH - 3.0 * BUTTON - 2.0 * 6.0;
@@ -543,6 +578,7 @@ fn fields(
             let field = style::code_field(ui, ("comando", row.key), &mut row.command, &hint);
             let label = t!("checks.command_of", name = named, repo = repo);
             style::field_name(ui, &field, &label);
+            is_typing = field.has_focus();
         });
         ui.spacing_mut().item_spacing.x = 0.0;
         for (icon, press, enabled, label) in [
@@ -564,8 +600,9 @@ fn fields(
             }
         }
     });
-    // En el campo, lo que no se ve seguiría escondido.
-    if checks::visible(&row.command) != row.command {
+    // En el campo, lo que no se ve seguiría escondido. Mientras se escribe, no: cada espacio
+    // final movería lo de abajo.
+    if !is_typing && checks::visible_command(&row.command) != row.command {
         ui.label(style::command(&row.command, colors().warn));
     }
     pressed
@@ -581,8 +618,11 @@ fn said(was: &Checks, now: &Checks) -> Vec<String> {
             let list = now.repos.get(repo).into_iter().flatten();
             let list: Vec<_> = list
                 .map(|check| {
-                    let text = format!("{}: {}", check.name, check.command);
-                    checks::visible(&text)
+                    format!(
+                        "{}: {}",
+                        checks::visible(&check.name),
+                        checks::visible_command(&check.command)
+                    )
                 })
                 .collect();
             let repo = checks::visible(repo);
@@ -593,6 +633,44 @@ fn said(was: &Checks, now: &Checks) -> Vec<String> {
             }
         })
         .collect()
+}
+
+/// Lo que espera respuesta: el repo, sus comandos aceptados antes y los de ahora.
+type Pending = (String, Vec<String>, Vec<Check>);
+
+fn visible_names(pending: &[Pending]) -> Vec<String> {
+    let names = pending.iter().map(|(repo, ..)| checks::visible(repo));
+    names.collect()
+}
+
+/// Lo que se pregunta, desplazable también con el teclado.
+fn asked_list(ui: &mut Ui, pending: &[Pending]) {
+    let area = ui.available_rect_before_wrap();
+    let id = egui::Id::unique("lista por aceptar");
+    let (focus, delta) = style::scroll_keys(ui, id, area, &t!("checks.to_accept_list"));
+    super::scroll(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 6.0;
+        style::heading(ui, t!("checks.to_accept"));
+        ui.label(style::strong(t!("checks.warning")));
+        let count: usize = pending.iter().map(|(.., new)| new.len()).sum();
+        let key = if count == 1 { "one" } else { "other" };
+        ui.label(t!(format!("checks.count.{key}"), count = count));
+        let names = visible_names(pending);
+        let key = if names.len() == 1 { "one" } else { "other" };
+        ui.label(t!(
+            format!("checks.until_then.{key}"),
+            repos = i18n::list(&names)
+        ));
+        ui.add_space(8.0);
+        for (repo, accepted, new) in pending {
+            asked_card(ui, repo, &checks::changes(accepted, new));
+            ui.add_space(8.0);
+        }
+        if delta != 0.0 {
+            ui.scroll_with_delta(vec2(0.0, delta));
+        }
+    });
+    style::focus_ring(ui, area, &focus);
 }
 
 /// La tarjeta de un repo en la pregunta.
@@ -661,16 +739,19 @@ fn asked_row(ui: &mut Ui, change: &Change) {
 
 fn command_line(ui: &mut Ui, sign: &str, label: &str, command: &str, color: egui::Color32) {
     Frame::new()
-        .fill(colors().card.lerp_to_gamma(color, 0.18))
+        .fill(colors().tinted(color))
         .corner_radius(4)
         .inner_margin(Margin::symmetric(10, 2))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 12.0;
-                ui.label(RichText::new(format!("{sign}  {label}")).color(color));
+                // El color queda para el signo y el fondo: el texto se lee siempre.
+                ui.label(RichText::new(sign).color(color));
+                ui.label(style::strong(label));
                 ui.vertical(|ui| {
-                    ui.add(egui::Label::new(style::command(command, color)).wrap());
+                    let text = style::command(command, colors().strong);
+                    ui.add(egui::Label::new(text).wrap());
                 });
             });
         });
