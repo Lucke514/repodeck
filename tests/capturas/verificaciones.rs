@@ -10,9 +10,31 @@ use repodeck::services::accepted_checks::AcceptedChecks;
 
 use super::comun::taller::{Setup, sample, talk};
 use super::comun::{click, expect, git, start_agent, wait};
-use super::{Design, Screen, ana, design, open, shot, usual};
+use super::{Design, SIZE, Screen, ana, design, open, shot, themed};
 
 const MONEDA: &str = "Moneda en los pedidos";
+/// La ventana más chica.
+const NARROW: [f32; 2] = [760.0, 460.0];
+
+/// La pantalla `name`, y además en la ventana más chica y en inglés. `proofs` es lo que muestra en
+/// español y en inglés.
+fn shots(screen: &mut Screen, name: &str, [es, en]: [&str; 2]) {
+    let variants = [
+        ("es", es, "", SIZE),
+        ("es", es, "-760", NARROW),
+        ("en", en, "-en", SIZE),
+        ("en", en, "-en-760", NARROW),
+    ];
+    for (language, proof, suffix, size) in variants {
+        rust_i18n::set_locale(language);
+        screen.set_size(size.into());
+        screen.run_steps(3);
+        shot(screen, &format!("{name}{suffix}"), proof);
+    }
+    rust_i18n::set_locale("es");
+    screen.set_size(SIZE.into());
+    screen.run_steps(3);
+}
 
 /// Un `npm` de mentira: lo que escribe y cómo termina depende de dónde corre.
 const NPM: &str = r#"
@@ -164,7 +186,8 @@ fn configure(screen: &mut Screen) {
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn checks_configured_and_to_accept() {
-    let _theme = usual();
+    // Cambian de idioma, que es de todo el programa: corren solas.
+    let _alone = themed();
     let scene = Scene::new();
     let declared = [
         ("api", api()),
@@ -177,7 +200,11 @@ fn checks_configured_and_to_accept() {
     configure(&mut screen);
     click(&mut screen, "Agregar verificación, web");
     click(&mut screen, "Quitar «3» de web");
-    shot(&mut screen, "VerifConfigurar", "Valen para quien abra");
+    shots(
+        &mut screen,
+        "VerifConfigurar",
+        ["Valen para quien abra", "They apply to whoever"],
+    );
     click(&mut screen, "Volver a los agentes");
 
     let changed = list(&[
@@ -190,13 +217,18 @@ fn checks_configured_and_to_accept() {
     other.accept(&[("api", api())]);
     let mut screen = other.open();
     click(&mut screen, "Comandos por aceptar. Revisar");
-    shot(&mut screen, "VerifAceptar", "Cambió fuera de Configurar");
+    shots(
+        &mut screen,
+        "VerifAceptar",
+        ["Cambió fuera de Configurar", "Changed outside Configure"],
+    );
 }
 
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn checks_on_rows() {
-    let _theme = usual();
+    // Cambian de idioma, que es de todo el programa: corren solas.
+    let _alone = themed();
     let scene = Scene::new();
     let declared = [
         ("api", list(&[("Pruebas", "npm test")])),
@@ -231,9 +263,13 @@ fn checks_on_rows() {
         "Moneda en los pedidos. Terminó · Falla Pruebas",
     );
     talk(&scene.setup, &sample(&scene.design.root));
-    shot(&mut screen, "VerifFilas", "Falla Pruebas en api.");
+    shots(
+        &mut screen,
+        "VerifFilas",
+        ["Falla Pruebas en api.", "Failed: Pruebas in api."],
+    );
     click(&mut screen, "Todos los agentes");
-    shot(&mut screen, "VerifTodos", "Terminaron");
+    shots(&mut screen, "VerifTodos", ["Terminaron", "Finished"]);
 }
 
 /// Un agente en la raíz que cambió `files`, con sus resultados a la vista.
@@ -250,14 +286,19 @@ fn results(scene: &Scene, files: &[&str]) -> Screen {
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn checks_failed_and_running() {
-    let _theme = usual();
+    // Cambian de idioma, que es de todo el programa: corren solas.
+    let _alone = themed();
     let scene = Scene::new();
     let declared = [("api", api()), ("web", web())];
     scene.declare(&declared);
     scene.accept(&declared);
     let mut screen = results(&scene, &["api/nuevo.ts", "web/nuevo.tsx"]);
     gone_part(&mut screen, "cuando terminen todas");
-    shot(&mut screen, "VerifFalla", "Terminó con código 1");
+    shots(
+        &mut screen,
+        "VerifFalla",
+        ["Terminó con código 1", "Ended with code 1"],
+    );
 
     let running = Scene::new();
     let declared = [("api", api())];
@@ -267,7 +308,11 @@ fn checks_failed_and_running() {
     // Como en el tablero: las pruebas ya pasaron y corre la que sigue.
     running.hold("pasa");
     let mut screen = results(&running, &["api/nuevo.ts"]);
-    shot(&mut screen, "VerifCorriendo", "Linting src/pedidos");
+    shots(
+        &mut screen,
+        "VerifCorriendo",
+        ["Linting src/pedidos", "Linting src/pedidos"],
+    );
     fs::remove_file(running.design.root.join("freno")).unwrap();
 }
 
@@ -283,7 +328,8 @@ fn pick(screen: &mut Screen, name: &str, repo: &str) {
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
 fn checks_special_cases() {
-    let _theme = usual();
+    // Cambian de idioma, que es de todo el programa: corren solas.
+    let _alone = themed();
     let scene = Scene::new();
     let declared = [(
         "api",
@@ -296,22 +342,22 @@ fn checks_special_cases() {
     scene.accept(&declared);
     let mut screen = results(&scene, &["api/nuevo.ts"]);
     gone_part(&mut screen, "cuando terminen todas");
-    shot(
+    shots(
         &mut screen,
         "VerifAvisosNoEncontrado",
-        "Terminó con código 127",
+        ["Terminó con código 127", "Ended with code 127"],
     );
     pick(&mut screen, "Lint", "api");
-    shot(
+    shots(
         &mut screen,
         "VerifAvisosCambio",
-        "cambiaron archivos del repo",
+        ["cambiaron archivos del repo", "Files in the repo changed"],
     );
     scene.setup.order("mi-workspace", "trabaja");
-    shot(
+    shots(
         &mut screen,
         "VerifAvisosTrabajando",
-        "El agente está trabajando",
+        ["El agente está trabajando", "The agent is working"],
     );
 
     let nothing = Scene::new();
@@ -329,9 +375,12 @@ fn checks_special_cases() {
     screen.event(egui::Event::PointerGone);
     // La barra lateral lo avisa al releer el workspace, y lleva a la sección.
     click(&mut screen, "Verificaciones detenidas. Revisar");
-    shot(
+    shots(
         &mut screen,
         "VerifAvisosArchivo",
-        "No pudimos leer las verificaciones",
+        [
+            "No pudimos leer las verificaciones",
+            "We couldn’t read the checks",
+        ],
     );
 }

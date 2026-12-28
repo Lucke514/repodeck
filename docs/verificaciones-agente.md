@@ -65,12 +65,16 @@ Un comando no corre en un computador hasta que alguien lo acepta ahí, también 
 workspace que clonaste no ejecuta nada.
 
 Cuando falta aceptar, la barra lateral muestra **Comandos por aceptar**. Pulsa **Revisar**. Ves cada comando y por
-qué se pregunta: llegó con el workspace, cambió o se quitó fuera de Configurar, o cambió de lugar.
+qué se pregunta: llegó con el workspace, cambió o se quitó fuera de Configurar, o cambió de lugar. Se ven también
+los espacios de los extremos y lo que no se dibuja, y junto a cada letra de otra escritura que parece latina va su
+código. La lista se recorre con las flechas, AvPág, Inicio y Fin. Si cambia mientras la miras, avisa y **Aceptar**
+espera un momento.
 
 - **Aceptar estos comandos**: desde ahí corren solos.
 - **No aceptar**: no corre nada de los repos que se preguntaban y el archivo queda igual.
 
-Se vuelve a pedir si un comando cambia, se agrega, se quita o cambia de lugar. Cambiar solo el nombre no pide nada.
+Se vuelve a pedir si un comando cambia, se agrega, se quita o cambia de lugar, también si se quitan todos los de un
+repo o se borra el archivo. Cambiar solo el nombre no pide nada. Lo que quitas en Configurar no se pregunta.
 Si guardas en Configurar un repo que todavía tiene un comando que llegó por fuera y no aceptaste, ese repo sigue
 sin aceptar.
 
@@ -105,7 +109,7 @@ una respuesta.
 | La fila dice | Qué significa |
 |---|---|
 | Verificando | Corren o esperan su turno |
-| Verificado | Pasaron todas |
+| Verificado | Pasaron todas. Si el agente se cortó, su ícono sigue siendo el de error |
 | Falla Pruebas | Falló esa verificación. Si fallan varias, se nombra una |
 | Comandos sin aceptar | Cambió un repo cuyos comandos faltan por aceptar |
 | (nada) | No cambió repos con verificaciones o no hay un resultado que valga |
@@ -119,13 +123,21 @@ vale y no vuelve a correr solo. Ese aviso también sale si fuiste tú quien camb
 
 ## Enviar un fallo al agente
 
-En los resultados, pulsa **Enviar al agente**. Recibe, en un solo mensaje, todos los fallos vigentes: repo,
-nombre, comando, cómo terminó y el final de la salida. Entre todos se envían como máximo 200 líneas o 16 KB de
-salida. Con eso parte a trabajar. Si su sesión estaba cerrada, retoma la conversación. En el mensaje, cada `@`
+En los resultados, pulsa **Enviar al agente**. Junto al botón se dice cuántos fallos van. Recibe, en un solo
+mensaje, todos los fallos vigentes: repo, nombre, comando, cómo terminó y el final de la salida. El nombre, el
+comando y la salida van delimitados como datos; del nombre van hasta 100 caracteres y del comando, 500. Entre todos
+se envían como máximo 200 líneas o 16 KB de salida. Con eso parte a trabajar. Si su sesión estaba cerrada, retoma la conversación. En el mensaje, cada `@`
 que no sigue a una letra o un número lleva `\` delante, para que el agente no adjunte archivos.
 
-RepoDeck nunca lo envía solo. El botón espera si el agente trabaja o espera una respuesta, o si quedan
-verificaciones corriendo. Si el repo cambió después del resultado, pide verificar de nuevo.
+RepoDeck nunca lo envía solo. El botón se apaga, y dice por qué, cuando:
+
+- el agente trabaja o espera una respuesta;
+- quedan verificaciones corriendo;
+- el repo cambió después del resultado: hay que verificar de nuevo;
+- ya se le envió y todavía no lo recibe;
+- hay algo escrito en su terminal, porque enviar lo borraría. El texto gris de ejemplo no cuenta. Si RepoDeck no
+  reconoce la línea donde se escribe, tampoco envía;
+- el agente no informa su estado.
 
 ## Límites
 
