@@ -2,10 +2,11 @@
 
 use eframe::egui::{
     self, Align2, Color32, FontId, Pos2, Rect, Response, Sense, Stroke, StrokeKind, TextureHandle,
-    Ui, Vec2, WidgetInfo, accesskit::Role, vec2,
+    Ui, Vec2, WidgetInfo, WidgetText, accesskit::Role, vec2,
 };
 
 use super::ICON;
+use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
 /// Le pone nombre a un control que no tiene su texto al lado.
@@ -36,6 +37,20 @@ pub fn check(painter: &egui::Painter, rect: Rect, color: Color32) {
     let at = |x: f32, y: f32| rect.lerp_inside(vec2(x, y));
     let points = vec![at(0.2, 0.52), at(0.42, 0.75), at(0.82, 0.28)];
     painter.line(points, Stroke::new(1.8, color));
+}
+
+/// Algo que está en marcha: el ícono que gira y qué es.
+pub fn waiting(ui: &mut Ui, text: impl Into<WidgetText>) {
+    ui.horizontal(|ui| {
+        working_icon(ui);
+        ui.label(text);
+    });
+}
+
+/// «En marcha», para poner antes de un texto.
+pub fn working_icon(ui: &mut Ui) {
+    let icon = Icon::Working.show(ui);
+    icon.widget_info(|| WidgetInfo::new(Role::ProgressIndicator));
 }
 
 /// «Listo», para poner antes de un texto.
