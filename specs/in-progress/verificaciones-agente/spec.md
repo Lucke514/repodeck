@@ -98,6 +98,8 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - 2026-12-28 El usuario aprobó la spec, y después el plan, las tareas y los siete tableros de Claude Design (versión 1798478930-5db9).
 - 2026-12-28 «Enviar al agente» y «Verificar ahora» esperan a que terminen todas las verificaciones en curso — because así el agente recibe todos los fallos juntos.
 - 2026-12-28 La salida se muestra en un solo color — because casi todas las herramientas no colorean cuando no escriben en una terminal.
+- 2026-12-28 El usuario aprobó `tempfile` como dependencia directa — because la app ya la incluía a través del actualizador.
+- 2026-12-28 Se vuelve a pedir aceptación si un comando cambia, se quita o cambia de lugar, y no si solo cambia su nombre — because el nombre no ejecuta nada.
 
 ## Open questions
 
