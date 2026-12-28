@@ -117,7 +117,7 @@ Las verificaciones viven en `.repodeck/checks.json`, aparte de las reglas, y cor
 
 - **Data changes**: — dos archivos nuevos, `.repodeck/checks.json` en el workspace y los aceptados en la carpeta de datos; no cambia nada de lo ya guardado. Una versión anterior de RepoDeck no los lee.
 - **Delivery**: — ships with the normal release
-- **Dependencies**: — none
+- **Dependencies**: `tempfile` 3.27.0 pasa de las pruebas a la app, para las carpetas temporales de la huella (R3). Ya venía en la app por `self_update`; no cambia ninguna versión.
 
 ## Risks
 
