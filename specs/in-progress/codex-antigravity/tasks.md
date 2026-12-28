@@ -63,14 +63,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T6 — Saber qué agente está listo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R3, R10, E1, E3, E4
 - **Files**: `src/services/agent/readiness.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`
 - **Do**: Comprobar instalación, versión y sesión de cada agente en segundo plano, y separar lo obligatorio de «al menos un agente».
 - **Acceptance**: Con programas de mentira: listo, sin instalar, sin sesión, antiguo, y uno que no responde queda «no se pudo comprobar». Lo que escribe el programa, que puede traer el correo, no aparece en ningún resultado.
 - **Verify**: `cargo test --lib readiness` y `cargo test --lib tools`
-- **Notes**: —
+- **Notes**: Además `src/services/guard.rs`, que comparte el lector de versiones, y `locales/`. Uno antiguo y sin sesión se muestra sin sesión, porque E1 manda sobre E4. Las filas de Codex y Antigravity van con su variante, en T7 y T9. Clean-code: 0 hits · close calls: none
 
 ## T7 — Abrir Codex y seguir su estado
 

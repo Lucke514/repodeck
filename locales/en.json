@@ -427,6 +427,12 @@
     "shell": "Couldn't use your shell: %{err}",
     "how_to": "Get it at %{url}"
   },
+  "readiness": {
+    "slow": "It didn't answer in time.",
+    "code": "It ended with code %{code}.",
+    "stopped": "It ended before answering.",
+    "shell": "Couldn't open the shell."
+  },
   "git_gate": {
     "title_agent": "Update Git to open an agent",
     "title_script": "Update Git to run the script",

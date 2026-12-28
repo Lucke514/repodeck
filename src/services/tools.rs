@@ -6,7 +6,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::provider::Provider;
 use crate::services::guard;
@@ -92,7 +92,7 @@ impl Output {
 
 #[derive(Debug)]
 pub enum Failure {
-    /// Pasó el límite sin escribir nada.
+    /// Pasó el límite sin escribir nada o, en `run_brief`, sin terminar.
     Silent,
     /// Quien esperaba la respuesta ya no la quiere.
     Dropped,
@@ -132,6 +132,12 @@ impl Tools {
         self.stream(argv, |_| true)
     }
 
+    /// Como `run`, para una pregunta corta: el límite de silencio vale además para todo lo que
+    /// tarda, y uno que sigue escribiendo también se corta.
+    pub(crate) fn run_brief(&self, argv: &[&str]) -> Result<Output, Failure> {
+        self.follow(argv, Some(Instant::now() + self.silence), |_| true)
+    }
+
     /// Abre el shell de la persona, que corre `script` con `argv`: en su propia sesión, sin entrada,
     /// sin preguntas y con las dos salidas por leer. `prepare` ajusta lo demás.
     pub(crate) fn start(
@@ -169,6 +175,15 @@ impl Tools {
     pub fn stream(
         &self,
         argv: &[&str],
+        on_line: impl FnMut(&str) -> bool,
+    ) -> Result<Output, Failure> {
+        self.follow(argv, None, on_line)
+    }
+
+    fn follow(
+        &self,
+        argv: &[&str],
+        deadline: Option<Instant>,
         mut on_line: impl FnMut(&str) -> bool,
     ) -> Result<Output, Failure> {
         let mut child = self
@@ -183,7 +198,15 @@ impl Tools {
         // Desde dónde falta entregar líneas. Nada, hasta que aparece la marca.
         let mut next: Option<usize> = None;
         loop {
-            match receiver.recv_timeout(self.silence) {
+            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+            // Con el plazo cumplido no se lee más, aunque siga llegando salida.
+            let chunk = match left {
+                Some(Duration::ZERO) => Err(RecvTimeoutError::Timeout),
+                _ => {
+                    receiver.recv_timeout(left.map_or(self.silence, |left| left.min(self.silence)))
+                }
+            };
+            match chunk {
                 Ok(Chunk::Out(bytes)) => {
                     out.extend(bytes);
                     next = next.or_else(|| after_mark(&out));
@@ -197,9 +220,24 @@ impl Tools {
                     }
                 }
                 Ok(Chunk::Err(bytes)) => err.extend(bytes),
-                Err(RecvTimeoutError::Timeout) => return Err(Failure::Silent),
+                Err(RecvTimeoutError::Timeout) => {
+                    // Con plazo se corta todo el grupo, aunque el que lo encabeza ya haya salido.
+                    if deadline.is_some() {
+                        child.kill();
+                    }
+                    return Err(Failure::Silent);
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+        }
+        // Puede haber cerrado sus salidas y seguir corriendo: el plazo también vale para eso.
+        while let Some(at) = deadline
+            && !child.has_ended()
+        {
+            if Instant::now() >= at {
+                return Err(Failure::Silent);
+            }
+            thread::sleep(Duration::from_millis(10));
         }
         let status = child
             .0
@@ -224,7 +262,7 @@ impl Tools {
         guard::git_version(&output.ok().filter(Output::ok)?.text())
     }
 
-    /// Los programas que faltan.
+    /// Lo que falta para empezar: lo obligatorio y, solo si no hay ningún agente, los agentes.
     pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
         let checks = Tool::ALL.map(|tool| {
             let tools = self.clone();
@@ -238,6 +276,12 @@ impl Tools {
             if !output.ok() {
                 missing.push(tool);
             }
+        }
+        let has_agent = Provider::ALL
+            .into_iter()
+            .any(|provider| !missing.contains(&Tool::Agent(provider)));
+        if has_agent {
+            missing.retain(|tool| !matches!(tool, Tool::Agent(_)));
         }
         Ok(missing)
     }
@@ -263,7 +307,7 @@ fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result
 
 /// Cómo saber si un programa está y funciona. El `git` de Apple es un señuelo hasta que se instalan
 /// sus herramientas, y llamarlo antes abre un diálogo del sistema.
-fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
+pub(crate) fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
     const APPLE_GIT: &str = "case \"$(command -v git)\" in \
          /usr/bin/git) xcode-select -p >/dev/null 2>&1 || exit 127 ;; esac; exec git --version";
     match tool {
@@ -345,21 +389,21 @@ impl Drop for Group {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Instant;
 
-    fn script(path: &Path, text: &str) {
+    pub(crate) fn script(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// Un shell que, como el de una persona, agrega una carpeta al PATH e imprime un saludo.
-    fn tools(dir: &Path) -> Tools {
+    pub(crate) fn tools(dir: &Path) -> Tools {
         let shell = dir.join("bash");
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -421,6 +465,31 @@ mod tests {
             tools.run(&["constante"]).unwrap().text(),
             "1\n2\n3\n4\n5\n6\n"
         );
+    }
+
+    #[test]
+    fn a_brief_question_is_cut_even_if_it_keeps_writing_or_closes_its_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools(dir.path())
+        };
+        let alive = dir.path().join("vivo");
+        let late = format!("(sleep 3; touch {}) &", alive.display());
+        for (name, text) in [
+            ("hablador", "while :; do echo x; sleep 0.1; done"),
+            ("callado", "exec >/dev/null 2>&1; sleep 60"),
+        ] {
+            script(
+                &dir.path().join("bin").join(name),
+                &format!("{late}\n{text}"),
+            );
+            let start = Instant::now();
+            assert!(matches!(tools.run_brief(&[name]), Err(Failure::Silent)));
+            assert!(start.elapsed() < Duration::from_secs(3), "{name}");
+        }
+        thread::sleep(Duration::from_millis(3500));
+        assert!(!alive.exists());
     }
 
     #[test]

@@ -93,9 +93,15 @@ pub fn git_version(output: &str) -> Option<[u32; 3]> {
     let said = output
         .lines()
         .find_map(|line| line.strip_prefix("git version "))?;
-    let mut parts = said.split_whitespace().next()?.split('.');
+    let (major, minor, patch) = dotted(said.split_whitespace().next()?)?;
+    Some([major, minor, patch.unwrap_or(0)])
+}
+
+/// Los números de una versión como `2.50.1.rc1`. El tercero falta en `3.0`.
+pub(crate) fn dotted(word: &str) -> Option<(u32, u32, Option<u32>)> {
+    let mut parts = word.split('.');
     let mut next = || parts.next().and_then(|part| part.parse().ok());
-    Some([next()?, next()?, next().unwrap_or(0)])
+    Some((next()?, next()?, next()))
 }
 
 /// Las variables de una terminal. `config_count` es el `GIT_CONFIG_COUNT` que ya tenía: lo que la
