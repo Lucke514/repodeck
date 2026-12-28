@@ -5,9 +5,10 @@ use eframe::egui::Context;
 use super::broken_commits::Undo;
 use super::closing::{self, Restart};
 use super::git_gate::{self, Gate};
-use super::new_agent::{self, Form};
+use super::new_agent::{self, Agents, Form};
 use super::profile_card::Card;
 use super::{Workbench, settings};
+use crate::core::conversations::Conversations;
 use crate::features::action::{Action, AgentAction, Closing, ViewAction};
 use crate::features::panel::Section;
 use crate::services::agent::Options;
@@ -39,6 +40,7 @@ pub fn show(
     bench: &mut Workbench,
     tools: &Tools,
     connection: &mut Connection,
+    conversations: &Conversations,
     actions: &mut Vec<Action>,
 ) -> Option<Closing> {
     let mut dialog = bench.dialog.take()?;
@@ -46,7 +48,15 @@ pub fn show(
     let keep = match &mut dialog {
         Dialog::New(form) => {
             let desk = bench.front().and_then(|front| bench.desks.get(front));
-            desk.is_some_and(|desk| !new_agent::dialog(ctx, form, desk, actions))
+            desk.is_some_and(|desk| {
+                let agents = Agents {
+                    readiness: &bench.readiness,
+                    catalogs: &mut bench.catalogs,
+                    conversations,
+                    tools,
+                };
+                !new_agent::dialog(ctx, form, desk, agents, actions)
+            })
         }
         Dialog::Settings { id, options } => {
             let id = *id;

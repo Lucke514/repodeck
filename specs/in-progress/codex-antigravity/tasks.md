@@ -118,14 +118,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T11 — Recomendar un agente y elegirlo en «Nuevo agente»
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C6, C7 · **Implements**: R2, R4, R11, E1, E2, E3, E8
 - **Files**: `src/core/recommendation.rs`, `src/features/work/new_agent.rs`, `src/features/work/desk.rs`, `src/features/work/settings.rs`, `src/features/work/workbench.rs`, `src/app/home.rs`, `src/features/repo/detail.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`
 - **Do**: La función de recomendación con sus pruebas, y el selector según el diseño aprobado.
 - **Acceptance**: Cada caso de R4 da el agente y el motivo esperados. Cambiar de repo actualiza la recomendación solo si la persona no eligió. No queda un ajuste del agente anterior. El foco parte en el pedido, todo se usa con el teclado y pasa el contraste en los seis temas.
 - **Verify**: `cargo test --lib recommendation`, `cargo test --test work nuevo_agente` y `cargo test --test temas`
-- **Notes**: —
+- **Notes**: Un agente que aún se comprueba compite como listo, para que lo elegido no salte. Sin historial el motivo es «Es el primero disponible.», que no estaba en el tablero: falta mostrárselo a Lucke. Un agente antiguo se puede abrir y dice su versión (E4). Pendiente para T12: que «Abrir Ajustes» no cierre la ventana ni pierda el pedido. Clean-code: 0 hits · close calls: none
 
 ## T12 — «Agentes» en Ajustes
 

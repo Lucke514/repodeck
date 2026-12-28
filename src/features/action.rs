@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use eframe::egui::Ui;
+use eframe::egui::{Id, Ui};
 
 use crate::core::provider::Provider;
 use crate::core::rules::history::Cut;
@@ -26,6 +26,8 @@ pub enum Action {
     /// Enviarle a un agente lo que falló en sus verificaciones. Aparte: puede abrir sesiones.
     SendFailures(u64),
     PickRepos,
+    /// Abrir Ajustes. Con el botón que lo pidió, al cerrar vuelve a él el teclado.
+    OpenSettings(Option<Id>),
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
     Update(Press),

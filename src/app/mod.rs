@@ -138,6 +138,7 @@ impl App {
             reopen: Reopen::default(),
             noted_language: None,
         };
+        app.bench.readiness.check(ctx, &app.environment.tools);
         if let Some(path) = initial {
             app.open_path(ctx, &path);
         }
@@ -276,7 +277,14 @@ impl App {
     fn show_dialog(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
         let tools = &self.environment.tools;
         let connection = &mut self.connection;
-        if let Some(target) = dialog::show(ctx, &mut self.bench, tools, connection, actions) {
+        if let Some(target) = dialog::show(
+            ctx,
+            &mut self.bench,
+            tools,
+            connection,
+            &self.conversations,
+            actions,
+        ) {
             self.close(ctx, target);
         }
     }

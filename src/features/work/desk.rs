@@ -51,6 +51,7 @@ struct Reading {
     states: HashMap<String, RepoState>,
     specs_in_progress: usize,
     rules_changed: bool,
+    has_claude_md: bool,
     checks: Declared,
 }
 
@@ -70,6 +71,8 @@ pub struct Desk {
     pub specs_in_progress: usize,
     /// Si las reglas del archivo cambiaron y esperan que alguien las acepte.
     pub rules_changed: bool,
+    /// Si tiene un `CLAUDE.md` en la raíz.
+    pub has_claude_md: bool,
     accepted: AcceptedRules,
     refreshing: Task<Reading>,
     refreshed_at: Instant,
@@ -102,6 +105,7 @@ impl Desk {
             published: WorkspaceState::default(),
             specs_in_progress: 0,
             rules_changed: false,
+            has_claude_md: false,
             accepted: guard.accepted(),
             checks: Verification::new(guard.accepted_checks()),
             refreshing: Task::default(),
@@ -153,6 +157,7 @@ impl Desk {
             rules_changed: accepted
                 .read(&root)
                 .is_ok_and(|reading| reading.state.awaits_acceptance()),
+            has_claude_md: root.join("CLAUDE.md").is_file(),
             checks: checks.read(&root),
         });
     }
@@ -210,6 +215,7 @@ impl Desk {
             self.states = reading.states;
             self.specs_in_progress = reading.specs_in_progress;
             self.rules_changed = reading.rules_changed;
+            self.has_claude_md = reading.has_claude_md;
             self.checks.declare(reading.checks);
             self.checks.follow(&self.workspace);
         }
