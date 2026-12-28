@@ -18,6 +18,7 @@ use crate::core::workspace::Workspace;
 use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
+use crate::services::accepted_rules::AcceptedRules;
 use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
@@ -60,11 +61,11 @@ impl Workbench {
     }
 
     /// Muestra un workspace en su pestaña, o va a la que ya tiene.
-    pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace) {
+    pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace, accepted: AcceptedRules) {
         let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
         let index = self.desks.iter().position(is_open);
         let index = index.unwrap_or_else(|| {
-            self.desks.push(Desk::new(ctx, workspace));
+            self.desks.push(Desk::new(ctx, workspace, accepted));
             self.desks.len() - 1
         });
         self.screen = Screen::Desk(index);

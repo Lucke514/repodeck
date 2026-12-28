@@ -1,4 +1,4 @@
-//! El aviso de que los ajustes de Claude Code están mal escritos, con las líneas donde falla.
+//! El aviso de que un archivo está mal escrito, con las líneas donde falla.
 
 use std::path::Path;
 
@@ -34,45 +34,73 @@ pub fn show(ui: &mut Ui, file: &Path, path: &Path, err: &str) -> Option<Answer> 
     }
     let place = text.as_deref().and_then(find);
     let text = text.unwrap_or_default();
-    let frame = Frame::new()
-        .fill(colors().panel.lerp_to_gamma(colors().error, 0.06))
-        .stroke(Stroke::new(1.0, colors().error))
-        .corner_radius(10)
-        .inner_margin(Margin::same(20));
-    let shown = frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.spacing_mut().item_spacing.y = 12.0;
-        style::heading(ui, t!("panel.cannot_read_settings"));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            ui.label(style::code(file.display().to_string()));
-            ui.label(match &place {
-                Some(place) if place.comma => t!("panel.missing_comma", line = place.line),
-                Some(place) => t!("panel.error_at_line", line = place.line),
-                None => err.into(),
+    let message = match &place {
+        Some(place) => mistake(place.line, place.comma),
+        None => err.to_owned(),
+    };
+    Broken {
+        title: t!("panel.cannot_read_settings").into_owned(),
+        file,
+        message,
+        excerpt: place.map(|place| around(&text, place.line)),
+        footnote: t!("panel.settings_untouched").into_owned(),
+    }
+    .show(ui)
+}
+
+/// Qué se dice de un error en esa línea.
+pub fn mistake(line: usize, comma: bool) -> String {
+    let text = if comma {
+        t!("panel.missing_comma", line = line)
+    } else {
+        t!("panel.error_at_line", line = line)
+    };
+    text.into_owned()
+}
+
+/// El recuadro de un archivo que no se pudo leer.
+pub struct Broken<'a> {
+    pub title: String,
+    pub file: &'a Path,
+    pub message: String,
+    /// Las líneas donde falla.
+    pub excerpt: Option<String>,
+    pub footnote: String,
+}
+
+impl Broken<'_> {
+    pub fn show(&self, ui: &mut Ui) -> Option<Answer> {
+        let frame = Frame::new()
+            .fill(colors().panel.lerp_to_gamma(colors().error, 0.06))
+            .stroke(Stroke::new(1.0, colors().error))
+            .corner_radius(10)
+            .inner_margin(Margin::same(20));
+        let shown = frame.show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 12.0;
+            style::heading(ui, &self.title);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.label(style::code(self.file.display().to_string()));
+                ui.label(&self.message);
             });
-        });
-        if let Some(place) = &place {
-            style::file_view(
-                ui,
-                "ajustes mal escritos",
-                &around(&text, place.line),
-                120.0,
-            );
-        }
-        ui.label(t!("panel.settings_untouched"));
-        let mut answer = None;
-        ui.horizontal_wrapped(|ui| {
-            if style::primary(ui, true, t!("panel.open_file")).clicked() {
-                answer = Some(Answer::Open);
+            if let Some(excerpt) = &self.excerpt {
+                style::file_view(ui, "archivo mal escrito", excerpt, 120.0);
             }
-            if style::secondary(ui, t!("panel.read_again")).clicked() {
-                answer = Some(Answer::ReadAgain);
-            }
+            ui.label(&self.footnote);
+            let mut answer = None;
+            ui.horizontal_wrapped(|ui| {
+                if style::primary(ui, true, t!("panel.open_file")).clicked() {
+                    answer = Some(Answer::Open);
+                }
+                if style::secondary(ui, t!("panel.read_again")).clicked() {
+                    answer = Some(Answer::ReadAgain);
+                }
+            });
+            answer
         });
-        answer
-    });
-    shown.inner
+        shown.inner
+    }
 }
 
 fn find(text: &str) -> Option<Place> {
@@ -94,7 +122,7 @@ fn find(text: &str) -> Option<Place> {
 }
 
 /// La línea y las que la rodean, con su número.
-fn around(text: &str, line: usize) -> String {
+pub fn around(text: &str, line: usize) -> String {
     let lines = text
         .lines()
         .enumerate()
