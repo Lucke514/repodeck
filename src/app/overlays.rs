@@ -26,6 +26,7 @@ impl App {
     pub(super) fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
         self.bench.card = None;
         self.opener = opener.map(|button| (button, 0));
+        self.bench.readiness.check(ctx, &self.environment.tools);
         let settings = Settings::open(
             ctx,
             &self.environment.tools,
@@ -74,6 +75,7 @@ impl App {
         let shown = preferences_screen::Shown {
             tools: &self.environment.tools,
             connection: &mut self.connection,
+            readiness: &mut self.bench.readiness,
             profile: &self.profile,
             photo: self.photo.as_ref(),
             updater: &self.updater,

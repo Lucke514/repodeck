@@ -101,6 +101,7 @@ pub fn show(
         View::Session(id) => {
             let id = *id;
             let look = agent::Look {
+                readiness: &bench.readiness,
                 interactive,
                 is_half: false,
                 others: &others,
@@ -147,13 +148,14 @@ fn show_pair(
 ) {
     let rect = ui.available_rect_before_wrap();
     let (left, right) = rect.split_left_right_at_fraction(0.5);
-    let look = agent::Look {
-        interactive,
-        is_half: true,
-        others: &[],
-    };
     for (id, half) in [(pair.0, left), (pair.1, right)] {
         if let Some(index) = bench.desk_of(id) {
+            let look = agent::Look {
+                readiness: &bench.readiness,
+                interactive,
+                is_half: true,
+                others: &[],
+            };
             let desk = &mut bench.desks[index];
             let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
             ui.scope_builder(half, |ui| {

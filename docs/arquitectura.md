@@ -61,7 +61,7 @@ Qué hacen está en [Reglas de commits](reglas-commits.md). El mismo programa ti
 
 Las terminales de un workspace se abren solo con `Guard::spawn`, que les pone las variables de los hooks, haya
 reglas o no. `tests/arquitectura.rs` falla si otro archivo usa `Terminal::spawn`; la excepción es
-`ui/signin.rs`, la de iniciar sesión en GitHub.
+`ui/signin.rs`, la de iniciar sesión en GitHub o en un agente.
 
 ## Las verificaciones
 

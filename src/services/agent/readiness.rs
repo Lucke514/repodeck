@@ -56,24 +56,43 @@ impl Reason {
 pub struct Statuses {
     answers: [Option<Readiness>; Provider::ALL.len()],
     asking: [Task<Readiness>; Provider::ALL.len()],
+    /// Se pidió de nuevo mientras se preguntaba: la respuesta en camino puede ser vieja.
+    again: [bool; Provider::ALL.len()],
 }
 
 impl Statuses {
-    /// Vuelve a comprobar los tres a la vez. Del que ya se está preguntando no se pregunta de
-    /// nuevo, y la respuesta anterior vale hasta que llegue la otra.
+    /// Vuelve a comprobar los tres a la vez. Del que ya se está preguntando se pregunta otra vez
+    /// al terminar, y la respuesta anterior vale hasta que llegue la otra.
     pub fn check(&mut self, ctx: &Context, tools: &Tools) {
-        for (provider, task) in Provider::ALL.into_iter().zip(&mut self.asking) {
-            if !task.is_running() {
-                let tools = tools.clone();
-                *task = Task::spawn(ctx, move || check(&tools, provider));
-            }
+        for provider in Provider::ALL {
+            self.ask_again(ctx, tools, provider);
         }
     }
 
-    pub fn poll(&mut self) {
-        for (answer, task) in self.answers.iter_mut().zip(&mut self.asking) {
-            if let Some(read) = task.poll() {
-                *answer = Some(read);
+    /// Como `check`, para uno solo, que hasta responder queda comprobando.
+    pub fn recheck(&mut self, ctx: &Context, tools: &Tools, provider: Provider) {
+        self.answers[provider as usize] = None;
+        self.ask_again(ctx, tools, provider);
+    }
+
+    fn ask_again(&mut self, ctx: &Context, tools: &Tools, provider: Provider) {
+        let index = provider as usize;
+        if self.asking[index].is_running() {
+            self.again[index] = true;
+            return;
+        }
+        let tools = tools.clone();
+        self.asking[index] = Task::spawn(ctx, move || check(&tools, provider));
+    }
+
+    pub fn poll(&mut self, ctx: &Context, tools: &Tools) {
+        for provider in Provider::ALL {
+            let index = provider as usize;
+            if let Some(read) = self.asking[index].poll() {
+                self.answers[index] = Some(read);
+                if std::mem::take(&mut self.again[index]) {
+                    self.ask_again(ctx, tools, provider);
+                }
             }
         }
     }
@@ -115,6 +134,20 @@ fn session_question(provider: Provider) -> &'static [&'static str] {
         Provider::Codex => &["codex", "login", "status"],
         Provider::Antigravity => &["agy", "login", "--status"],
     }
+}
+
+/// El comando con que la persona inicia sesión, en una terminal. Lo que ahí se escriba no se lee.
+pub fn sign_in_command(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Claude => &["claude", "auth", "login"],
+        Provider::Codex => &["codex", "login"],
+        Provider::Antigravity => &["agy", "login"],
+    }
+}
+
+/// Una versión como se escribe: `0.180.0`.
+pub fn dotted(version: [u32; 3]) -> String {
+    version.map(|part| part.to_string()).join(".")
 }
 
 fn check_against(tools: &Tools, provider: Provider, needed: Option<[u32; 3]>) -> Readiness {

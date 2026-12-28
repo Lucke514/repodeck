@@ -345,6 +345,10 @@ impl eframe::App for App {
             self.home.reread();
         }
         self.at_home = at_home;
+        // La persona pudo iniciar sesión fuera de RepoDeck.
+        if returned && self.is_in_settings() {
+            self.bench.readiness.check(&ctx, &self.environment.tools);
+        }
         self.return_focus(&ctx);
         if self.welcome.is_some() {
             self.show_welcome(ui);
@@ -373,7 +377,11 @@ impl eframe::App for App {
             self.show_picker(&ctx);
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
-            self.show_dialog(&ctx, &mut actions);
+            // «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
+            let waits = self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)));
+            if !waits {
+                self.show_dialog(&ctx, &mut actions);
+            }
         }
         for action in actions {
             self.apply(&ctx, action);

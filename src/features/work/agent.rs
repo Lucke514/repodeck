@@ -7,13 +7,16 @@ use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
+use crate::services::agent::readiness::{Readiness, Statuses, dotted};
 use crate::services::agent::{Activity, Catalogs, Session as AgentSession};
+use crate::services::tools::Tool;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 /// Cómo se está mirando.
 pub struct Look<'a> {
+    pub readiness: &'a Statuses,
     /// En falso si hay una ventana encima.
     pub interactive: bool,
     /// Es una de las dos mitades.
@@ -114,9 +117,13 @@ fn header(
                 });
             });
         });
-        let (id, chat) = (session.id, &mut session.chat);
+        let (id, activity) = (session.id, session.reported());
+        let chat = &mut session.chat;
         if let super::Work::Agent(agent) = &session.work {
             facts(ui, (id, agent), catalogs, chat, look.is_half, actions);
+            if activity == Activity::Open && agent.terminal.is_running() {
+                old_version(ui, agent, look.readiness);
+            }
         }
     });
 }
@@ -305,6 +312,33 @@ fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) 
     if let Some(warning) = &agent.warning {
         ui.colored_label(colors().error, warning);
     }
+}
+
+/// Una versión antigua no informa su estado: se dice cuál hace falta.
+fn old_version(ui: &mut Ui, agent: &AgentSession, readiness: &Statuses) {
+    let provider = agent.provider();
+    let Some(Readiness::Outdated { found, needed }) = readiness.of(provider) else {
+        return;
+    };
+    let (name, found, needed) = (provider.name(), dotted(found), dotted(needed));
+    let text = t!(
+        "readiness.silent",
+        agent = name,
+        found = found,
+        needed = needed
+    );
+    let update = t!("readiness.update");
+    let room = style::width_of(ui, &[&update]);
+    let content = |ui: &mut Ui| {
+        let text = RichText::new(text).color(colors().warn);
+        ui.add(egui::Label::new(text).wrap());
+    };
+    style::entry(ui, room, content, |ui| {
+        if style::secondary(ui, update.clone()).clicked() {
+            let url = Tool::Agent(provider).install_url();
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+    });
 }
 
 /// El ancho de la barra del contexto usado.

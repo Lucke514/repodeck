@@ -428,10 +428,30 @@
     "how_to": "Se instala desde %{url}"
   },
   "readiness": {
-    "slow": "No respondió a tiempo.",
-    "code": "Terminó con el código %{code}.",
-    "stopped": "Terminó antes de responder.",
-    "shell": "No se pudo abrir el shell."
+    "slow": "no respondió a tiempo.",
+    "code": "terminó con el código %{code}.",
+    "stopped": "terminó antes de responder.",
+    "shell": "no se pudo abrir el shell.",
+    "state": {
+      "checking": "Comprobando",
+      "ready": "Listo",
+      "missing": "No está instalado",
+      "signed_out": "Sin sesión",
+      "unknown": "No se pudo comprobar"
+    },
+    "outdated": "Tienes la %{found}. Desde la %{needed} te mostramos su estado.",
+    "unknown_because": "No se pudo comprobar: %{reason}",
+    "silent": "%{agent} %{found} no informa su estado. Actualízalo a la %{needed} para verlo aquí.",
+    "update": "Cómo actualizarlo"
+  },
+  "agent_signin": {
+    "agents": "Agentes",
+    "sign_in": "Iniciar sesión",
+    "recheck": "Volver a revisar",
+    "named": "%{action}: %{agent}",
+    "title": "Iniciar sesión en %{agent}",
+    "detail": "Es el inicio del propio programa. RepoDeck no ve ni guarda tu cuenta.",
+    "back": "Volver a Ajustes"
   },
   "git_gate": {
     "title_agent": "Actualiza Git para abrir un agente",
@@ -1338,14 +1358,7 @@
     "usual_mode": "Los de siempre",
     "from_workspace_mode": "%{name}, los del workspace",
     "agent": "Agente",
-    "state": {
-      "checking": "Comprobando",
-      "ready": "Listo",
-      "recommended": "Recomendado",
-      "missing": "No está instalado",
-      "signed_out": "Sin sesión",
-      "unknown": "No se pudo comprobar"
-    },
+    "recommended": "Recomendado",
     "reason": {
       "repo": "Es el último que usaste en %{repo}.",
       "workspace": "Es el último que usaste en este workspace.",
@@ -1359,7 +1372,6 @@
     "chosen": "Elegiste %{agent}. Si cambias de repo, lo mantenemos.",
     "none_ready": "Ningún agente está listo. Inicia sesión en uno para empezar.",
     "unchecked": "%{agent} no respondió. Puedes abrirlo igual: si falta la sesión, te la pedirá en su terminal.",
-    "outdated": "Tienes la %{found}. Desde la %{needed} te mostramos su estado.",
     "install": {
       "one": "Instala %{names} para usarlo.",
       "other": "Instala %{names} para usarlos."

@@ -1,15 +1,18 @@
-//! El inicio de sesión de `gh`, en una terminal dentro de la pantalla que lo pidió.
+//! Los inicios de sesión, de `gh` y de cada agente, en una terminal dentro de la pantalla que los
+//! pidió.
 
 use std::path::Path;
 
-use eframe::egui::{Align2, Context, FontId, Id, RichText, Sense, Stroke, Ui, Vec2, vec2};
+use eframe::egui::{Align2, Context, FontId, Frame, Id, RichText, Sense, Stroke, Ui, Vec2, vec2};
 use rust_i18n::t;
 
+use crate::core::provider::Provider;
+use crate::services::agent::readiness;
 use crate::services::github::LOGIN;
-use crate::services::terminal::{Status, Terminal};
+use crate::services::terminal::{Command, Status, Terminal};
 use crate::services::tools::Tools;
 use crate::ui::style;
-use crate::ui::theme::colors;
+use crate::ui::theme::{self, colors};
 
 const TERMINAL_HEIGHT: f32 = 170.0;
 
@@ -28,9 +31,7 @@ pub enum Outcome {
 
 impl SignIn {
     pub fn start(ctx: &Context, tools: &Tools) -> Self {
-        let home = std::env::home_dir().unwrap_or_else(|| Path::new("/").to_owned());
-        let terminal = Terminal::spawn(ctx, tools.command(&LOGIN), &home)
-            .map_err(|err| t!("error.terminal", err = err).into_owned());
+        let terminal = open(ctx, tools.command(&LOGIN));
         Self { terminal }
     }
 
@@ -119,6 +120,69 @@ impl SignIn {
         });
         outcome
     }
+}
+
+/// El inicio de sesión de un agente, con su propio programa. De lo que se escribe en su terminal no
+/// se lee ni se guarda nada: solo importa con qué código termina.
+pub struct AgentSignIn {
+    provider: Provider,
+    /// `Err` si no se pudo abrir la terminal.
+    terminal: Result<Terminal, String>,
+}
+
+impl AgentSignIn {
+    pub fn start(ctx: &Context, tools: &Tools, provider: Provider) -> Self {
+        let command = tools.command(readiness::sign_in_command(provider));
+        let terminal = open(ctx, command.drawn_for(theme::current()));
+        Self { provider, terminal }
+    }
+
+    /// `Done` si el programa terminó bien. Con otro código queda la terminal, con su motivo.
+    pub fn show(&mut self, ui: &mut Ui) -> Outcome {
+        if let Ok(terminal) = &mut self.terminal {
+            terminal.poll();
+            if terminal.status() == Status::Exited(Some(0)) {
+                return Outcome::Done;
+            }
+        }
+        ui.spacing_mut().item_spacing.y = 12.0;
+        let title = t!("agent_signin.title", agent = self.provider.name());
+        ui.label(RichText::new(title).size(18.0).color(colors().strong));
+        ui.label(t!("agent_signin.detail"));
+        match &mut self.terminal {
+            Ok(terminal) => {
+                let height =
+                    (ui.ctx().content_rect().height() - 240.0).clamp(TERMINAL_HEIGHT, 484.0);
+                let running = terminal.is_running();
+                Frame::new()
+                    .stroke(Stroke::new(1.0, colors().line))
+                    .corner_radius(6)
+                    .inner_margin(1)
+                    .show(ui, |ui| {
+                        let size = vec2(ui.available_width(), height);
+                        ui.allocate_ui(size, |ui| {
+                            terminal.show(ui, Id::unique("terminal de un agente"), running);
+                        });
+                    });
+            }
+            Err(err) => {
+                ui.label(RichText::new(err.as_str()).color(colors().error));
+            }
+        }
+        let mut outcome = Outcome::Pending;
+        style::buttons(ui, |ui| {
+            if style::secondary(ui, t!("agent_signin.back")).clicked() {
+                outcome = Outcome::Cancelled;
+            }
+        });
+        outcome
+    }
+}
+
+/// Una terminal de inicio de sesión, en la carpeta personal.
+fn open(ctx: &Context, command: Command) -> Result<Terminal, String> {
+    let home = std::env::home_dir().unwrap_or_else(|| Path::new("/").to_owned());
+    Terminal::spawn(ctx, command, &home).map_err(|err| t!("error.terminal", err = err).into_owned())
 }
 
 /// El código que `gh` pide pegar en GitHub, como `AB12-CD34`.
