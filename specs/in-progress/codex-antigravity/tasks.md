@@ -74,25 +74,25 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T7 — Abrir Codex y seguir su estado
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2, C3 · **Implements**: R1, R2, R5, E4, E6, E8, E9
 - **Files**: `src/core/provider.rs`, `src/services/agent/codex/mod.rs`, `src/services/agent/codex/options.rs`, `src/services/agent/mod.rs`, `src/services/agent/options.rs`, `src/services/tools.rs`, `src/features/work/settings.rs`, `locales/es.json`, `locales/en.json`, `tests/agentes.rs`, `tests/comun/agentes.rs`
 - **Do**: La variante `Codex` y su conexión: abrir en un repo o en el workspace, con modelo, esfuerzo y permisos, y la explicación de cada permiso en `locales/`. Un `codex` de mentira que responde como el real.
 - **Acceptance**: Parte con el pedido en la carpeta elegida. La fila pasa por trabaja, espera un permiso y terminó. Confiar en la carpeta queda esperando a la persona. Un pedido sin enviar se copia. Ninguna combinación usa `danger-full-access`. No cambia ningún archivo de la persona ni del repo.
 - **Verify**: `cargo test --test agentes codex_abre`
-- **Notes**: —
+- **Notes**: El identificador y el nombre salen del título de la terminal (`session-id` y `thread-title`), sin leer archivos de Codex: cambia lo que decía C3. Los modelos se leen de `codex debug models` al abrir los ajustes. Comprobado con Codex 0.180.0 real y un servicio simulado: los dos títulos, y un pedido que empieza con `-`. Además `src/features/work/{agent,dialog,screen,workbench}.rs`, `src/services/terminal/mod.rs` y `src/ui/style/inputs.rs`. Clean-code: 0 hits · close calls: `Mode::Plan`, que Codex no ofrece, usa los argumentos de «Pregunta antes»
 
 ## T8 — Retomar Codex
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R6, E5, E7, E9
 - **Files**: `src/services/agent/codex/mod.rs`, `tests/agentes.rs`, `tests/comun/agentes.rs`
 - **Do**: Conocer el identificador, guardarlo y retomar en la carpeta actual del repo.
 - **Acceptance**: Dos sesiones en el mismo repo guardan identificadores distintos. Una carpeta movida no hace que Codex pregunte. Una conversación perdida se reconoce y no se confunde con otro error.
 - **Verify**: `cargo test --test agentes codex_retoma`
-- **Notes**: —
+- **Notes**: Una conversación abierta dentro de Codex con `/resume` no entrega su identificador completo, así que no se guarda ni se retoma con el de la anterior. Clean-code: 0 hits · close calls: none
 
 ## T9 — Abrir y retomar Antigravity
 
@@ -155,7 +155,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Owner**: —
 - **Component**: C9 · **Implements**: R5, R6, R9, E3, E5, E6
 - **Files**: `src/features/work/session.rs`, `src/features/work/agent.rs`, `src/features/work/conversation.rs`, `src/features/work/dialog.rs`, `src/features/work/new_agent.rs`, `src/features/repo/detail/history.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`, `tests/idiomas.rs`
-- **Do**: Pasar el nombre del agente a cada texto de sesión y de conversación, mostrar solo la terminal en Codex y Antigravity, y decir de qué agente es cada conversación.
+- **Do**: Pasar el nombre del agente a cada texto de sesión y de conversación, mostrar solo la terminal en Codex y Antigravity, y decir de qué agente es cada conversación. Además, lo que T7 dejó anotado: el motivo por el que no se le envía un fallo de verificación a un Codex abierto, el cambio de ajustes cuando no se conoce la conversación, y el enlace a los permisos del workspace, que Codex no lee.
 - **Acceptance**: Con una sesión de Codex abierta, ningún aviso, botón ni confirmación dice «Claude», en los dos idiomas. Una conversación perdida ofrece una nueva con el mismo agente.
 - **Verify**: `cargo test --test work nombra_` y `cargo test --test idiomas`
 - **Notes**: —

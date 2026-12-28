@@ -65,7 +65,7 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 
 - **Implements**: R1, R2, R5, R6, R8, E4, E5, E6, E7, E8, E9
 - **Where**: `src/services/agent/codex/mod.rs`, `src/services/agent/codex/options.rs`
-- **What**: abre `codex --no-daemon -C <carpeta>` con el pedido, y `codex resume <id>` con las mismas opciones para retomar. Sin `--no-daemon`, un servidor ya abierto podría correr los comandos sin las variables de RepoDeck. Permisos: «Pregunta antes» usa `-s read-only -a on-request`; «Acepta ediciones», `-s workspace-write -a on-request`; «Automático», `--approve-for-me`. La explicación de cada uno es propia de Codex, porque con el segundo también corre comandos dentro de la carpeta sin preguntar. No hay modo plan, y `danger-full-access` nunca se ofrece. Con `-c`, solo para la sesión, pide el identificador en el título de la terminal y define una por una las variables de RepoDeck para los comandos, aunque la persona filtre las que llevan `KEY`. Si el título llega recortado, el identificador se completa con el nombre del archivo de la conversación, sin leer su contenido.
+- **What**: abre `codex --no-daemon -C <carpeta>` con el pedido, y `codex resume <id>` con las mismas opciones para retomar. Sin `--no-daemon`, un servidor ya abierto podría correr los comandos sin las variables de RepoDeck. Permisos: «Pregunta antes» usa `-s read-only -a on-request`; «Acepta ediciones», `-s workspace-write -a on-request`; «Automático», `--approve-for-me`. La explicación de cada uno es propia de Codex, porque con el segundo también corre comandos dentro de la carpeta sin preguntar. No hay modo plan, y `danger-full-access` nunca se ofrece. Con `-c`, solo para la sesión, pide el identificador y el nombre de la conversación en el título de la terminal y define una por una las variables de RepoDeck para los comandos, aunque la persona filtre las que llevan `KEY`. El título trae el identificador completo mientras la conversación no tiene nombre, así que no se lee ningún archivo de Codex.
 - **Reuses**: `services/guard.rs::variables`, `Terminal::title`, el pedido copiado de `Session::take_refused_draft`
 - **Duplicates**: — none
 - **Depends on**: C2
@@ -161,5 +161,5 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 | Codex marca `-c` como «Deprecated» | Se usa solo para el identificador y las variables. Si deja de existir, Codex abre igual y la app dice que no podrá retomar o que las reglas pueden no regir |
 | `codex debug models` cambia o falta | Queda «El de siempre», que usa lo que la persona tiene en Codex |
 | La persona ya define variables en su configuración de Codex | Comprobado en T1: definidas una por una, las suyas se conservan |
-| Dos sesiones de Codex abiertas a la vez en el mismo repo | El identificador sale del título de cada terminal; el nombre del archivo solo lo completa |
+| Dos sesiones de Codex abiertas a la vez en el mismo repo | El identificador sale del título de cada terminal |
 | `feat/verificaciones-agente` tarda en llegar a `main` | El código avanza sobre esa rama, y se suman sus cambios al terminar cada grupo de tareas |

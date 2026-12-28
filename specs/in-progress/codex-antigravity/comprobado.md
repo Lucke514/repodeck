@@ -12,6 +12,8 @@
 | Estado | `codex` en una terminal que responde OSC 7501 | `idle`, `working`, `blocked:kind=permission`, `done`; `clear` al cerrar |
 | Confiar en la carpeta | `codex` en una carpeta nueva | `blocked:kind=permission:id=startup/trust`. No parte con el pedido hasta que la persona responde |
 | Identificador | `-c 'tui.terminal_title=["session-id"]'` | El título trae los primeros 29 caracteres. El completo está en el nombre `sessions/AAAA/MM/DD/rollout-…-<id>.jsonl` |
+| Identificador y nombre | `-c 'tui.terminal_title=["session-id","thread-title"]'` | Al abrir, el título trae el recortado y el completo; 0,1 s después, el recortado y el nombre. Visto en 4 de 4 veces. Al retomar llega directo el nombre |
+| Pedido que empieza con `-` | `codex … -- "-hola"` y `codex resume … <id> -- "-hola"` | Llega como pedido |
 | Retomar una que no existe | `codex resume 00000000-…` | «No saved session found with ID …», termina con 1 |
 | Opción que no existe | `codex --nada` | «unexpected argument», termina con 2 |
 | Variables, sin filtro | un comando de Git | Llegan todas |
