@@ -1,7 +1,6 @@
 //! La sesión de Claude Code en la que se define un borrador.
 
 use std::hash::{BuildHasher, RandomState};
-use std::path::Path;
 use std::time::Instant;
 
 use eframe::egui::Context;
@@ -9,6 +8,7 @@ use rust_i18n::t;
 
 use crate::core::theme;
 use crate::services::draft::Draft;
+use crate::services::guard::Guard;
 use crate::services::terminal::Terminal;
 use crate::services::tools::Tools;
 
@@ -20,7 +20,7 @@ pub fn open_claude(
     prompt: Option<&str>,
     ctx: &Context,
     tools: &Tools,
-    root: &Path,
+    guard: &Guard,
     dialogue: &Dialogue,
 ) -> Result<Terminal, String> {
     let arguments = draft.arguments(session, prompt, dialogue.setting(&["PermissionRequest"]));
@@ -30,7 +30,8 @@ pub fn open_claude(
     if let Some((name, key)) = dialogue.variable() {
         command = command.env(name, key);
     }
-    Terminal::spawn(ctx, command, root).map_err(|err| t!("error.terminal", err = err).into_owned())
+    let terminal = guard.spawn(ctx, command, draft.root(), draft.root());
+    terminal.map_err(|err| t!("error.terminal", err = err).into_owned())
 }
 
 /// Un identificador al azar, con la forma de un UUID versión 4.

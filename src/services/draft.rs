@@ -104,6 +104,11 @@ pub enum Content {
 }
 
 impl Draft {
+    /// El workspace en que se define.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// `existing` parte de algo que ya está en el workspace.
     pub fn new(
         root: &Path,

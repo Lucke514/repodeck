@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::core::provider::Provider;
+use crate::services::guard;
 use crate::services::terminal::{self, login_shell, user_shell};
 
 /// Separa lo que el shell imprime al abrirse de la salida del programa.
@@ -194,6 +195,12 @@ impl Tools {
             stdout: out[start..].to_vec(),
             stderr: String::from_utf8_lossy(err).trim().to_owned(),
         })
+    }
+
+    /// La versión del Git que ve una terminal de la persona, si se puede leer.
+    pub fn git_version(&self) -> Option<[u32; 3]> {
+        let output = self.run(&probe(Tool::Git, cfg!(target_os = "macos")));
+        guard::git_version(&output.ok().filter(Output::ok)?.text())
     }
 
     /// Los programas que faltan.

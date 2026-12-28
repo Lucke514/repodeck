@@ -1,7 +1,7 @@
 # Configurar un workspace y sus specs
 
 > Estado: activa
-> Última actualización: 2026-12-26
+> Última actualización: 2026-12-28
 
 ## Qué hace
 
@@ -12,7 +12,7 @@
 
 | Sección | Qué se hace |
 |---|---|
-| Atribución | Firma de commits, de pull requests y enlace a la sesión |
+| Reglas | [Reglas de commits](reglas-commits.md) del workspace, y la firma en commits, pull requests y enlace a la sesión |
 | Modelo y permisos | Modelo, idioma de las respuestas, modo al empezar y reglas de permisos, para el equipo o solo para ti |
 | Instrucciones | El `CLAUDE.md` del workspace |
 | Skills | Cargarlas desde una carpeta, un repo de Git o tus skills personales; revisarlas, apagarlas y quitarlas |
@@ -27,7 +27,8 @@ que ya existe, antes de guardar ves qué se agrega y qué se quita. En **Sugeren
 y eliges cuáles incluir. Esas conversaciones gastan de tu plan, o se cobran a tu clave de API
 si tu terminal define `ANTHROPIC_API_KEY`.
 
-Si cierras con cambios sin guardar, RepoDeck pregunta antes. Lo que cambias rige en las sesiones que abras después.
+Si cierras con cambios sin guardar, RepoDeck pregunta antes. Lo que cambias rige en las
+sesiones que abras después; las reglas de commits, desde el siguiente commit.
 
 ## Specs
 

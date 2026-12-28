@@ -4,12 +4,12 @@ use std::collections::BTreeSet;
 
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, FontId, Frame, Key, Label, Layout, Margin, RichText, Sense,
-    Stroke, TextEdit, Ui, accesskit::Role, vec2,
+    self, Align, Color32, Context, CornerRadius, FontId, Frame, Key, Label, Layout, Margin,
+    RichText, Sense, Stroke, TextEdit, Ui, accesskit::Role, vec2,
 };
 use rust_i18n::t;
 
-use super::super::Cx;
+use super::super::{Cx, Held};
 use super::talk::Talk;
 use crate::core::place;
 use crate::core::transcript::{Block, Kind, Question};
@@ -38,7 +38,7 @@ pub(super) struct Reply {
 
 impl Talk {
     /// La columna de la conversación. `is_free` dice si el teclado puede ir a ella.
-    pub(super) fn conversation(&mut self, ui: &mut Ui, cx: &Cx<'_>, is_free: bool, margin: i8) {
+    pub(super) fn conversation(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, is_free: bool, margin: i8) {
         let demand = self.dialogue.demand();
         if demand.is_none() {
             self.reply.stays = false;
@@ -78,14 +78,24 @@ impl Talk {
             let last = self.last_prompt();
             self.ask_for(&last, ui, cx);
         }
+        // Lo que se pidió con la conversación cerrada y esperaba a Git.
+        self.reopen(None, ui.ctx(), cx);
+    }
+
+    /// Vuelve a abrir Claude si se pidió; con reglas, cuando la app lo deja.
+    fn reopen(&mut self, asked: Option<Option<&str>>, ctx: &Context, cx: &mut Cx<'_>) {
+        let asked = asked.map(|more| Held::Retry(more.map(str::to_owned)));
+        if let Some(Held::Retry(more)) = cx.assist(asked) {
+            self.retry(more.as_deref(), ctx, cx);
+        }
     }
 
     /// Le pide algo, aunque se haya cerrado.
-    fn ask_for(&mut self, text: &str, ui: &Ui, cx: &Cx<'_>) {
+    fn ask_for(&mut self, text: &str, ui: &Ui, cx: &mut Cx<'_>) {
         if self.terminal.is_running() {
             self.dialogue.say(ui.ctx(), &self.terminal, text, "");
         } else {
-            self.retry(Some(text), ui.ctx(), cx);
+            self.reopen(Some(Some(text)), ui.ctx(), cx);
         }
     }
 
@@ -171,13 +181,13 @@ impl Talk {
     }
 
     /// Donde se le escribe.
-    fn message(&mut self, ui: &mut Ui, cx: &Cx<'_>, is_free: bool) {
+    fn message(&mut self, ui: &mut Ui, cx: &mut Cx<'_>, is_free: bool) {
         if !self.terminal.is_running() {
             let retry = t!("studio.retry");
             let detail = t!("studio.closed_detail");
             let title = t!("studio.closed");
             if style::notice(ui, colors().warn, title, detail, &[&retry]).is_some() {
-                self.retry(None, ui.ctx(), cx);
+                self.reopen(Some(None), ui.ctx(), cx);
             }
             ui.add_space(4.0);
         }
@@ -220,7 +230,7 @@ impl Talk {
         }
     }
 
-    fn send(&mut self, ui: &Ui, cx: &Cx<'_>) {
+    fn send(&mut self, ui: &Ui, cx: &mut Cx<'_>) {
         let text = self.reply.text.trim().to_owned();
         let Some(ask) = self.dialogue.ask() else {
             if text.is_empty() {

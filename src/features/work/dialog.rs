@@ -2,7 +2,9 @@
 
 use eframe::egui::Context;
 
+use super::broken_commits::Undo;
 use super::closing::{self, Restart};
+use super::git_gate::{self, Gate};
 use super::new_agent::{self, Form};
 use super::profile_card::Card;
 use super::{Workbench, settings};
@@ -16,10 +18,19 @@ use crate::ui::style;
 
 pub enum Dialog {
     New(Form),
-    Settings { id: u64, options: Options },
-    Restart { id: u64, over: bool },
+    Settings {
+        id: u64,
+        options: Options,
+    },
+    Restart {
+        id: u64,
+        over: bool,
+    },
     Closing(Closing),
     SignIn(SignIn),
+    /// El Git que hay no hace cumplir las reglas del workspace.
+    Git(Box<Gate>),
+    Undo(Undo),
 }
 
 /// Dibuja la ventana que esté abierta. Devuelve lo que la persona confirmó cerrar.
@@ -79,6 +90,21 @@ pub fn show(
             }
             modal.inner == Outcome::Pending
         }
+        Dialog::Git(gate) => match gate.dialog(ctx) {
+            Some(git_gate::Answer::Close) => false,
+            Some(git_gate::Answer::Again) => {
+                gate.read(ctx, tools);
+                true
+            }
+            Some(git_gate::Answer::Terminal) => {
+                bench.show_root(&gate.root);
+                let cwd = gate.cwd.clone();
+                actions.push(Action::Agent(AgentAction::UpdateShell(cwd)));
+                false
+            }
+            None => true,
+        },
+        Dialog::Undo(undo) => bench.session(undo.id).is_some() && undo.dialog(ctx, actions),
         Dialog::Closing(target) => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);

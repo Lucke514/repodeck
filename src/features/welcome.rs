@@ -49,6 +49,13 @@ pub struct Fields<'a> {
     pub preferences: &'a mut Preferences,
 }
 
+/// El nombre de un programa, seguido de donde va su estado.
+pub fn tool_name(ui: &mut Ui, tool: Tool) {
+    let at = ui.cursor().left();
+    ui.label(style::strong(tool.name()));
+    ui.add_space((at + TOOL - ui.cursor().left()).max(0.0));
+}
+
 impl Welcome {
     pub fn start(ctx: &Context, tools: &Tools) -> Self {
         let mut welcome = Self {
@@ -268,9 +275,7 @@ impl Welcome {
                     Some(false) => style::check_icon(ui),
                     None => ui.add_space(24.0),
                 }
-                let at = ui.cursor().left();
-                ui.label(style::strong(tool.name()));
-                ui.add_space((at + TOOL - ui.cursor().left()).max(0.0));
+                tool_name(ui, tool);
                 match missing {
                     Some(true) => {
                         ui.colored_label(colors().error, t!("welcome.not_installed"));

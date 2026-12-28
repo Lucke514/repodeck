@@ -76,7 +76,7 @@ impl Talk {
             Some(prompt),
             ctx,
             cx.tools,
-            cx.root,
+            cx.guard,
             &dialogue,
         )?;
         dialogue.opened_with(prompt);
@@ -171,7 +171,7 @@ impl Talk {
                 more,
                 ctx,
                 cx.tools,
-                cx.root,
+                cx.guard,
                 &dialogue,
             )
         } else {
@@ -184,7 +184,7 @@ impl Talk {
                 prompt,
                 ctx,
                 cx.tools,
-                cx.root,
+                cx.guard,
                 &dialogue,
             )
         };

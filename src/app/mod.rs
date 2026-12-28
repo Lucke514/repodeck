@@ -15,17 +15,20 @@ use rust_i18n::t;
 
 use crate::core::account::Account;
 use crate::core::conversations::Conversations;
+use crate::core::i18n;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
 use crate::core::recents::Recents;
 use crate::core::scripts::Reviewed;
-use crate::features::action::{Action, Closing, NavAction};
+use crate::features::action::{Action, Closing, CommitsAction, NavAction};
 use crate::features::home::{Banner, Home};
 use crate::features::publish::creation::Creation;
 use crate::features::repo::picker::UrlForm;
 use crate::features::welcome::{self, Welcome};
 use crate::features::work::dialog::{self, Dialog};
-use crate::features::work::{REFRESH_EVERY, Workbench, closing, overview, screen, tabs};
+use crate::features::work::{
+    REFRESH_EVERY, Workbench, broken_commits, closing, overview, screen, tabs,
+};
 pub use crate::services::environment::Environment;
 use crate::services::github::{self, Connection, Failure};
 use crate::services::publish::{Identity, Trouble};
@@ -79,6 +82,8 @@ pub struct App {
     checking_erase: Option<Instant>,
     updater: Updater,
     reopen: Reopen,
+    /// El idioma que quedó anotado para lo que muestra Git. Ninguno sin workspaces abiertos.
+    noted_language: Option<String>,
 }
 
 impl App {
@@ -130,6 +135,7 @@ impl App {
             checking_erase: None,
             updater: Updater::new(ctx),
             reopen: Reopen::default(),
+            noted_language: None,
         };
         if let Some(path) = initial {
             app.open_path(ctx, &path);
@@ -141,6 +147,21 @@ impl App {
     pub fn watch_updates(&mut self, channel: Channel, automatic: bool, reopen: Reopen) {
         self.updater.watch(channel, automatic);
         self.reopen = reopen;
+    }
+
+    /// Anota el idioma que se ve, para que los hooks contesten en él. Solo importa con algún
+    /// workspace abierto; al borrar los datos se cierran todos, y vuelve a anotarse al abrir uno.
+    fn note_language(&mut self) {
+        let current = (!self.bench.desks.is_empty()).then(i18n::current);
+        if current == self.noted_language {
+            return;
+        }
+        if let Some(code) = &current
+            && let Err(err) = self.environment.guard.accepted().set_language(code)
+        {
+            self.bench.say(err);
+        }
+        self.noted_language = current;
     }
 
     /// Lo que llegó de GitHub y de las revisiones que corren en otros hilos.
@@ -201,7 +222,20 @@ impl App {
     fn show_overview(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let frame = egui::Frame::new().fill(colors().panel);
         let content = egui::CentralPanel::default().frame(frame);
-        content.show(ui, |ui| overview::show(ui, &self.bench.desks, actions));
+        content.show(ui, |ui| {
+            match self.bench.commits() {
+                Some((desk, session, from_row)) => {
+                    let back = if from_row {
+                        Action::Nav(NavAction::Select(session.id))
+                    } else {
+                        Action::Commits(CommitsAction::Close)
+                    };
+                    broken_commits::show(ui, desk, session, back, actions);
+                }
+                None => overview::show(ui, &self.bench.desks, actions),
+            }
+            self.bench.see_commits();
+        });
     }
 
     fn show_desk(
@@ -247,6 +281,9 @@ impl eframe::App for App {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
             self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)));
         }
+        self.note_language();
+        self.bench
+            .poll_git(ctx, &self.environment, &mut self.conversations);
         if self.bench.poll(ctx) {
             // Quizás desapareció un programa: si es eso, se dice cuál.
             let tools = &self.environment.tools;

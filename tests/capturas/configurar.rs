@@ -18,6 +18,13 @@ const AGENT: &str = "---\nname: seguridad\ndescription: Antes de abrir un pull r
     Read, Grep, Glob\n---\n\n## Rol\n\nRevisor de seguridad\n\n## Qué hace\n\n- Busca datos \
     sensibles\n\n## Qué entrega\n\nUna lista corta\n";
 const SCRIPT: &str = "# Corre las pruebas de todos los repos.\necho pruebas\n";
+const RULES: &str = r#"{
+  "signature": "remove",
+  "types": ["feat", "fix", "docs", "refactor", "test", "chore"],
+  "maxFiles": 20,
+  "protectedBranches": { "main": true, "workspace": false, "others": ["release"] }
+}
+"#;
 
 /// El workspace del diseño con su panel abierto en `section`. Sin `full` no trae nada de Claude.
 pub struct Panel {
@@ -75,13 +82,80 @@ fn append(screen: &mut Screen, text: &str) {
 
 #[test]
 #[ignore = "genera capturas, no comprueba nada"]
-fn attribution_and_unsaved_changes() {
+fn rules_off_and_unsaved_changes() {
     let _theme = usual();
-    let mut case = panel("Atribución", full);
-    shot(&mut case.screen, "PanelClaude", "Commits");
+    let mut case = panel("Reglas", full);
+    shot(&mut case.screen, "ReglasApagadas", "Propuesta para empezar");
     click(&mut case.screen, "Ninguna");
     click(&mut case.screen, "Volver a los agentes");
     shot(&mut case.screen, "SinGuardar", "Tienes cambios sin guardar");
+}
+
+/// Las reglas del diseño, con la firma que escribe la app al activarlas.
+fn with_rules(root: &Path, rules: &str) {
+    full(root);
+    write(&root.join(".repodeck/rules.json"), rules);
+    let settings = r#"{"attribution": {"commit": ""}}"#;
+    write(&root.join(".claude/settings.json"), settings);
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn rules_on_and_per_repo() {
+    let _theme = usual();
+    let rules = RULES.replace(r#", "others": ["release"]"#, "");
+    let mut case = panel("Reglas", |root| with_rules(root, &rules));
+    // La excepción de `api` se elige en pantalla: así quedan cambios por guardar.
+    click(&mut case.screen, "Cambiar excepciones");
+    click(&mut case.screen, "Volver a las reglas");
+    type_in(&mut case.screen, Role::TextInput, "Otra rama", "release");
+    case.screen.key_press(Key::Enter);
+    case.screen.run_steps(3);
+    click(&mut case.screen, "Cambiar excepciones");
+    case.screen
+        .get_all_by_label("Cambiar en api")
+        .nth(2)
+        .unwrap()
+        .click();
+    case.screen.run_steps(3);
+    case.screen
+        .get_by_role_and_label(Role::TextInput, "Máximo de archivos en api")
+        .focus();
+    case.screen.run_steps(2);
+    case.screen.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    case.screen
+        .get_by_role_and_label(Role::TextInput, "Máximo de archivos en api")
+        .type_text("50");
+    case.screen.run_steps(3);
+    shot(&mut case.screen, "ReglasPorRepo", "El workspace permite 20");
+    click(&mut case.screen, "Volver a las reglas");
+    shot(&mut case.screen, "ReglasActivas", "Máximo 50 archivos");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn rules_changed_outside() {
+    let _theme = usual();
+    let mut case = panel("Reglas", |root| with_rules(root, RULES));
+    let changed = RULES
+        .replace("20", "200")
+        .replace(r#""main": true"#, r#""main": false"#);
+    write(&case.root.join(".repodeck/rules.json"), &changed);
+    click(&mut case.screen, "Scripts");
+    click(&mut case.screen, "Reglas");
+    shot(&mut case.screen, "ReglasCambioExterno", "Aceptar el cambio");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn broken_rules() {
+    let _theme = usual();
+    let mut case = panel("Reglas", |root| with_rules(root, RULES));
+    let broken = RULES.replace("20,", "20");
+    write(&case.root.join(".repodeck/rules.json"), &broken);
+    click(&mut case.screen, "Scripts");
+    click(&mut case.screen, "Reglas");
+    shot(&mut case.screen, "ReglasError", "falta una coma");
 }
 
 #[test]
@@ -124,7 +198,7 @@ fn instructions() {
 #[ignore = "genera capturas, no comprueba nada"]
 fn broken_settings() {
     let _theme = usual();
-    let mut case = panel("Atribución", |root| {
+    let mut case = panel("Reglas", |root| {
         full(root);
         let broken = "{\n  \"attribution\": {\n    \"commit\": \"\"\n    \"pr\": \"\"\n  }\n}\n";
         write(&root.join(".claude/settings.json"), broken);

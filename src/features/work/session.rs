@@ -5,7 +5,9 @@ use std::time::Instant;
 use eframe::egui::Context;
 use rust_i18n::t;
 
+use super::broken_commits::Audit;
 use super::conversation::Chat;
+use crate::core::dates;
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::services::terminal::{Need, Status, Terminal};
 use crate::ui::icons::Icon;
@@ -32,6 +34,8 @@ pub struct Session {
     pub noted: Option<(String, String)>,
     /// Cómo se está viendo su conversación.
     pub chat: Chat,
+    /// Los commits que hizo desde que se abrió y no cumplen. Solo de un agente.
+    pub audit: Audit,
 }
 
 impl Session {
@@ -45,6 +49,7 @@ impl Session {
             since: Instant::now(),
             noted: None,
             chat: Chat::default(),
+            audit: Audit::new(dates::now()),
         }
     }
 
@@ -91,9 +96,13 @@ impl Session {
             },
         };
         if activity != self.activity {
+            let before = self.activity;
             self.activity = activity;
             self.since = Instant::now();
             self.unread = activity == Activity::Done;
+            if matches!(self.work, Work::Agent(_)) {
+                self.audit.note(before, activity, dates::now());
+            }
         }
         if visible {
             self.unread = false;

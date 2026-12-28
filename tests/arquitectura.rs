@@ -94,3 +94,24 @@ fn a_forbidden_use_is_found_and_a_comment_is_not() {
     assert!(broken("// sin egui\nlet seguir = crate::uid::x();", core).is_empty());
     assert_eq!(broken("use crate::{app, core};", core).len(), 1);
 }
+
+/// Una terminal de un workspace se abre con `Guard::spawn`, que le pone las reglas. Sin ellas solo
+/// la de iniciar sesión en GitHub, que no es de ninguno.
+#[test]
+fn only_the_guard_and_the_sign_in_open_a_terminal_without_the_rules() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let allowed = [
+        "services/guard.rs",
+        "services/terminal/mod.rs",
+        "ui/signin.rs",
+    ];
+    let found: Vec<_> = sources(&src)
+        .into_iter()
+        .filter(|file| !allowed.iter().any(|end| file.ends_with(end)))
+        .filter(|file| words(&fs::read_to_string(file).unwrap()).contains("Terminal::spawn"))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "abren una terminal sin las reglas: {found:?}"
+    );
+}

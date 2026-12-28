@@ -17,6 +17,7 @@ use eframe::egui::Context;
 use crate::core::claude_settings;
 use crate::core::theme;
 use crate::services::agent::{Facts, Notice, Options, Place, Start};
+use crate::services::guard::Guard;
 use crate::services::terminal::Terminal;
 use crate::services::tools::Tools;
 
@@ -52,6 +53,7 @@ impl Link {
     pub(super) fn open(
         ctx: &Context,
         tools: &Tools,
+        guard: &Guard,
         place: &Place,
         options: &Options,
         start: Start,
@@ -105,7 +107,7 @@ impl Link {
         if let Some((name, key)) = dialogue.variable() {
             command = command.env(name, key);
         }
-        let terminal = Terminal::spawn(ctx, command, &place.cwd)?;
+        let terminal = guard.spawn(ctx, command, &place.root, &place.cwd)?;
         dialogue.opened_with(&asked);
         Ok(Opened {
             link: Self {

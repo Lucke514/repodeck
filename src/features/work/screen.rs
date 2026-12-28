@@ -204,10 +204,16 @@ fn show_panel(
     };
     let mut host = panel::Host {
         tools: &environment.tools,
+        guard: &environment.guard,
         repos: &repos,
         reviewed,
     };
     let request = panel.show(ui, &mut host);
+    // La barra lateral lo sabe al momento, sin esperar a releer el workspace.
+    desk.rules_changed = panel.rules_pending().unwrap_or(desk.rules_changed);
+    if panel.take_rules_turned_on() {
+        actions.push(Action::Agent(AgentAction::CheckGit));
+    }
     if request.is_none() && !panel.is_leaving() {
         desk.after_panel = None;
     }
@@ -229,6 +235,9 @@ fn show_panel(
         }
         Some(panel::Request::Edit(path)) => {
             actions.push(Action::View(ViewAction::EditFile(path)));
+        }
+        Some(panel::Request::Assistant) => {
+            actions.push(Action::Agent(AgentAction::Assistant));
         }
         Some(panel::Request::Run { label, argv }) => {
             actions.push(Action::Agent(AgentAction::Run { label, argv }));
