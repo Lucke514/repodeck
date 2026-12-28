@@ -7,7 +7,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::ExitStatus;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -67,6 +67,9 @@ struct Shared {
 
 /// Un comando corriendo o ya terminado. Al soltarlo se detiene.
 pub struct CheckRun {
+    /// Distinto en cada corrida de la app.
+    serial: u64,
+    started: Instant,
     shared: Arc<Shared>,
     worker: Option<JoinHandle<()>>,
 }
@@ -74,22 +77,35 @@ pub struct CheckRun {
 impl CheckRun {
     /// Corre `command` con `/bin/sh` en `cwd`, en otro hilo, por no más de `limit`.
     pub fn start(ctx: &Context, tools: &Tools, cwd: &Path, command: &str, limit: Duration) -> Self {
+        static SERIAL: AtomicU64 = AtomicU64::new(0);
         let shared = Arc::new(Shared::default());
+        let started = Instant::now();
         let worker = {
             let (ctx, tools, shared) = (ctx.clone(), tools.clone(), shared.clone());
             let (cwd, command) = (cwd.to_owned(), command.to_owned());
             thread::spawn(move || {
-                let start = Instant::now();
-                let end = run(&ctx, &tools, &cwd, &command, start + limit, &shared);
-                let took = start.elapsed();
+                let end = run(&ctx, &tools, &cwd, &command, started + limit, &shared);
+                let took = started.elapsed();
                 let _ = shared.finished.set(Finished { end, took });
                 ctx.request_repaint();
             })
         };
         Self {
+            serial: SERIAL.fetch_add(1, Ordering::Relaxed),
+            started,
             shared,
             worker: Some(worker),
         }
+    }
+
+    /// Cuánto lleva desde que partió.
+    pub fn elapsed(&self) -> Duration {
+        self.started.elapsed()
+    }
+
+    /// Cambia cuando cambia la salida, o si es otra corrida: así no se copia en cada cuadro.
+    pub fn revision(&self) -> (u64, u64) {
+        (self.serial, self.shared.tail.lock().unwrap().received)
     }
 
     pub fn log(&self) -> Log {
@@ -293,6 +309,8 @@ enum Escape {
 struct Tail {
     bytes: Vec<u8>,
     dropped: bool,
+    /// Cuántos bytes han llegado.
+    received: u64,
     escape: Escape,
     /// Llegó un retorno: si no sigue un salto de línea, lo siguiente reemplaza la línea.
     returned: bool,
@@ -300,6 +318,7 @@ struct Tail {
 
 impl Tail {
     fn push(&mut self, bytes: &[u8]) {
+        self.received += bytes.len() as u64;
         for &byte in bytes {
             self.byte(byte);
         }

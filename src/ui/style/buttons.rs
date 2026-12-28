@@ -52,6 +52,36 @@ pub fn secondary(ui: &mut Ui, text: impl Into<String>) -> Response {
     borderless(ui, true, colors().accent, button)
 }
 
+/// Un botón secundario para agregar algo, con su signo.
+pub fn add(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let text = text.into();
+    let font = font_of(ui);
+    let color = colors().strong;
+    let shown = line(ui, &text, font, color, ui.available_width() - ICON - 36.0);
+    let size = vec2(14.0 + ICON + 8.0 + shown.size().x + 14.0, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text.clone()));
+    ui.painter().rect_filled(rect, RADIUS, colors().button);
+    if response.hovered() || response.has_focus() {
+        let lit = Stroke::new(1.5, colors().accent);
+        ui.painter()
+            .rect_stroke(rect, RADIUS, lit, StrokeKind::Inside);
+    }
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    let middle = rect.center().y;
+    let center = pos2(rect.left() + 14.0 + ICON / 2.0, middle);
+    Icon::Add.paint(
+        ui.painter(),
+        Rect::from_center_size(center, Vec2::splat(ICON)),
+        color,
+    );
+    let at = pos2(center.x + ICON / 2.0 + 8.0, middle - shown.size().y / 2.0);
+    ui.painter().galley(at, shown, color);
+    response
+}
+
 /// Una acción que descarta o corta algo.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
     let text = RichText::new(text).color(colors().error);

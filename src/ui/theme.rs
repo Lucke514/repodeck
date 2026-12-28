@@ -55,9 +55,10 @@ pub struct Terminal {
 }
 
 impl Colors {
-    /// El color de un aviso. En la fila elegida, `warn` no se lee bien en todos los temas.
-    pub fn warning_on(&self, selected: bool) -> Color32 {
-        if selected { self.strong } else { self.warn }
+    /// El color de un aviso en una fila. En la elegida, los de aviso no se leen bien en todos los
+    /// temas.
+    pub fn warning_on(&self, color: Color32, selected: bool) -> Color32 {
+        if selected { self.strong } else { color }
     }
 }
 
@@ -163,7 +164,7 @@ mod tests {
                 ("borde de un campo", c.control_line, c.card, 3.0),
                 (
                     "aviso en la fila elegida",
-                    c.warning_on(true),
+                    c.warning_on(c.warn, true),
                     c.selected,
                     4.5,
                 ),
