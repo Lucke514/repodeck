@@ -1,0 +1,145 @@
+# Tasks: Reglas de commits
+
+> Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
+> Status: in-review
+> Last updated: 2026-12-28
+
+## T1 — Comprobar el mecanismo con Git 2.54
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C4 · **Implements**: R9
+- **Files**: `tests/reglas.rs`, `tests/comun/reglas.rs`, `.github/workflows/pruebas.yml`
+- **Do**: Pruebas con un programa de mentira que fijen lo que se espera de Git: los hooks por variables de entorno se suman a los del repo, corren antes y reciben la misma entrada. Asegurar Git 2.54 en las pruebas de Linux y macOS.
+- **Acceptance**: Con un Git anterior la prueba falla y dice qué versión hace falta. Los hooks de `.git/hooks` y los de `core.hooksPath` siguen corriendo.
+- **Verify**: `cargo test --test reglas git_`
+- **Notes**: —
+
+## T2 — Las reglas, las firmas y la revisión
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C1 · **Implements**: R3, R4, R5, R6, R7, E1, E3, E4, E5, E6
+- **Files**: `src/core/rules/mod.rs`, `src/core/rules/check.rs`, `src/core/rules/signature.rs`, `src/core/mod.rs`
+- **Do**: Tipos de las reglas, valores por repo, revisión de un commit y quitar firmas.
+- **Acceptance**: Cada regla acepta y rechaza lo que dice la spec. Una coautoría de una persona se conserva.
+- **Verify**: `cargo test --lib core::rules`
+- **Notes**: —
+
+## T3 — El archivo compartido y las reglas aceptadas
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C2 · **Implements**: R1, R12, E8
+- **Files**: `src/core/rules/file.rs`, `src/services/accepted_rules.rs`, `src/services/mod.rs`, `src/app/erase.rs`, `tests/reglas.rs`
+- **Do**: Leer y guardar `.repodeck/rules.json` conservando comentarios, y llevar aparte las aceptadas.
+- **Acceptance**: Un cambio externo queda pendiente y siguen las anteriores. Cambiar solo espacios o comentarios no pide aceptar. Un archivo roto no se pisa. Al publicar el workspace, el archivo está entre los que suben.
+- **Verify**: `cargo test --lib core::rules::file` y `cargo test --test reglas archivo_`
+- **Notes**: —
+
+## T4 — `repodeck hook` al hacer un commit
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C3 · **Implements**: R4, R5, R6, R7, E1, E2, E9, E11
+- **Files**: `src/services/git_hook.rs`, `src/main.rs`, `locales/es.json`, `locales/en.json`, `tests/reglas.rs`
+- **Do**: Atender `pre-commit`, `pre-merge-commit` y `commit-msg`, con la salida en los dos idiomas.
+- **Acceptance**: Con repos reales: un commit con firma queda limpio; uno sin formato, con archivos de más o en una rama protegida no se crea y dice por qué. Vale en un worktree y en un submódulo.
+- **Verify**: `cargo test --test reglas commit_`
+- **Notes**: —
+
+## T5 — `repodeck hook` al subir
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C3 · **Implements**: R8, E2, E3, E4
+- **Files**: `src/services/git_hook.rs`, `locales/es.json`, `locales/en.json`, `tests/reglas.rs`
+- **Do**: Revisar en `pre-push` los commits que el remoto no tiene y las ramas de destino.
+- **Acceptance**: Lo que entró con `--no-verify`, `cherry-pick`, `rebase` o `revert` se detiene y se nombra. Subir a una rama protegida o borrarla se detiene. Un commit que ya estaba en el remoto no se revisa.
+- **Verify**: `cargo test --test reglas subida_`
+- **Notes**: —
+
+## T6 — Las terminales del workspace reciben las reglas
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C4 · **Implements**: R8, R9, R13, E9
+- **Files**: `src/services/guard.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/draft_session.rs`, `src/features/work/workbench.rs`, `tests/reglas.rs`
+- **Do**: Pasar las variables en los cinco lugares y comprobar la versión de Git antes de abrir un agente o un script.
+- **Acceptance**: Lo abierto antes de activar las reglas también las cumple. La terminal de inicio de sesión en GitHub no las recibe. Los ajustes que la persona ya pasaba por `GIT_CONFIG_COUNT` se conservan. El repo queda sin cambios.
+- **Verify**: `cargo test --test reglas terminal_`
+- **Notes**: —
+
+## T7 — La sección «Reglas»
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R2, R3, R13, E5
+- **Files**: `src/features/panel/rules.rs`, `src/features/panel/attribution.rs`, `src/features/panel/mod.rs`, `locales/es.json`, `locales/en.json`, `tests/panel.rs`
+- **Do**: Activar, cambiar, guardar y descartar reglas y excepciones, según el diseño aprobado.
+- **Acceptance**: Todo funciona con el teclado y en los dos idiomas. Una atribución ya configurada sigue igual. La propuesta no se activa sola.
+- **Verify**: `cargo test --test panel reglas_` y `cargo test --test temas`
+- **Notes**: —
+
+## T8 — Aceptar un cambio externo y mostrar un archivo roto
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R12, E8
+- **Files**: `src/features/panel/rules.rs`, `src/features/panel/broken.rs`, `src/features/work/sidebar.rs`, `locales/es.json`, `locales/en.json`, `tests/panel.rs`
+- **Do**: Mostrar qué cambió, aceptar o rechazar, y avisarlo desde el workspace.
+- **Acceptance**: Hasta aceptar rigen las anteriores. Rechazar devuelve el archivo a las aceptadas. Un archivo roto muestra su línea.
+- **Verify**: `cargo test --test panel reglas_externas`
+- **Notes**: —
+
+## T9 — Los commits de cada agente que no cumplen
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C6 · **Implements**: R10, E7, E10
+- **Files**: `src/core/rules/history.rs`, `src/features/work/session.rs`, `src/features/work/overview.rs`, `src/features/work/broken_commits.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`
+- **Do**: Reconocer los commits de la sesión y mostrar los que no cumplen en su fila y en su detalle.
+- **Acceptance**: Aparecen los hechos con `--no-verify` y con `rebase`; no aparecen los que llegaron con un pull. Leerlos no detiene la ventana.
+- **Verify**: `cargo test --lib core::rules::history` y `cargo test --test work reglas_`
+- **Notes**: —
+
+## T10 — Deshacer esos commits
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C7 · **Implements**: R11, E10
+- **Files**: `src/services/undo_commits.rs`, `src/features/work/broken_commits.rs`, `src/features/work/dialog.rs`, `locales/es.json`, `locales/en.json`, `tests/work.rs`
+- **Do**: Confirmar y deshacer, comprobando todo de nuevo antes de tocar la rama.
+- **Acceptance**: Los cambios quedan listos para un commit nuevo y no se pierde ningún archivo. No se ofrece si ya se subió o tiene otro encima. Si la rama avanzó, no hace nada y lo dice.
+- **Verify**: `cargo test --test work deshacer_commits`
+- **Notes**: —
+
+## T11 — Medir, y probar con Claude Code real
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C3 · **Implements**: E12, R4, R5
+- **Files**: `tests/reglas.rs`, `tests/claude_real.rs`
+- **Do**: La medición de E12 y una prueba, ignorada por defecto, en que Claude Code hace un commit desde RepoDeck con un servidor de mentira. SC2 lo corre el usuario con su sesión.
+- **Acceptance**: Las reglas suman menos de 300 ms. El commit de Claude Code queda sin coautoría.
+- **Verify**: `cargo test --release --test reglas tiempo -- --ignored --nocapture` y `cargo test --test claude_real -- --ignored`
+- **Notes**: —
+
+## T12 — Documentar y dejar el diseño al día
+
+- [ ] Done
+- **Owner**: —
+- **Component**: — · **Implements**: all (documentation)
+- **Files**: `docs/reglas-commits.md`, `docs/configurar.md`, `docs/arquitectura.md`, `docs/hoja-de-ruta.md`, `README.md`, `CHANGELOG.md`, `tests/capturas/configurar.rs`
+- **Do**: Escribir la página de la función con sus límites, actualizar lo que hoy nombra «Atribución», sumar las capturas y pasar los tableros aprobados a «App hoy».
+- **Acceptance**: La documentación describe lo que la app hace y cada ejemplo funciona. Cada tablero coincide con su captura.
+- **Verify**: correr cada ejemplo y `cargo test --test capturas -- --ignored`
+- **Notes**: —
+
+---
+
+## Gaps found in verification
+
+---
+
+## Verification reports

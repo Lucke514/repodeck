@@ -2,7 +2,7 @@
 
 # Spec: Reglas de commits
 
-> Status: approved
+> Status: in-review
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -53,7 +53,8 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
   - Solo se revisan los commits que el remoto todavía no tiene.
 - **R9** — Los hooks propios de cada repo siguen corriendo, y RepoDeck no cambia ningún archivo ni ajuste de Git del repo.
   - Given un repo con husky, lefthook o hooks en `.git/hooks`, when se hace un commit o una subida, then corren con la misma entrada, y si uno falla, Git se detiene igual que hoy.
-  - Las reglas se revisan después de esos hooks, sobre el mensaje y los archivos definitivos.
+  - Las reglas se revisan antes que esos hooks. Lo que un hook del repo cambie después se revisa al subir (R8).
+  - Given las herramientas lefthook, pre-commit, husky y Git LFS, when se instalan desde una terminal de RepoDeck, then dejan sus hooks en el repo igual que hoy.
   - Given el mismo repo abierto fuera de RepoDeck, when se hace un commit, then no queda rastro de las reglas.
 - **R10** — Cuando un agente termina, su fila muestra los commits de esa sesión que no cumplen.
   - Given un commit que no cumple, when el agente termina, then la fila dice cuántos hay y, al abrirla, cuáles son, qué regla falla en cada uno y si ya se subieron.
@@ -64,9 +65,15 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - **R12** — Un cambio en las reglas hecho fuera de Configurar no rige hasta que una persona lo acepta en RepoDeck.
   - Given un agente que edita el archivo de reglas, when intenta un commit, then siguen rigiendo las anteriores y RepoDeck muestra qué cambió, para aceptarlo o rechazarlo.
   - Given un cambio que llega con un pull, when abro el workspace, then pasa lo mismo.
+  - Given un cambio por aceptar, when estoy en el workspace, then la barra lateral lo avisa y lleva a «Reglas».
+  - Given un cambio por aceptar, when lo rechazo, then el archivo vuelve a las últimas reglas aceptadas.
   - La primera vez que se abre un workspace en un computador, sus reglas rigen de inmediato.
+- **R13** — Con reglas activas, RepoDeck pide Git 2.54 o más nuevo para trabajar en ese workspace.
+  - Given un Git anterior, when intento abrir un agente o correr un script, then no se abre y veo la versión que tengo, la que hace falta y cómo actualizarla.
+  - Given el mismo caso, when abro una terminal, then se abre, para poder actualizar, y el aviso dice que ahí las reglas no rigen.
+  - Given un workspace sin reglas, when el Git es anterior, then todo funciona como hoy.
 
-**Minimum shippable**: R1, R2, R4, R5, R6, R7, R8, R9, E1, E2, E3, E4, E6, E8, E9
+**Minimum shippable**: R1, R2, R4, R5, R6, R7, R8, R9, R13, E1, E2, E3, E4, E6, E8, E9
 
 ## Non-goals
 
@@ -81,7 +88,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 ## Edge cases & error behavior
 
 - **E1** — When el commit une dos ramas, the system no revisa el formato ni la cantidad de archivos, pero sí la rama protegida y la firma.
-- **E2** — When el repo todavía no tiene commits, the system permite el primero en cualquier rama y con cualquier cantidad de archivos, y permite subir esa rama si el remoto está vacío.
+- **E2** — When el repo todavía no tiene commits, the system permite el primero en cualquier rama y con cualquier cantidad de archivos, y permite subir una rama protegida si todavía no existe en el remoto.
 - **E3** — When el mensaje es el que Git escribe para `revert`, the system lo acepta como válido.
 - **E4** — When el mensaje empieza con `fixup!` o `squash!`, the system acepta el commit y detiene la subida mientras siga ahí.
 - **E5** — When el commit es del repo del workspace y no de uno de sus repos, the system aplica el formato, el máximo y la firma, y solo protege su rama principal si alguien lo activa.
@@ -100,7 +107,12 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 Una subida que no cumple se bloquea (respuesta del usuario) — because se comprobó con Git 2.43 que `--no-verify`, `cherry-pick`, `rebase` y `revert` no pasan por el control del mensaje, y que la subida sí pasa por el suyo en todos esos casos.
 - 2026-12-28 Las reglas valen para agentes, terminales y scripts abiertos en RepoDeck (respuesta del usuario).
 - 2026-12-28 Las reglas son del workspace, con excepciones por repo (respuesta del usuario).
-- 2026-12-28 Los controles se agregan por variables de entorno — because se comprobó que ganan a `core.hooksPath` del repo sin tocarlo. Por eso RepoDeck tiene que llamar a los hooks del repo (R9).
+- 2026-12-28 Los controles se agregan por variables de entorno, con los hooks por configuración de Git 2.54 — because se comprobó con esa versión que se suman a los del repo, corren antes y no estorban a lefthook, pre-commit, husky ni Git LFS. La alternativa, reemplazar `core.hooksPath`, falló: lefthook borró el control de RepoDeck y pre-commit no quiso instalarse.
+- 2026-12-28 «Activar reglas» guarda la propuesta de inmediato — because ya muestra completo lo que activa. Los cambios posteriores usan «Guardar».
+- 2026-12-28 La firma en los commits es un solo control: quitarla, la de Claude Code o una propia — because «Ninguna» y «quitarla» harían lo mismo. Con las otras dos opciones, la regla R4 queda apagada para todos los agentes.
+- 2026-12-28 Se pide Git 2.54 cuando hay reglas activas (respuesta del usuario) — because las versiones anteriores ignoran esos controles sin avisar.
+- 2026-12-28 Las reglas se revisan antes que los hooks del repo (cambia R9) — because Git corre último el del repo. Si ese hook cambia el mensaje, lo detecta la subida.
+- 2026-12-28 El commit y la subida que hace la propia app al publicar un workspace no pasan por las reglas — because los pide la persona en una pantalla que ya muestra qué sube.
 - 2026-12-28 Un cambio externo de las reglas pide aceptarlo (R12) — because, si no, un agente podría relajarlas para que su commit pase. Es lo mismo que ya se hace con los scripts.
 - 2026-12-28 La rama principal del workspace parte sin protección (E5) — because `docs/workspace-en-github.md` indica subir ahí los cambios del workspace.
 - 2026-12-28 Si no se puede revisar, se rechaza (E9) — because dejar pasar en silencio rompería la garantía.
