@@ -226,7 +226,7 @@ fn cells(line: &str) -> Vec<&str> {
 
 /// Un tramo de texto con sus negritas, su código y sus enlaces. Un enlace muestra su texto: la spec
 /// se lee aquí, y no abre direcciones.
-fn inline(text: &str, look: Look, color: egui::Color32, width: f32) -> LayoutJob {
+fn inline(text: &str, look: Look, color: Color32, width: f32) -> LayoutJob {
     let mut job = LayoutJob::default();
     job.wrap.max_width = width;
     for (kind, part) in spans(text) {

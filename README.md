@@ -6,7 +6,7 @@ Un **workspace** es una carpeta con la lista de sus repos (`workspace.repos`) y 
 compartida para Claude (`CLAUDE.md`, `.claude/`). Cada repo se clona adentro y conserva su propio
 historial; el workspace los ignora en git.
 
-> En desarrollo. Esta es la primera beta.
+> En desarrollo. Esta es la primera beta. Lo que está planeado: [hoja de ruta](docs/hoja-de-ruta.md).
 
 ## Qué hace hoy
 
@@ -54,7 +54,8 @@ Cómo se publica y se firma cada una está en [docs/actualizaciones.md](docs/act
 
 ## Desarrollo
 
-Para compilarla necesitas también Rust 1.96 o superior.
+Para compilarla necesitas también [rustup](https://rustup.rs), que instala solo la versión de
+`rust-toolchain.toml`. Antes de colaborar, lee [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 sh dev.sh [workspace]           # levanta la app y la recarga al guardar

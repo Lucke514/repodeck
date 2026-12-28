@@ -31,3 +31,24 @@ zipsign-api = { version = "0.3.0", default-features = false, features = ["sign-t
 # egui sin optimizar se siente lento al dibujar terminales.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Avisan sin impedir que compile; GitHub los convierte en error con `-D warnings`.
+[lints.rust]
+unused_qualifications = "warn"
+
+[lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+expect_used = "warn"
+explicit_iter_loop = "warn"
+manual_let_else = "warn"
+panic = "warn"
+print_stderr = "warn"
+redundant_clone = "warn"
+redundant_closure_for_method_calls = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+uninlined_format_args = "warn"
+use_self = "warn"

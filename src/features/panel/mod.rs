@@ -18,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
-    self, Align, Color32, Context, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers, Ui,
+    self, Align, Color32, Context, Frame, Key, KeyboardShortcut, Layout, Margin, Memory, Modifiers,
+    Ui,
 };
 use rust_i18n::t;
 use serde_json::Value;
@@ -468,7 +469,7 @@ impl Panel {
     /// Al cerrar una ventana, el foco vuelve adonde estaba al abrirla.
     fn keep_focus(&mut self, ctx: &Context) {
         let is_open = self.has_dialog();
-        let focused = ctx.memory(|memory| memory.focused());
+        let focused = ctx.memory(Memory::focused);
         if !is_open && self.had_dialog {
             if let Some(id) = self.focused.take() {
                 ctx.memory_mut(|memory| memory.request_focus(id));

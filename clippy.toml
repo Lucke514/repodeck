@@ -1,0 +1,3 @@
+# En las pruebas, fallar con pánico es la forma de avisar.
+allow-expect-in-tests = true
+allow-panic-in-tests = true
