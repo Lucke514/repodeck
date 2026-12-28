@@ -14,6 +14,17 @@ const NESTED_SESSION_VARS: [&str; 4] = [
     "CLAUDE_CODE_SSE_PORT",
 ];
 
+/// Lo que Git deja a sus hooks sobre el repo en que corren. Una app abierta desde uno no debe
+/// heredarlo: Git miraría ese repo en vez del que se le pide.
+const GIT_VARS: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+];
+
 const ICON: &[u8] = include_bytes!("../packaging/repodeck.png");
 
 fn main() -> eframe::Result {
@@ -22,10 +33,7 @@ fn main() -> eframe::Result {
     if args.next().is_some_and(|arg| arg == "hook") {
         std::process::exit(git_hook::run(&args.collect::<Vec<_>>()));
     }
-    for name in NESTED_SESSION_VARS {
-        // SAFETY: todavía no se ha creado ningún otro hilo.
-        unsafe { std::env::remove_var(name) };
-    }
+    forget_inherited();
 
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
     if initial
@@ -64,4 +72,38 @@ fn main() -> eframe::Result {
             .map_err(|err| eframe::Error::AppCreation(err.into()))?;
     }
     Ok(())
+}
+
+/// Quita del entorno lo de quien abrió la app. Se llama antes de crear ningún hilo.
+fn forget_inherited() {
+    for name in NESTED_SESSION_VARS.into_iter().chain(GIT_VARS) {
+        // SAFETY: todavía no se ha creado ningún otro hilo.
+        unsafe { std::env::remove_var(name) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Es la única prueba de este programa: nadie más lee el entorno mientras lo cambia.
+    #[test]
+    fn what_a_git_hook_leaves_behind_is_forgotten() {
+        let names = [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_PREFIX",
+        ];
+        for name in names {
+            // SAFETY: no hay otro hilo que lea el entorno.
+            unsafe { std::env::set_var(name, "/otro") };
+        }
+        forget_inherited();
+        for name in names {
+            assert_eq!(std::env::var_os(name), None, "{name}");
+        }
+    }
 }

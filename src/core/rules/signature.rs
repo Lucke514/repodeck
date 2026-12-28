@@ -58,7 +58,7 @@ fn is_filler(line: &str) -> bool {
 }
 
 /// El mensaje sin las firmas de los agentes. Lo demás queda byte a byte, salvo las líneas vacías
-/// que quedarían al final.
+/// junto a una firma que quedarían al final.
 pub fn strip(message: &str) -> Cow<'_, str> {
     let (written, cut) = split_scissors(message);
     let mut kept = Vec::new();
@@ -74,13 +74,17 @@ pub fn strip(message: &str) -> Cow<'_, str> {
     let Some(removed_at) = removed_at else {
         return Cow::Borrowed(message);
     };
-    let end = kept
-        .iter()
-        .rposition(|line| !is_filler(line))
-        .map_or(0, |last| last + 1);
-    if removed_at >= end {
-        let tail = kept.split_off(end);
-        kept.extend(tail.into_iter().filter(|line| !line.trim().is_empty()));
+    let tail = &kept[removed_at..];
+    if tail.iter().all(|line| is_filler(line)) {
+        let blank = |line: &&str| line.trim().is_empty();
+        let from = kept[..removed_at].iter().rposition(|line| !blank(line));
+        // Las de después separan un comentario que se queda.
+        let to = if tail.iter().all(blank) {
+            kept.len()
+        } else {
+            removed_at
+        };
+        kept.drain(from.map_or(0, |last| last + 1)..to);
     }
     Cow::Owned(kept.concat() + cut)
 }
@@ -109,11 +113,11 @@ fn is_co_author(line: &str) -> bool {
 
 /// «🤖 Generated with [Claude Code](https://…)», con o sin emoji, enlace y punto.
 fn is_generated_with(line: &str) -> bool {
-    // El emoji no es una letra; los espacios del principio de una cita sí se respetan.
-    if line.starts_with(char::is_whitespace) {
-        return false;
-    }
-    let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
+    // Solo un emoji delante: con sangría es una cita y con `-` o `*`, un punto de una lista.
+    let line = match line.trim_start_matches(is_emoji) {
+        after if after.len() < line.len() => after.trim_start_matches(' '),
+        all => all,
+    };
     let Some(rest) = line.strip_prefix("Generated with ") else {
         return false;
     };
@@ -127,6 +131,11 @@ fn is_generated_with(line: &str) -> bool {
             .is_some_and(|url| url.starts_with("https://") && !url.contains([' ', ')']));
         linked || rest == agent.product
     })
+}
+
+/// Los signos y pictogramas, con lo que los une o les cambia el aspecto.
+fn is_emoji(c: char) -> bool {
+    matches!(c, '\u{200D}' | '\u{FE0F}' | '\u{2600}'..='\u{27BF}' | '\u{1F000}'..='\u{1FAFF}')
 }
 
 /// El enlace solo en su línea, o como `Claude-Session:`.
@@ -176,6 +185,9 @@ mod tests {
             "    Co-Authored-By: Claude <noreply@anthropic.com>",
             "Se quita Co-Authored-By: Claude <noreply@anthropic.com>",
             "Generated with protoc",
+            "- Generated with Claude Code",
+            "* Generated with [Codex](https://openai.com/codex/)",
+            "• Generated with Claude Code",
             "Generated with Claude Code and then edited by hand",
             "Ver https://claude.ai/code/session_01Ab antes",
             "ñandú",
@@ -200,6 +212,15 @@ mod tests {
         );
         // Las líneas vacías que ya estaban no se tocan si no quedan al final.
         assert_eq!(strip("a\n\n\n"), "a\n\n\n");
+    }
+
+    #[test]
+    fn only_the_blank_lines_next_to_a_signature_go_with_it() {
+        let signature = "Co-Authored-By: Claude <noreply@anthropic.com>";
+        let message = format!("fix: x\n\n#123\n\n{signature}\n");
+        assert_eq!(strip(&message), "fix: x\n\n#123\n");
+        let message = format!("fix: x\n\n{signature}\n\n#123\n");
+        assert_eq!(strip(&message), "fix: x\n\n#123\n");
     }
 
     #[test]
