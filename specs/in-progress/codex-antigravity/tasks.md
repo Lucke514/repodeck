@@ -103,7 +103,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Do**: La variante `Antigravity` y su conexión, con `repodeck status` para su línea de estado, según lo que mostraron T1 y T2.
 - **Acceptance**: Lo mismo que T7 y T8, con un `agy` de mentira. El correo que trae la línea de estado no queda en ningún archivo. La línea de estado de la persona sigue funcionando.
 - **Verify**: `cargo test --test agentes antigravity_`
-- **Notes**: —
+- **Notes**: Código y pruebas listos, con un `agy` de mentira. Contra el 1.6.4 real y sin cuenta: acepta las opciones, y `repodeck status` recibe los datos. Queda abierta hasta T2, que confirma lo que pasa con una sesión: el modelo (`agy models` no se ha visto, así que no se ofrecen modelos), los permisos, y cuándo cambia `conversation_id`. Clean-code: 0 hits · close calls: none
 
 ## T10 — Que las reglas de commits rijan en los dos
 
@@ -114,7 +114,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Do**: Pasar las variables de RepoDeck a los comandos de Codex aunque la persona filtre las que llevan `KEY`, y comprobar las firmas reales que se vieron en T1 y T2.
 - **Acceptance**: Un commit que no cumple se rechaza con su motivo, con y sin el filtro. `git status` funciona con el filtro. La firma de cada programa se quita y una coautoría de una persona se conserva.
 - **Verify**: `cargo test --test reglas agentes_` y `cargo test --lib signature`
-- **Notes**: Codex está hecho y probado en `tests/reglas.rs`; sin el arreglo, la prueba falla. Falta Antigravity, con T9. Queda abierta hasta entonces
+- **Notes**: Codex está hecho y probado en `tests/reglas.rs`; sin el arreglo, la prueba falla. Antigravity también, con su `agy` de mentira. Queda abierta hasta ver en T2 la firma real de Antigravity
 
 ## T11 — Recomendar un agente y elegirlo en «Nuevo agente»
 
