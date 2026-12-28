@@ -295,15 +295,19 @@ fn send_blocked(
     let is_running = agent.terminal.is_running();
     let is_asking = agent.ask().is_some() || agent.demand().is_some();
     let verifying = entries.iter().any(|entry| checks.is_coming(entry.repo));
+    // El mensaje solo se arma si hay algo enviado con que compararlo.
+    let was_sent = || {
+        let mut sent = agent.sent().peekable();
+        sent.peek().is_some() && {
+            let message = failures_message(checks, entries);
+            sent.any(|sent| sent == message.trim())
+        }
+    };
     let text = if matches!(session.reported(), Activity::Waiting(_)) || is_asking {
         t!("checks.send.waiting")
     } else if is_working(session) {
         t!("checks.send.working")
-    } else if is_sent
-        || agent
-            .sent()
-            .any(|sent| sent == failures_message(checks, entries).trim())
-    {
+    } else if is_sent || was_sent() {
         t!("checks.send.sent")
     } else if is_running && session.reported() == Activity::Open {
         t!("checks.send.unknown")

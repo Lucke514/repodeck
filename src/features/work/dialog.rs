@@ -59,9 +59,7 @@ pub fn show(
                 }
                 Some(settings::Answer::Cancel) => false,
                 Some(settings::Answer::Workspace) => {
-                    let mut desks = bench.desks.iter();
-                    let front = desks.position(|desk| desk.session(id).is_some());
-                    bench.screen.set_front(front);
+                    bench.screen.set_front(bench.desk_of(id));
                     actions.push(Action::View(ViewAction::Configure(Section::Permissions)));
                     false
                 }
