@@ -7,6 +7,7 @@
 - Un cambio de las reglas hecho fuera de Configurar no rige hasta que lo aceptas.
 - La fila de un agente avisa los commits que no cumplen, y puedes deshacer los últimos sin subir sin perder sus cambios.
 - Con reglas activas se necesita Git 2.54 o más nuevo para abrir agentes, terminales y scripts en ese workspace.
+- El ícono de «Trabajando» gira, y las esperas que solo tenían texto, como «Trayendo cambios…», lo muestran.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
 
 ## 0.1.0
