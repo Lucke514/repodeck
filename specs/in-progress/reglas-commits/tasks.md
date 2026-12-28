@@ -143,3 +143,55 @@
 ---
 
 ## Verification reports
+
+### Verification report — reglas-commits — 2026-12-28 — pass 1
+
+Change set: `18f6a8a`
+Converged: no — awaiting la decisión del usuario sobre R12 y el estado nuevo de «cambio externo»
+
+Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Todas pasaron en la corrida de la línea `Gates`.
+
+| Req | Verdict | Evidence (case · assertion · clause) |
+|---|---|---|
+| R1 | met | `archivo_de_reglas_sube_al_publicar_el_workspace` · `archivo_las_primeras_reglas_rigen_de_inmediato` · `commit_sin_reglas_todo_sigue_igual` |
+| R2 | met | `reglas_se_activan_solo_cuando_se_pide` · `reglas_cada_una_se_cambia_y_se_guarda` · `terminal_abierta_antes_de_activar_las_reglas_tambien_las_cumple` · `reglas_una_atribucion_antigua_queda_igual` · `reglas_activar_conserva_la_firma_propia` · teclado: `reglas_el_foco_sigue_a_las_excepciones` · contraste: `everything_reads_well_in_every_theme` |
+| R3 | met | `commit_con_archivos_de_mas_se_rechaza_salvo_la_excepcion` · `reglas_las_excepciones_de_cada_repo` · `reglas_lo_escrito_en_una_excepcion_no_sale_de_ella` |
+| R4 | met | `commit_queda_sin_la_firma_y_el_hook_del_repo_la_ve_quitada` · `commit_sin_la_firma_conserva_lo_que_no_la_toca` · `people_and_prose_stay` (personas y prosa se conservan) · Claude Code real: `a_commit_from_repodeck_follows_the_rules` |
+| R5 | met | `commit_sin_formato_no_se_crea_y_dice_por_que` · `commit_con_un_mensaje_que_parte_con_numeral` · `commit_en_el_idioma_elegido` |
+| R6 | met | `commit_con_archivos_de_mas_se_rechaza_salvo_la_excepcion` · `commit_cuenta_una_vez_un_archivo_renombrado` · `commit_y_subida_de_una_rama_huerfana_no_son_los_primeros` |
+| R7 | met | `commit_en_una_rama_protegida_se_rechaza` · `commit_protege_la_principal_que_dice_el_remoto` · `commit_de_un_repo_que_es_submodulo_del_workspace_usa_sus_reglas` |
+| R8 | met | `subida_detiene_y_nombra_lo_que_entro_sin_revisar` · `subida_a_una_rama_protegida_o_su_borrado_se_detiene` · `subida_no_revisa_lo_que_el_remoto_ya_tiene` · `subida_y_fila_leen_los_commits_sin_reemplazos` |
+| R9 | met | `git_suma_los_hooks_a_los_de_git_hooks` · `git_suma_los_hooks_a_los_de_un_hookspath_propio` · `commit_sigue_corriendo_el_hook_del_repo_y_si_falla_se_detiene` · `subida_pasa_por_el_hook_del_repo_y_si_falla_se_detiene` · `commit_y_subida_no_cambian_nada_del_repo` · a mano, con el programa y Git 2.54: lefthook, pre-commit, husky y Git LFS se instalan; en cada repo se rechazó un commit malo y pasó uno bueno sin firma, y el hook propio corrió en los tres que traen uno para el commit |
+| R10 | met | `reglas_marca_lo_hecho_aqui_y_no_lo_que_llego` · `reglas_la_fila_abre_la_lista_una_sola_vez` · `reglas_sin_nada_que_decir_la_fila_se_ve_como_siempre` |
+| R11 | met | `deshacer_commits_conserva_los_cambios_en_cada_repo` (también el foco en «Cancelar») · `deshacer_commits_no_toca_una_rama_que_cambio_y_dice_cual` · `deshacer_no_toca_un_repo_con_conflictos_sin_resolver` |
+| R12 | spec drift | Cumple cada caso: `reglas_externas_*`, `archivo_un_cambio_externo_queda_pendiente_y_siguen_las_anteriores`, `commit_siguen_las_aceptadas_aunque_cambie_el_archivo`. La última frase ya no vale siempre: si el archivo estaba mal escrito la primera vez que se abrió, hay que aceptar lo que venga después (`archivo_roto_al_abrir_por_primera_vez_pide_aceptar_lo_que_llegue`). Sin eso, un agente podía apagar las reglas al corregirlo |
+| R13 | met | `terminal_con_git_anterior_no_abre_un_agente_hasta_que_alcanza` · `terminal_con_git_anterior_se_abre_despues_del_aviso` · `terminal_avisa_al_activar_las_reglas_con_un_git_anterior` · `terminal_con_git_anterior_y_sin_reglas_todo_sigue_igual` |
+| E1 | met | `commit_de_un_merge_solo_responde_por_la_rama_y_la_firma` · `commit_corregido_de_un_merge_se_acepta` |
+| E2 | met | `commit_primero_de_un_repo_pasa_en_main_y_con_cualquier_cantidad` · `subida_a_un_remoto_vacio_permite_el_primer_commit_en_main` · `subida_de_un_repo_nuevo_con_varias_ramas_permite_su_primer_commit` |
+| E3 | met | `what_git_writes_for_a_revert_is_valid` |
+| E4 | met | `commit_fixup_se_puede_hacer` · `subida_de_una_firma_o_un_fixup_se_detiene` |
+| E5 | met | `commit_del_workspace_protege_su_principal_solo_si_se_activa` |
+| E6 | met | `commit_sin_mensaje_tras_quitar_la_firma` |
+| E7 | met | `reglas_dos_agentes_a_la_vez_lo_dicen_y_no_dejan_deshacer` |
+| E8 | met | `reglas_un_archivo_roto_muestra_su_linea_y_no_se_pisa` · `archivo_roto_no_cambia_lo_que_rige_ni_se_pisa` · `archivo_que_no_es_utf8_no_apaga_las_aceptadas` · `commit_con_las_reglas_rotas_sin_aceptadas_se_rechaza` |
+| E9 | met | `commit_no_se_puede_revisar_y_se_rechaza` · `commit_sin_el_programa_ni_el_archivo_se_rechaza_si_habia_reglas_aceptadas` |
+| E10 | met | `reglas_dice_lo_subido_lo_cubierto_la_rama_y_lo_que_no_pudo_leer` · `deshacer_commits_no_se_ofrece_para_el_primero_un_merge_ni_dos_ramas` · `deshacer_no_se_ofrece_si_el_clon_no_trae_la_rama` |
+| E11 | met | `commit_en_un_worktree_de_fuera_usa_las_reglas_del_repo` · `commit_en_un_submodulo_usa_las_reglas_del_repo` |
+| E12 | met | `tiempo_que_suman_las_reglas_a_un_commit`: 4,5 ms con Git solo y 24,8 ms con las reglas, 20,3 ms más |
+
+Coverage: UI (R2, R10–R13), CLI (R5–R8), configuración (R1, E8) · sensitive ground: none touched · keyboard R2 · focus R11 · contrast R2 · error announcement E8
+Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: ⏳ pending, corre al abrir el PR
+Attribution: no failure required attribution
+Tests removed: 1 — `attribution_and_unsaved_changes`, de la sección «Atribución» que R2 reemplaza; la cubren `reglas_una_atribucion_antigua_queda_igual` y `reglas_se_descartan`
+Clean-code sweep: 0 hits
+Shortcuts declared: none
+Dead-code sweep: 0 hits (todo lo `pub` nuevo de `src/` y las claves nuevas de `locales/` tienen quien los use) · Reuses y Duplicates del plan sin copias nuevas
+Excluded from inventory: none
+Docs: `docs/reglas-commits.md` ✅ · README y CHANGELOG ✅ · ejemplos corridos ✅
+Integration: not opened yet
+Data & delivery: none
+Success criteria: SC1 pending rollout check · SC2 pending, lo corre el usuario con su sesión de Claude Code
+Superseded: none
+Deferred: none
+Waived: none
+Gaps filed: none — lo que hallaron las dos revisiones se corrigió antes de este informe; R12 pide cambiar la spec, no el código
