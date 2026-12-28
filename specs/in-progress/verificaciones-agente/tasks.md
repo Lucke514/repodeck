@@ -111,80 +111,80 @@
 
 ## G1 — Cumplir E3 y E4 si otro agente trabaja en otro repo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: E3, E4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
 - **Do**: Contar solo a quienes trabajan en ese repo, como dice la spec. Si otro agente trabajaba en otra parte, el resultado vale, y al terminar su turno se verifica de nuevo solo si el repo cambió mientras trabajaba (R3).
 - **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; un comando que cambia archivos mientras otro agente trabaja en otro repo muestra su resultado al terminar; lo que un agente cambia en un repo ajeno durante una corrida se verifica cuando termina.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Se sigue solo a los agentes de ese repo, a los de todo el workspace y a los que ya lo cambiaron. Si un resultado se tomó mientras el contenido cambiaba y después otro agente resulta haberlo cambiado, se corre una sola vez más; si vuelve a pasar durante esa vuelta, queda sin darse por bueno y no corre solo.
 
 ## G2 — Volver a correr lo que se detuvo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R7
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
 - **Do**: Dejar pendiente el repo cuya corrida se detuvo porque el agente volvió a trabajar.
 - **Acceptance**: Una corrida pedida con «Verificar ahora» y detenida corre de nuevo al terminar, aunque el turno no cambie nada.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Lo detenido queda pendiente y conserva lo pedido con «Verificar ahora». `agente_dos_comparten_una_corrida` ahora espera esa corrida. Un repo que sale del workspace queda en la cola y recupera su estado al volver.
 
 ## G3 — No pisar una huella nueva con una vieja
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`
 - **Do**: Ignorar, para cada repo, la mirada que empezó antes que la ya anotada.
 - **Acceptance**: Una mirada inicial lenta de otro agente no quita «Verificado».
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada mirada lleva un número al partir.
 
 ## G4 — Ordenar sin romper los comentarios
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R1
 - **Files**: `src/core/checks.rs`
 - **Do**: Que un elemento nunca quede detrás de un comentario `//` en la misma línea.
 - **Acceptance**: Los tres formatos del informe se guardan en el orden pedido, con sus comentarios y sin repetir nada.
 - **Verify**: `cargo test --lib core::checks`
-- **Notes**: Regresión de `67d37ca`.
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Regresión de `67d37ca`. Si lo ordenado no se lee igual a lo pedido, se guarda con `sync_list`.
 
 ## G5 — Cubrir lo que ninguna prueba nota
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5, C7 · **Implements**: R4, R9, E5
 - **Files**: `tests/verificaciones.rs`, `tests/verificaciones/resultados.rs`
 - **Do**: Probar el estado en «Todos los agentes», el indicador que se mueve, el máximo de dos entre dos workspaces y el aviso de salida cortada.
 - **Acceptance**: Cada prueba falla al quitar lo que comprueba.
 - **Verify**: `cargo test --test verificaciones`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Cada prueba se comprobó rompiendo lo que cubre.
 
 ## G6 — Quitar la regla repetida
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R7
 - **Files**: `src/features/work/checks.rs`, `src/features/work/workbench.rs`
 - **Do**: Dejar en un solo lugar «otro agente lo espera» y la búsqueda del workspace de una sesión.
 - **Acceptance**: Cada regla está una vez; las pruebas pasan sin cambios.
 - **Verify**: `cargo test --test verificaciones`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Quedan `is_awaited` y `desk_of`. «Enviar al agente» y el cuadro de la conversación usan además una sola regla para lo que hay a medio escribir.
 
 ## G7 — Ajustar la guía y el plazo de la huella
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R3, E6
 - **Files**: `docs/verificaciones-agente.md`, `src/services/fingerprint.rs`
 - **Do**: Completar las razones del botón apagado. Que el reintento respete `limit`, o que el comentario diga lo que hace.
 - **Acceptance**: La guía y el comentario coinciden con el código.
 - **Verify**: `cargo test --test verificaciones huella`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. El reintento respeta `limit` (`Tools::run_until`). El mensaje para el agente solo se arma si hay algo enviado con que compararlo.
 
 ---
 

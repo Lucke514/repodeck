@@ -25,7 +25,7 @@ use hooks::Event;
 use status_line::StatusLine;
 
 pub use dialogue::Dialogue;
-pub use screen::{is_input_empty, typed};
+pub use screen::{Typed, input};
 
 /// Los pasos de los que Claude Code avisa.
 const EVENTS: [&str; 3] = ["UserPromptSubmit", "Stop", "PermissionRequest"];

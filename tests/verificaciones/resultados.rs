@@ -549,3 +549,38 @@ fn resultados_un_envio_que_git_no_dejo_pasar_se_puede_reintentar() {
     let all = arguments.join("\n");
     assert!(all.contains("Terminó con código 3"), "{all}");
 }
+
+#[test]
+fn resultados_en_todos_los_agentes_la_fila_dice_como_va_y_se_mueve_mientras_verifica() {
+    let mut ws = Agents::new(&["api"], &[("api", &[check("Pruebas", HANGS)])]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.pids();
+    click(&mut ws.harness, "Todos los agentes");
+    shows(&mut ws, "Verificando");
+    // El arco pide el cuadro siguiente para girar.
+    let turning = wait(|| {
+        ws.harness.step();
+        let output = ws.harness.output();
+        let asked = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        asked > Duration::ZERO && asked <= Duration::from_millis(33)
+    });
+    assert!(turning, "no se mueve");
+    ws.write("seguir", "");
+    ws.settled(0);
+    shows(&mut ws, "Verificado");
+}
+
+#[test]
+fn resultados_una_salida_larga_dice_que_se_corto() {
+    let long = check("Pruebas", "yes linea | head -c 400000; exit 3");
+    let mut ws = changed(&[long]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(
+        &mut ws.harness,
+        "La salida se cortó por larga: se muestra el final.",
+    );
+}
