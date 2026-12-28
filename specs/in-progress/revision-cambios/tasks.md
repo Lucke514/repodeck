@@ -6,18 +6,18 @@
 
 ## T1 — Los comentarios y el mensaje
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R7, E3, E6
 - **Files**: `src/core/comments.rs`, `src/core/quote.rs`, `src/core/checks.rs`, `locales/es.json`, `locales/en.json`
 - **Do**: El comentario, el seguimiento de su línea y el mensaje.
 - **Acceptance**: Cada cláusula de R7 sobre el mensaje, E3 y E6 tiene su prueba, también con texto que intenta cerrar el bloque o adjuntar un archivo.
 - **Verify**: `cargo test --lib core::`
-- **Notes**: —
+- **Notes**: «La línea cambió» se ve recién en T6; aquí va marcada en el comentario y en el mensaje.
 
 ## T2 — Leer los cambios de todos los repos
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R2, R3, E1, E2
 - **Files**: `src/services/changes_reader.rs`, `src/services/mod.rs`
@@ -28,25 +28,25 @@
 
 ## T3 — La fila «Cambios», la lista y el código
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R1, R2, R3, E7
 - **Files**: `src/features/work/review.rs`, `src/features/repo/detail/changes.rs`, `src/features/work/sidebar.rs`, `src/features/work/desk.rs`, `src/features/work/screen.rs`, `tests/revision.rs`
 - **Do**: Lo que muestra el tablero C1, sin comentar todavía.
 - **Acceptance**: Cada cláusula de R1, R2 y R3 tiene su prueba, y dibujar 20 repos y 500 archivos toma menos de 16 ms por cuadro.
 - **Verify**: `cargo test --test revision --test repo`
-- **Notes**: —
+- **Notes**: El cuadro completo con 20 repos y 500 archivos, en release: p95 menor que 1 ms.
 
 ## T4 — Comentar una línea
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R4, R5, R9, E3
 - **Files**: `src/features/work/review.rs`, `src/features/repo/detail/changes.rs`, `tests/revision.rs`, `tests/idiomas.rs`
 - **Do**: El cuadro del tablero C2 y los comentarios de C3.
 - **Acceptance**: Todo se hace con el teclado, y un texto a medias sobrevive al cambio de archivo.
 - **Verify**: `cargo test --test revision --test idiomas`
-- **Notes**: —
+- **Notes**: Cambiar y quitar un comentario está probado en `core`, sin dibujar (T6).
 
 ## T5 — Elegir el agente y enviar
 

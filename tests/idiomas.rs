@@ -188,6 +188,29 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
     assert_no_spanish(&harness);
 }
 
+#[test]
+fn the_uncommitted_changes_screen_is_translated() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    fs::write(root.join("beta/a"), "one\n").unwrap();
+    let mut harness = app(&Saved::with_language("en"), Some(root), SIZE);
+    click(&mut harness, "Changes. 4 files");
+    expect(&mut harness, "Uncommitted changes");
+    expect(&mut harness, "in 4 files across 2 repos");
+    click(&mut harness, "Comment on line 1: + one");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("fix");
+    harness.run_steps(3);
+    click(&mut harness, "Add comment");
+    expect(&mut harness, "a. +1 −0. 1 comment");
+    expect(&mut harness, "beta/a:1. fix");
+    assert_no_spanish(&harness);
+}
+
 /// Las pantallas de GitHub: en inglés no queda nada en español, y en la ventana más chica no se
 /// corta ningún botón.
 #[test]

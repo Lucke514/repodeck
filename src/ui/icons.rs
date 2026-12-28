@@ -44,6 +44,8 @@ pub enum Icon {
     Branch,
     Document,
     Terminal,
+    /// Lo que cambió sin commit.
+    Changes,
     /// Una carpeta, y una por crear.
     Folder,
     NewFolder,
@@ -118,6 +120,11 @@ impl Icon {
             Self::Terminal => &[
                 Line(&[(2.5, 4.0), (6.5, 8.0), (2.5, 12.0)]),
                 Line(&[(8.5, 12.0), (13.5, 12.0)]),
+            ],
+            Self::Changes => &[
+                Line(&[(8.0, 2.5), (8.0, 8.5)]),
+                Line(&[(5.0, 5.5), (11.0, 5.5)]),
+                Line(&[(5.0, 13.0), (11.0, 13.0)]),
             ],
             Self::Folder => &[Line(&FOLDER)],
             Self::NewFolder => &[

@@ -64,6 +64,17 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
     if menu_row(ui, document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
     }
+    let on = matches!(desk.view, View::Changes);
+    let count = desk.uncommitted_files();
+    let note = match count {
+        0 => String::new(),
+        count => i18n::count("repo.files", count),
+    };
+    let title = t!("review.nav");
+    let mark = |painter: &Painter, rect| Icon::Changes.paint_state(painter, rect);
+    if menu_row(ui, mark, &title, colors().strong, &note, on).clicked() {
+        actions.push(Action::View(ViewAction::ShowChanges));
+    }
     if desk.rules_changed {
         let title = t!("sidebar.rules_changed");
         let review = t!("panel.review");

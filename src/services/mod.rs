@@ -3,6 +3,7 @@
 pub mod accepted_checks;
 pub mod accepted_rules;
 pub mod agent;
+pub(crate) mod changes_reader;
 pub mod check_run;
 pub mod draft;
 pub(crate) mod draft_session;
