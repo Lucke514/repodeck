@@ -1199,6 +1199,8 @@
     "trust": "Responde aquí. Claude Code pide confiar en esta carpeta.",
     "only_there": "Responde aquí. Claude Code pregunta algo que solo se responde en su terminal.",
     "back": "Volver a la conversación",
+    "typed": "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviar esto.",
+    "see_terminal": "Ver la terminal",
     "earlier": "Ver lo anterior",
     "interrupted": "Interrumpiste a Claude",
     "read": "Leer",

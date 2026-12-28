@@ -1,8 +1,10 @@
 //! La conversación con un agente en bloques: lo que se pidió, lo que hizo y lo que pregunta. Lo mismo
 //! que muestra su terminal, que sigue corriendo y se puede ver cuando se quiera.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{
     self, Align, Color32, CornerRadius, Frame, Id, Key, Label, Layout, Margin, Modifiers, RichText,
@@ -26,6 +28,9 @@ const STEP: usize = 150;
 /// Las líneas de una salida o de un cambio que se ven sin pedir el resto.
 const SHORT: usize = 12;
 const SIDE: i8 = 20;
+/// Cuánto tiene que verse vacía la terminal para quitar el aviso: mientras se dibuja, la pantalla
+/// pasa por estados que no son.
+const SETTLED: Duration = Duration::from_millis(300);
 
 /// Cómo se está viendo la conversación de una sesión.
 #[derive(Default)]
@@ -34,6 +39,11 @@ pub struct Chat {
     is_terminal: bool,
     /// Se pasó a la terminal porque el agente pide algo ahí.
     was_moved: bool,
+    /// La persona fue a la terminal a ver lo que dejó a medio escribir.
+    is_visit: bool,
+    /// Lo que quiso enviar espera a que no haya nada escrito en la terminal: la última vez que se
+    /// vio algo ahí.
+    held: Option<Instant>,
     /// La persona volvió a la conversación sin responderlo.
     stays: bool,
     text: String,
@@ -55,7 +65,7 @@ pub struct Chat {
 impl Chat {
     /// Si se ve la terminal. En una mitad no se elige: se ve solo cuando hace falta.
     pub fn shows_terminal(&self, is_half: bool) -> bool {
-        self.is_terminal && (!is_half || self.was_moved)
+        self.is_terminal && (!is_half || self.was_moved || self.is_visit)
     }
 
     /// Lleva a la terminal cuando el agente pide algo ahí, y de vuelta cuando ya está.
@@ -74,33 +84,46 @@ impl Chat {
     fn show_terminal(&mut self, on: bool) {
         self.is_terminal = on;
         self.was_moved = false;
+        self.is_visit = false;
         self.stays = !on;
     }
 }
 
+fn names() -> [Cow<'static, str>; 2] {
+    [t!("chat.title"), t!("work.terminal")]
+}
+
+/// Lo que ocupa `views`.
+pub fn views_width(ui: &Ui) -> f32 {
+    let names = names();
+    style::segmented_width(ui, &[&names[0], &names[1]])
+}
+
 /// Elige entre la conversación y la terminal.
 pub fn views(ui: &mut Ui, chat: &mut Chat) {
-    let names = [t!("chat.title"), t!("work.terminal")];
+    let names = names();
     let current = usize::from(chat.is_terminal);
     if let Some(chosen) = style::segmented(ui, &[&names[0], &names[1]], Some(current), 28.0) {
         chat.show_terminal(chosen == 1);
     }
 }
 
-/// Por qué se está viendo la terminal, si el agente pide algo ahí.
-pub fn demand(ui: &mut Ui, session: &mut Session) {
+/// Por qué se está viendo la terminal, y cómo volver: el agente pide algo ahí o, en una mitad, la
+/// persona fue a ver lo que dejó escrito.
+pub fn demand(ui: &mut Ui, session: &mut Session, is_half: bool) {
     let id = session.id;
     let Some(agent) = session.agent() else {
         return;
     };
     let demand = agent.demand();
-    session.chat.settle(demand);
-    let Some(demand) = demand.filter(|_| session.chat.was_moved) else {
-        return;
-    };
-    let why = match demand {
-        Demand::Trust => t!("chat.trust"),
-        Demand::Other => t!("chat.only_there"),
+    let chat = &mut session.chat;
+    chat.settle(demand);
+    let why = match demand.filter(|_| chat.was_moved) {
+        Some(Demand::Trust) => t!("chat.trust"),
+        Some(Demand::Other) => t!("chat.only_there"),
+        // En una mitad no están las dos vistas para elegir.
+        None if chat.is_visit && is_half => t!("work.terminal"),
+        None => return,
     };
     let frame = Frame::new()
         .fill(colors().card)
@@ -602,8 +625,7 @@ enum Choice {
 
 /// Las opciones de lo que pregunta: su texto, su explicación y qué pasa al elegirla.
 fn choices(ask: &Ask) -> Vec<(String, String, Choice)> {
-    let plain =
-        |text: std::borrow::Cow<'_, str>, choice| (text.into_owned(), String::new(), choice);
+    let plain = |text: Cow<'_, str>, choice| (text.into_owned(), String::new(), choice);
     if let Some(question) = ask.question() {
         let options = question.options.iter().map(|(name, detail)| {
             let choice = match question.many {
@@ -829,12 +851,29 @@ fn request(
         Some(_) => t!("chat.hint_permission"),
         None => t!("chat.hint"),
     };
+    if let Some(seen) = chat.held {
+        if agent.has_typed() {
+            chat.held = Some(Instant::now());
+        } else if seen.elapsed() >= SETTLED {
+            chat.held = None;
+        }
+        ui.ctx().request_repaint_after(SETTLED);
+    }
+    if chat.held.is_some() {
+        held(ui, chat);
+    }
     field(ui, chat, scene, &hint);
 
     if sends && response.is_none() {
         let text = chat.text.trim().to_owned();
         response = match &options {
             None if text.is_empty() => None,
+            // Enviarlo borraría lo que hay escrito ahí.
+            None if agent.has_typed() => {
+                chat.held = Some(Instant::now());
+                ui.ctx().request_repaint();
+                None
+            }
             None => {
                 chat.text.clear();
                 if !agent.terminal.is_running() {
@@ -861,6 +900,26 @@ fn request(
     None
 }
 
+/// Por qué no se envió, y cómo ir a verlo.
+fn held(ui: &mut Ui, chat: &mut Chat) {
+    let see = t!("chat.see_terminal");
+    let room = style::width_of(ui, &[&see]);
+    let why = |ui: &mut Ui| {
+        ui.horizontal(|ui| {
+            style::warning_icon(ui);
+            ui.add(Label::new(style::strong(t!("chat.typed"))).wrap());
+        });
+    };
+    let clicked = style::entry(ui, room, why, |ui| {
+        style::secondary(ui, see.clone()).clicked()
+    });
+    if clicked {
+        chat.show_terminal(true);
+        chat.is_visit = true;
+    }
+    ui.add_space(2.0);
+}
+
 /// Un número escrito, si hay una opción con él.
 fn digit(ui: &Ui, count: usize) -> Option<usize> {
     ui.input_mut(|input| {
@@ -879,6 +938,15 @@ fn digit(ui: &Ui, count: usize) -> Option<usize> {
 }
 
 fn chip(ui: &mut Ui, text: &str) {
+    // Lo que no cabe junto al anterior va debajo; solo en su propia fila se corta.
+    let font = egui::FontId::monospace(12.0);
+    let width = style::line(ui, text, font, colors().text, f32::INFINITY)
+        .size()
+        .x;
+    if width + 14.0 > ui.available_size_before_wrap().x && ui.cursor().left() > ui.max_rect().left()
+    {
+        ui.end_row();
+    }
     Frame::new()
         .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(4)

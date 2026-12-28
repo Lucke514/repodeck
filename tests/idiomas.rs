@@ -570,10 +570,23 @@ fn the_agent_header_fits_at_the_minimum_size() {
     setup.arguments(&mut harness, "api", 1);
     harness.set_size(MIN_SIZE.into());
     assert_header_fits(&mut harness, "recién abierto");
-    let data = r#"{"model":{"id":"claude-opus-5-6","display_name":"Opus 5.6"},"effort":{"level":"high"},"context_window":{"used_percentage":42}}"#;
-    setup.order("api", &format!("datos {data}"));
-    expect(&mut harness, "42%");
-    assert_header_fits(&mut harness, "con contexto");
+    let models = [
+        ("Opus 5.6", "high"),
+        ("Opus 5.6", "xhigh"),
+        ("Opus 5.6 (1M context)", "xhigh"),
+        ("us.anthropic.claude-opus-5-6-v1:0", "high"),
+    ];
+    for (index, (model, effort)) in models.into_iter().enumerate() {
+        let used = 40 + index;
+        let data = serde_json::json!({
+            "model": {"id": "claude-opus-5-6", "display_name": model},
+            "effort": {"level": effort},
+            "context_window": {"used_percentage": used},
+        });
+        setup.order("api", &format!("datos {data}"));
+        expect(&mut harness, &format!("{used}%"));
+        assert_header_fits(&mut harness, model);
+    }
 }
 
 #[test]
