@@ -71,6 +71,7 @@ fn several_agents() {
     shot(&mut screen, "TallerPerfil", "Organizaciones");
     click(&mut screen, "@ana");
     click(&mut screen, "Todos los agentes, 2 agentes te esperan");
+    click(&mut screen, "Ver todos los agentes");
     shot(&mut screen, "TallerAgentes", "Te esperan");
     click(&mut screen, "mi-workspace, 2 agentes te esperan");
     click(&mut screen, "Modelo Opus 5.6");
@@ -235,6 +236,7 @@ fn commits_that_break_the_rules() {
     click(&mut screen, "Refrescar");
     shot(&mut screen, "ReglasAvisos", "Las reglas cambiaron");
     click_part(&mut screen, "Todos los agentes");
+    click(&mut screen, "Ver todos los agentes");
     shot(
         &mut screen,
         "ReglasAvisoAgente",

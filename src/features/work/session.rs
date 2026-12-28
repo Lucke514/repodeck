@@ -127,6 +127,11 @@ impl Session {
         self.activity
     }
 
+    /// Cuántos segundos lleva así.
+    pub fn seconds(&self) -> u64 {
+        self.since.elapsed().as_secs()
+    }
+
     pub fn waits(&self) -> bool {
         matches!(self.activity, Activity::Waiting(_))
     }

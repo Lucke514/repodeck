@@ -188,6 +188,26 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
     assert_no_spanish(&harness);
 }
 
+#[test]
+fn the_tray_of_waiting_agents_is_translated() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&Saved::with_language("en"), &root);
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    harness.run_steps(3);
+    harness.get_all_by_label("Start").last().unwrap().click();
+    harness.run_steps(3);
+    // Trabaja en todo el workspace: su carpeta es esa.
+    setup.order("ws", "permiso");
+    click(&mut harness, "All agents, 1 agent is waiting for you");
+    for label in ["Waiting for you", "Go, Claude", "View all agents"] {
+        expect(&mut harness, label);
+    }
+    assert_no_spanish(&harness);
+}
+
 /// Las pantallas de GitHub: en inglés no queda nada en español, y en la ventana más chica no se
 /// corta ningún botón.
 #[test]

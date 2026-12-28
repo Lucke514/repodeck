@@ -6,14 +6,14 @@
 
 ## T1 — La bandeja de los que esperan
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R6, R8, E7
 - **Files**: `src/features/work/tray.rs`, `src/features/work/tabs.rs`, `locales/es.json`, `locales/en.json`, `tests/avisos.rs`
 - **Do**: La bandeja de A2.
 - **Acceptance**: Cada cláusula de R6 y E7 tiene su prueba.
 - **Verify**: `cargo test --test avisos`
-- **Notes**: —
+- **Notes**: `src/features/work/tray.rs`. Un clic fuera la cierra y también actúa sobre lo de abajo, como los demás menús de la app. Clean-code: none · close calls: none
 
 ## T2 — Mostrar, reemplazar y retirar notificaciones
 

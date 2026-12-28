@@ -1354,7 +1354,8 @@
     "ended": "Terminaron",
     "nobody_waits": "Ningún agente te espera",
     "none": "No hay agentes abiertos.",
-    "go": "Ir"
+    "go": "Ir",
+    "see_all": "Ver todos los agentes"
   },
   "profile": {
     "title": "Tu perfil de GitHub",

@@ -1354,7 +1354,8 @@
     "ended": "Finished",
     "nobody_waits": "No agent is waiting for you",
     "none": "No agents open.",
-    "go": "Go"
+    "go": "Go",
+    "see_all": "View all agents"
   },
   "profile": {
     "title": "Your GitHub profile",
