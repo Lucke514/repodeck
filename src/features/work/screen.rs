@@ -204,6 +204,7 @@ fn show_panel(
     };
     let mut host = panel::Host {
         tools: &environment.tools,
+        guard: &environment.guard,
         repos: &repos,
         reviewed,
     };
@@ -229,6 +230,9 @@ fn show_panel(
         }
         Some(panel::Request::Edit(path)) => {
             actions.push(Action::View(ViewAction::EditFile(path)));
+        }
+        Some(panel::Request::Assistant) => {
+            actions.push(Action::Agent(AgentAction::Assistant));
         }
         Some(panel::Request::Run { label, argv }) => {
             actions.push(Action::Agent(AgentAction::Run { label, argv }));

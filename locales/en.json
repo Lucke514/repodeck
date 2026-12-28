@@ -424,6 +424,18 @@
     "shell": "Couldn't use your shell: %{err}",
     "how_to": "Get it at %{url}"
   },
+  "git_gate": {
+    "title_agent": "Update Git to open an agent",
+    "title_script": "Update Git to run the script",
+    "title_terminal": "Update Git to use the rules",
+    "detail": "This workspace's rules need it.",
+    "detail_agent": "This workspace's rules need it. Scripts can't run either.",
+    "version": "You have version %{found} and %{needed} is needed",
+    "unknown_version": "Your version couldn't be read, and %{needed} is needed",
+    "linux": "It depends on your distribution.",
+    "terminal_note": "You can update from a terminal. The rules don't apply there.",
+    "open_terminal": "Open a terminal"
+  },
   "github": {
     "connect": "Connect GitHub",
     "retry": "Try again",

@@ -424,6 +424,18 @@
     "shell": "No se pudo usar tu shell: %{err}",
     "how_to": "Se instala desde %{url}"
   },
+  "git_gate": {
+    "title_agent": "Actualiza Git para abrir un agente",
+    "title_script": "Actualiza Git para correr el script",
+    "title_terminal": "Actualiza Git para usar las reglas",
+    "detail": "Las reglas de este workspace lo necesitan.",
+    "detail_agent": "Las reglas de este workspace lo necesitan. Tampoco se pueden correr scripts.",
+    "version": "Tienes la versión %{found} y hace falta la %{needed}",
+    "unknown_version": "No se pudo leer tu versión y hace falta la %{needed}",
+    "linux": "Depende de tu distribución.",
+    "terminal_note": "Puedes actualizar desde una terminal. Ahí las reglas no rigen.",
+    "open_terminal": "Abrir una terminal"
+  },
   "github": {
     "connect": "Conectar con GitHub",
     "retry": "Reintentar",

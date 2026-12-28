@@ -24,7 +24,12 @@ impl App {
         self.bench.error = None;
         self.banner = None;
         self.recents.remember(&workspace.root);
+        // Desde aquí, un cambio de las reglas hay que aceptarlo.
+        let noted = self.environment.guard.accepted().open(&workspace.root);
         self.bench.show_workspace(ctx, workspace);
+        if let Err(err) = noted {
+            self.bench.say(err);
+        }
     }
 
     /// Pide una carpeta. La ventana parte en la de los workspaces, o en la que se diga.
