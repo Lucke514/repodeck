@@ -15,7 +15,7 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 ## Current state
 
 - **Architecture**: capas `app → features → ui → services → core`, comprobadas por `tests/arquitectura.rs`. `docs/arquitectura.md` → «Dónde va un agente nuevo» dice dónde va cada parte.
-- **In flight**: ramas remotas revisadas el 2026-12-28. `feat/verificaciones-agente` sigue en curso en otra sesión y cambia archivos que esta función también toca: `src/services/agent/mod.rs`, `src/services/guard.rs`, `src/services/tools.rs`, `src/services/terminal/mod.rs`, `src/features/work/{agent,desk,overview,session,sidebar,workbench}.rs`, `src/app/mod.rs` y `locales/`. El código parte cuando esa rama esté en `main`. T1, T2 y T3 no tocan `src/` y pueden ir antes.
+- **In flight**: ramas remotas revisadas el 2026-12-28. `feat/verificaciones-agente` sigue en curso en otra sesión y cambia archivos que esta función también toca: `src/services/agent/mod.rs`, `src/services/guard.rs`, `src/services/tools.rs`, `src/services/terminal/mod.rs`, `src/features/work/{agent,desk,overview,session,sidebar,workbench}.rs`, `src/app/mod.rs` y `locales/`. El código avanza en paralelo, sobre esa rama y sin editarla.
 - `src/core/provider.rs` — `Provider` tiene una sola variante. Sumar otra hace que el compilador señale cada `match`.
 - `src/core/conversations.rs`, `src/services/storage/conversations.rs` — la lista se lee completa o no se lee; un agente desconocido la vacía y al guardar se borra.
 - `src/services/agent/mod.rs` — `Session` ya es común y `Link` separa lo propio de cada programa. Supone que el identificador se conoce al abrir.
@@ -29,15 +29,15 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 
 | Gate | Command | Where | Baseline |
 |---|---|---|---|
-| Tests | `cargo test --config .github/pruebas.toml --locked --no-fail-fast` | `here` | not measured — se mide al empezar, sobre la base definitiva |
-| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | not measured — se mide al empezar |
-| Format | `cargo fmt --check` | `here` | not measured — se mide al empezar |
-| Types | `cargo check --locked --workspace` | `here` | not measured — se mide al empezar |
+| Tests | `cargo test --config .github/pruebas.toml --locked --no-fail-fast` | `here` | en verde, 2026-12-28: 612 pasan y 0 fallan, con Git 2.56.1 |
+| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | en verde, 2026-12-28: 0 avisos |
+| Format | `cargo fmt --check` | `here` | en verde, 2026-12-28 |
+| Types | `cargo check --locked --workspace` | `here` | en verde, 2026-12-28 |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `main` @ se anota al empezar, con `feat/verificaciones-agente` ya fusionada — rama propia `feat/codex-antigravity`.
+**Base**: `feat/verificaciones-agente` @ `b675a4b` — rama propia `feat/codex-antigravity`, que suma los cambios de esa rama a medida que avanza.
 
-**Integration**: un PR a `main`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA. Un solo PR, para que no se publique una versión que ofrezca un agente a medias.
+**Integration**: un PR a `main`, después del de `feat/verificaciones-agente`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA. Un solo PR, para que no se publique una versión que ofrezca un agente a medias.
 
 **Task span**: — a task is claimed for at most 7 days
 
@@ -162,4 +162,4 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 | `codex debug models` cambia o falta | Queda «El de siempre», que usa lo que la persona tiene en Codex |
 | La persona ya define variables en su configuración de Codex | Comprobado en T1: definidas una por una, las suyas se conservan |
 | Dos sesiones de Codex abiertas a la vez en el mismo repo | El identificador sale del título de cada terminal; el nombre del archivo solo lo completa |
-| `feat/verificaciones-agente` tarda en llegar a `main` | T1, T2 y T3 no dependen de ella; el resto espera, para no resolver dos veces los mismos conflictos |
+| `feat/verificaciones-agente` tarda en llegar a `main` | El código avanza sobre esa rama, y se suman sus cambios al terminar cada grupo de tareas |
