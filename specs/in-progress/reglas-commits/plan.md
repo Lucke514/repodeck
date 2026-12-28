@@ -3,7 +3,7 @@
 # Plan: Reglas de commits
 
 > Spec: [spec.md](./spec.md)
-> Status: in-review
+> Status: approved
 > Last updated: 2026-12-28
 
 ## Approach
@@ -27,13 +27,13 @@ Las variables van siempre, haya reglas o no: así, activarlas rige también en l
 
 | Gate | Command | Where | Baseline |
 |---|---|---|---|
-| Tests | `cargo test --config .github/pruebas.toml --locked` | `here` | se mide al empezar la fase 5 |
-| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | se mide al empezar la fase 5 |
-| Format | `cargo fmt --check` | `here` | se mide al empezar la fase 5 |
-| Types | `cargo check --locked --workspace` | `here` | se mide al empezar la fase 5 |
+| Tests | `cargo test --config .github/pruebas.toml --locked` | `here` | 324 pasan, 0 fallan, 71 ignoradas (Git 2.54) |
+| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | 0 avisos |
+| Format | `cargo fmt --check` | `here` | 0 archivos por formatear |
+| Types | `cargo check --locked --workspace` | `here` | 0 errores |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `main` @ se anota al empezar la fase 5 — rama propia de la función.
+**Base**: `main` @ `6e22835` — rama propia de la función, `feat/reglas-commits`.
 
 **Integration**: un PR a `main`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA.
 
@@ -125,7 +125,7 @@ Las variables van siempre, haya reglas o no: así, activarlas rige también en l
 
 | Risk | Mitigation |
 |---|---|
-| Las máquinas de GitHub o el computador de quien colabora traen un Git anterior a 2.54 | La primera tarea lo comprueba. Las pruebas que lo necesitan fallan con un mensaje claro: no se omiten |
+| El computador de quien colabora trae un Git anterior a 2.54 | Las máquinas de GitHub ya traen 2.55 o más nuevo (revisado el 2026-12-28). Las pruebas que lo necesitan fallan con un mensaje claro: no se omiten |
 | Un agente llama a otro Git del computador, más viejo que el de la terminal | Ese commit no pasa por el hook, pero C6 lo muestra. Queda escrito en la documentación |
 | `commit --amend` no le dice al hook cuántos archivos tendrá el commit final | La subida cuenta los del commit ya hecho |
 | Una firma nueva de un agente no se reconoce | Las firmas están en una sola lista con pruebas; sumar una es una línea |
