@@ -46,6 +46,11 @@ pub enum State {
 }
 
 impl State {
+    /// Hay alguna regla que cumplir, o no se puede saber cuáles son.
+    pub fn has_rules(&self) -> bool {
+        self.in_force() != Ok(Rules::default())
+    }
+
     /// Las que hay que cumplir, o el error que no deja saberlo.
     pub fn in_force(&self) -> Result<Rules, Mistake> {
         match self {
@@ -103,7 +108,8 @@ impl AcceptedRules {
                 } else if file.is_none() && text.is_none() {
                     State::Absent
                 } else {
-                    State::InForce(accepted)
+                    // Significan lo mismo: valen las del archivo, con su orden.
+                    State::InForce(new)
                 }
             }
         };
