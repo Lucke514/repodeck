@@ -13,6 +13,13 @@ pub fn name(response: &Response, role: Role, name: &str) {
     response.widget_info(|| WidgetInfo::labeled(role, response.enabled(), name));
 }
 
+/// Lo mismo para un campo de texto, que así conserva lo que dice su valor.
+pub fn field_name(ui: &Ui, response: &Response, name: &str) {
+    ui.ctx().accesskit_node_builder(response.id, |node| {
+        node.set_label(name);
+    });
+}
+
 /// Marca el control que tiene el foco del teclado, y lo trae a la vista al recibirlo.
 pub fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
     if response.gained_focus() {
@@ -52,13 +59,16 @@ pub fn error_icon(ui: &mut Ui) {
 /// «Atención», para poner antes de un texto.
 pub fn warning_icon(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+    warning(ui.painter(), rect);
+}
+
+pub fn warning(painter: &egui::Painter, rect: Rect) {
     let at = |x: f32, y: f32| rect.center() + vec2(x, y);
     let stroke = Stroke::new(1.5, colors().warn);
     let triangle = vec![at(0.0, -5.5), at(6.0, 5.0), at(-6.0, 5.0)];
-    ui.painter().add(egui::Shape::closed_line(triangle, stroke));
-    ui.painter()
-        .line_segment([at(0.0, -1.5), at(0.0, 1.0)], stroke);
-    ui.painter().circle_filled(at(0.0, 3.0), 0.9, colors().warn);
+    painter.add(egui::Shape::closed_line(triangle, stroke));
+    painter.line_segment([at(0.0, -1.5), at(0.0, 1.0)], stroke);
+    painter.circle_filled(at(0.0, 3.0), 0.9, colors().warn);
 }
 
 /// Un punto de color, a la altura de la primera línea de un texto.

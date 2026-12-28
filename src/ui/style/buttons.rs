@@ -1,8 +1,9 @@
 //! Botones.
 
+use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Button, Color32, Key, Layout, Popup, Rect, Response, RichText, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Button, Color32, FontId, Key, Layout, Painter, Popup, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{ICON, RADIUS, check, focus_ring, font_of, line, strong};
@@ -172,6 +173,13 @@ pub fn check_button(ui: &mut Ui, on: bool, text: &str) -> Response {
     painter.rect_stroke(rect.shrink(0.5), RADIUS, border, StrokeKind::Middle);
     let center = pos2(rect.left() + 12.0 + ICON / 2.0, rect.center().y);
     let mark = Rect::from_center_size(center, Vec2::splat(ICON));
+    check_box(painter, mark, on);
+    let at = pos2(mark.right() + 8.0, rect.center().y - text.size().y / 2.0);
+    painter.galley(at, text, colors().strong);
+    response
+}
+
+fn check_box(painter: &Painter, mark: Rect, on: bool) {
     if on {
         painter.rect_filled(mark, 3.0, colors().accent);
         check(painter, mark, colors().on_accent);
@@ -179,9 +187,48 @@ pub fn check_button(ui: &mut Ui, on: bool, text: &str) -> Response {
         let line = Stroke::new(1.0, colors().control_line);
         painter.rect_stroke(mark.shrink(0.5), 3.0, line, StrokeKind::Middle);
     }
+}
+
+/// Una casilla con su texto, que puede traer letra de ancho fijo.
+pub fn checkbox(ui: &mut Ui, on: bool, mut label: LayoutJob) -> Response {
+    label.wrap.max_width = (ui.available_width() - ICON - 8.0).max(0.0);
+    let name = label.text.clone();
+    let text = ui.fonts_mut(|fonts| fonts.layout_job(label));
+    let size = vec2(ICON + 8.0 + text.size().x, text.size().y.max(24.0));
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::selected(Role::CheckBox, true, on, name.clone()));
+    let center = pos2(rect.left() + ICON / 2.0, rect.center().y);
+    let mark = Rect::from_center_size(center, Vec2::splat(ICON));
+    check_box(ui.painter(), mark, on);
     let at = pos2(mark.right() + 8.0, rect.center().y - text.size().y / 2.0);
-    painter.galley(at, text, colors().strong);
+    ui.painter().galley(at, text, colors().strong);
+    focus_ring(ui, rect.expand(3.0), &response);
     response
+}
+
+/// Un valor de una lista, con su botón para quitarlo. `label` dice qué quita. Devuelve si se pulsó.
+pub fn chip(ui: &mut Ui, text: &str, label: &str) -> bool {
+    const BUTTON: f32 = 24.0;
+    let font = FontId::monospace(13.0);
+    let text = line(ui, text, font, colors().strong, f32::INFINITY);
+    // Se reserva entero, para que una fila de estos pueda partir.
+    let size = vec2(10.0 + text.size().x + 2.0 + BUTTON + 2.0, 30.0);
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let border = Stroke::new(1.0, colors().line);
+    ui.painter()
+        .rect(rect, RADIUS, colors().card, border, StrokeKind::Inside);
+    let at = pos2(rect.left() + 10.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, colors().strong);
+    let center = pos2(rect.right() - 2.0 - BUTTON / 2.0, rect.center().y);
+    let place = Rect::from_center_size(center, Vec2::splat(BUTTON));
+    let response = ui.interact(place, ui.scope_id().with(label), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(place, RADIUS, colors().button);
+    }
+    focus_ring(ui, place, &response);
+    Icon::Close.paint(ui.painter(), place, colors().text);
+    response.on_hover_text(label).clicked()
 }
 
 /// Cómo se ve un botón de todo el ancho.

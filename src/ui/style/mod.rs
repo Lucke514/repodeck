@@ -13,8 +13,8 @@ use eframe::egui::{self, Context, CornerRadius, FontId, Ui, vec2};
 use crate::ui::theme::{self, Theme};
 
 pub use buttons::{
-    MORE, back, buttons, check_button, compact, danger, github, icon_button, more, primary, quiet,
-    secondary, selector, small, tab, way, wide, width_of,
+    MORE, back, buttons, check_button, checkbox, chip, compact, danger, github, icon_button, more,
+    primary, quiet, secondary, selector, small, tab, way, wide, width_of,
 };
 pub use containers::{Row, beside, blank, card, entry, modal, notice, rule, rule_across, trailing};
 pub use files::{code_block, diff_lines, diff_view, draft_view, file_view, markdown, marked_file};
@@ -23,7 +23,8 @@ pub use inputs::{
     small_choices, switch,
 };
 pub use marks::{
-    avatar, check, check_icon, counter, dot, error_icon, focus_ring, name, warning_icon,
+    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, warning,
+    warning_icon,
 };
 pub use text::{brief, code, heading, line, message, strong, title};
 
