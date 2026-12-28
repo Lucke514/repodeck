@@ -4,6 +4,7 @@ mod comun;
 #[path = "comun/textos.rs"]
 mod textos;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -15,7 +16,10 @@ use repodeck::app::App;
 use repodeck::services::accepted_rules::AcceptedRules;
 
 use comun::github::Computer;
-use comun::{Saved, app, app_with, click, contents, expect, git, has, on_screen, origin};
+use comun::taller::Setup;
+use comun::{
+    Saved, app, app_with, click, contents, expect, git, has, on_screen, origin, start_agent,
+};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 const MIN_SIZE: [f32; 2] = [760.0, 460.0];
@@ -503,6 +507,73 @@ fn buttons_fit_at_the_minimum_size() {
             &own(&harness, &["confirm.cancel", "new_agent.start"]),
         );
     }
+}
+
+/// Los controles de la fila de ajustes del agente a la vista.
+fn header(harness: &Harness<'_, App>, texts: &BTreeMap<String, String>) -> Vec<(String, Rect)> {
+    let settings = [
+        "settings.model",
+        "settings.effort_title",
+        "settings.mode_title",
+    ];
+    let settings = settings.map(|key| format!("{} ", texts[key]));
+    let views = ["chat.title", "work.terminal"].map(|key| texts[key].clone());
+    harness
+        .root()
+        .children_recursive()
+        .filter_map(|node| {
+            let kit = node.accesskit_node();
+            let text = kit.label()?;
+            let is_control = match kit.role() {
+                Role::Button => settings.iter().any(|name| text.starts_with(name)),
+                Role::RadioButton => views.contains(&text),
+                _ => false,
+            };
+            is_control.then(|| (text, node.rect()))
+        })
+        .collect()
+}
+
+/// Que las filas de controles del encabezado no se toquen, en cada idioma.
+fn assert_header_fits(harness: &mut Harness<'_, App>, state: &str) {
+    /// El borde del selector de vista, que rodea sus dos opciones.
+    const BORDER: f32 = 3.0;
+    let window = Rect::from_min_size(pos2(0.0, 0.0), MIN_SIZE.into());
+    for (code, texts) in textos::all() {
+        rust_i18n::set_locale(&code);
+        harness.run_steps(4);
+        let state = format!("{code}, {state}");
+        let seen = header(harness, &texts);
+        assert_eq!(seen.len(), 5, "{state}: {seen:?}");
+        assert_buttons_fit(&state, window, &seen);
+        let (settings, views) = seen.split_at(3);
+        for (setting, above) in settings {
+            for (view, below) in views {
+                let below = below.expand(BORDER);
+                let apart = (below.left() - above.right()).max(below.top() - above.bottom());
+                assert!(
+                    apart >= 7.5,
+                    "{state}: «{view}» queda a {apart} de «{setting}»"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_agent_header_fits_at_the_minimum_size() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    harness.set_size(MIN_SIZE.into());
+    assert_header_fits(&mut harness, "recién abierto");
+    let data = r#"{"model":{"id":"claude-opus-5-6","display_name":"Opus 5.6"},"effort":{"level":"high"},"context_window":{"used_percentage":42}}"#;
+    setup.order("api", &format!("datos {data}"));
+    expect(&mut harness, "42%");
+    assert_header_fits(&mut harness, "con contexto");
 }
 
 #[test]
