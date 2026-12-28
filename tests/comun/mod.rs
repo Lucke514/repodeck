@@ -4,6 +4,8 @@
 pub mod github;
 pub mod inicio;
 pub mod repos;
+pub mod studio;
+pub mod taller;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
