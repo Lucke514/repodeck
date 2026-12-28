@@ -51,6 +51,10 @@ pub enum AgentAction {
         start: Start,
     },
     StartShell(PathBuf),
+    /// La terminal del aviso de un Git anterior, que se abre sin volver a avisar.
+    UpdateShell(PathBuf),
+    /// El asistente que redacta borradores, en el panel a la vista.
+    Assistant,
     /// Un comando del script del workspace.
     Script(&'static str),
     /// Otro programa del workspace, con su nombre y sus argumentos.

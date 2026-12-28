@@ -28,6 +28,7 @@ use crate::core::claude_settings::EditError;
 use crate::core::scripts::{Reviewed, mark_reviewed};
 use crate::core::settings_files::Files;
 use crate::services::draft::Goal;
+use crate::services::guard::Guard;
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -103,11 +104,14 @@ pub enum Request {
     },
     /// Una sesión de Claude en la raíz, con este pedido escrito y sin enviar.
     Claude(String),
+    /// El asistente quiere abrirse en un workspace con reglas: avisa con `allow_assistant`.
+    Assistant,
 }
 
 /// Lo que el panel toma de la app.
 pub struct Host<'a> {
     pub tools: &'a Tools,
+    pub guard: &'a Guard,
     /// Los repos del workspace, por su carpeta.
     pub repos: &'a [String],
     /// Qué scripts revisó la persona en este computador.
@@ -118,6 +122,8 @@ pub struct Host<'a> {
 struct Cx<'a> {
     root: &'a Path,
     tools: &'a Tools,
+    guard: &'a Guard,
+    assistant: &'a mut Assistant,
     repos: &'a [String],
     reviewed: &'a mut Reviewed,
     request: &'a mut Option<Request>,
@@ -146,6 +152,40 @@ impl Cx<'_> {
     fn wrote(&mut self, script: &Path, code: &str) {
         mark_reviewed(self.reviewed, script, code);
         *self.note = Some(Note::saved(""));
+    }
+}
+
+/// Lo que el asistente iba a abrir.
+enum Held {
+    /// Una conversación nueva, con este pedido.
+    Start(String),
+    /// La que se cerró, con algo más que pedirle si lo hay.
+    Retry(Option<String>),
+    /// Las sugerencias: cómo se muestra el pedido, y el pedido.
+    Suggest { asked: String, prompt: String },
+}
+
+/// Con reglas, el asistente espera a que la app revise Git.
+#[derive(Default)]
+struct Assistant {
+    held: Option<Held>,
+    allowed: bool,
+}
+
+impl Cx<'_> {
+    /// Recibe lo que la persona acaba de pedir, si pidió algo, y responde lo que ya se puede abrir.
+    fn assist(&mut self, asked: Option<Held>) -> Option<Held> {
+        if let Some(asked) = asked {
+            if !self.guard.has_rules(self.root) {
+                return Some(asked);
+            }
+            self.assistant.held = Some(asked);
+            self.assistant.allowed = false;
+            *self.request = Some(Request::Assistant);
+        } else if std::mem::take(&mut self.assistant.allowed) {
+            return self.assistant.held.take();
+        }
+        None
     }
 }
 
@@ -195,6 +235,7 @@ pub struct Panel {
     sdd: SddSection,
     suggestions: Suggestions,
     studio: Option<Studio>,
+    assistant: Assistant,
     note: Option<Note>,
     /// Lo que un ajuste tiene ahora en disco, cuando cambió lo mismo que se editó.
     conflict: Option<Option<Value>>,
@@ -230,6 +271,7 @@ impl Panel {
             sdd: SddSection::default(),
             suggestions: Suggestions::default(),
             studio: None,
+            assistant: Assistant::default(),
             note: None,
             conflict: None,
             leaving: false,
@@ -241,6 +283,11 @@ impl Panel {
         panel.reload_settings();
         panel.refresh();
         panel
+    }
+
+    /// El asistente ya se puede abrir.
+    pub fn allow_assistant(&mut self) {
+        self.assistant.allowed = true;
     }
 
     /// Lo que la persona eligió después de pedir una carpeta o un archivo.
@@ -446,6 +493,8 @@ impl Panel {
         let mut cx = Cx {
             root: &self.root,
             tools: host.tools,
+            guard: host.guard,
+            assistant: &mut self.assistant,
             repos: host.repos,
             reviewed: host.reviewed,
             request,
@@ -569,6 +618,8 @@ impl Panel {
                 let mut cx = Cx {
                     root: &self.root,
                     tools: host.tools,
+                    guard: host.guard,
+                    assistant: &mut self.assistant,
                     repos: host.repos,
                     reviewed: host.reviewed,
                     request,
@@ -584,6 +635,8 @@ impl Panel {
                 let mut cx = Cx {
                     root: &self.root,
                     tools: host.tools,
+                    guard: host.guard,
+                    assistant: &mut self.assistant,
                     repos: host.repos,
                     reviewed: host.reviewed,
                     request,
