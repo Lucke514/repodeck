@@ -2,7 +2,7 @@
 
 # Spec: Codex y Antigravity
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these: el contenido de la spec · lo que toca el inicio de sesión de cada agente (R3)
 > Tracking: — this project tracks work in the repo only
@@ -123,6 +123,8 @@ Desde RepoDeck se puede trabajar con Codex y Antigravity igual que con Claude Co
 - 2026-12-28 El `CLAUDE.md` del workspace no se les pasa por ahora, y la app lo avisa (respuesta del usuario) — because no se comprobó cómo hacerlo en Antigravity sin escribir en los repos.
 - 2026-12-28 RepoDeck se puede usar sin Claude Code, con al menos uno de los tres agentes (respuesta del usuario) — because, si no, quien solo paga otro agente no pasa de la bienvenida.
 - 2026-12-28 Si el que tocaría recomendar no está listo, se sigue con el siguiente del mismo orden, y sin Claude Code, con Codex y después Antigravity — because la recomendación siempre tiene que servir para empezar.
+- 2026-12-28 La spec queda aprobada (respuesta del usuario). El plan y las tareas se muestran antes de programar.
+- 2026-12-28 Comprobado, modelos (R2) — `codex debug models` entrega los modelos de Codex y los esfuerzos de cada uno, también sin sesión iniciada (corrido con Codex 0.180.0). `agy models` lista los de Antigravity según <https://antigravity.google/docs/cli/reference/>.
 
 ## Open questions
 
