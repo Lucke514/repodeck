@@ -1,9 +1,10 @@
-//! La huella del contenido de un repo: el árbol de Git de todo lo que no se ignora. Da lo mismo
-//! antes y después de hacer commit. Se calcula con un índice y unos objetos en una carpeta
-//! temporal, así que el repo no cambia.
+//! La huella del contenido de un repo: el árbol de Git de todo lo que no se ignora, más la huella
+//! de cada repo que tenga dentro. Da lo mismo antes y después de hacer commit. Se calcula con un
+//! índice y unos objetos en una carpeta temporal, así que el repo no cambia.
 
+use std::collections::BTreeSet;
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
@@ -29,13 +30,16 @@ const INERT: [&str; 3] = [
     "core.splitIndex=false",
 ];
 
-/// La huella del repo en `path`, en no más de `limit`. `None` si no se puede saber: el repo cuenta
-/// como cambiado.
+/// La huella del repo en `path`, en no más de `limit`. `None` si no se puede saber, también la de
+/// un repo que tenga dentro: el repo cuenta como cambiado.
 pub fn read(path: &Path, limit: Duration) -> Option<String> {
+    read_until(path, Instant::now() + limit)
+}
+
+fn read_until(path: &Path, deadline: Instant) -> Option<String> {
     if !path.join(".git").exists() {
         return None;
     }
-    let deadline = Instant::now() + limit;
     let temp = tempfile::tempdir().ok()?;
     let mut repo = Repo {
         path,
@@ -78,16 +82,45 @@ pub fn read(path: &Path, limit: Duration) -> Option<String> {
         (ALTERNATES, alternates(&objects)),
     ];
 
-    let added = repo.git(&["add", "--all"])?;
+    // De un repo dentro, Git solo anotaría su último commit, y de uno sin commits no puede anotar
+    // nada: se sacan del árbol y se suma la huella de cada uno. Primero los ya anotados; entre lo
+    // nuevo quedan los demás y, de esos, los que no están ignorados. Excluir uno ignorado sería
+    // un error para Git.
+    let staged = repo.git(&["ls-files", "--stage", "-z"])?;
+    let mut nested = repo.repos_in(&staged.out, |entry| {
+        let link = entry.strip_prefix(b"160000 ")?;
+        link.splitn(2, |&byte| byte == b'\t').nth(1)
+    });
+    let mut remove = ["update-index", "--force-remove", "--"]
+        .map(OsString::from)
+        .to_vec();
+    remove.extend(nested.iter().map(OsString::from));
+    repo.git(&remove)?;
+    // Git nombra como carpeta, sin entrar, un repo que no está anotado.
+    let others = repo.git(&["ls-files", "--others", "--exclude-standard", "-z"])?;
+    let untracked = repo.repos_in(&others.out, |entry| entry.strip_suffix(b"/"));
+    let mut add = ["add", "--all", "--", "."].map(OsString::from).to_vec();
+    add.extend(untracked.iter().map(|inner| {
+        let mut exclude = OsString::from(":(exclude,literal)");
+        exclude.push(inner);
+        exclude
+    }));
+    nested.extend(untracked);
+    // Para que se entienda lo que se excluye.
+    repo.env.push(("GIT_LITERAL_PATHSPECS", "0".into()));
+    let added = repo.git(&add)?;
     // Git termina bien aunque no haya podido entrar a una carpeta.
     if String::from_utf8_lossy(&added.err).contains("could not open directory") {
         return None;
     }
-    if repo.holds_another_repo()? {
-        return None;
-    }
     let tree = repo.git(&["write-tree"])?;
-    Some(String::from_utf8(tree.out).ok()?.trim().to_owned())
+    let mut print = String::from_utf8(tree.out).ok()?.trim().to_owned();
+    for inner in nested {
+        let found = read_until(&path.join(&inner), deadline)?;
+        // Entre comillas y con la suya entre llaves, para que dos no se confundan.
+        print.push_str(&format!(" {inner:?}{{{found}}}"));
+    }
+    Some(print)
 }
 
 struct Repo<'a> {
@@ -99,9 +132,10 @@ struct Repo<'a> {
 }
 
 impl Repo<'_> {
-    fn git(&self, args: &[&str]) -> Option<git::Output> {
+    fn git<S: AsRef<OsStr>>(&self, args: &[S]) -> Option<git::Output> {
         let options = self.options.iter().flat_map(|option| ["-c", option]);
-        let args: Vec<_> = options.chain(args.iter().copied()).collect();
+        let options = options.map(OsStr::new);
+        let args: Vec<_> = options.chain(args.iter().map(AsRef::as_ref)).collect();
         let mut command = git::command(self.path, &args);
         for name in ELSEWHERE {
             command.env_remove(name);
@@ -113,33 +147,15 @@ impl Repo<'_> {
         git::finish(command, self.deadline).ok()
     }
 
-    /// Si hay un repo dentro que no es un submódulo declarado: Git solo anota su último commit, y
-    /// sus cambios no se verían.
-    fn holds_another_repo(&self) -> Option<bool> {
-        let staged = self.git(&["ls-files", "--stage", "-z"])?;
-        let mut links = staged
-            .out
+    /// Los repos que hay dentro, entre lo que Git listó y `name` reconoce. Uno sin clonar no
+    /// está: cuenta por el commit que tiene anotado.
+    fn repos_in(&self, listed: &[u8], name: impl Fn(&[u8]) -> Option<&[u8]>) -> BTreeSet<PathBuf> {
+        listed
             .split(|&byte| byte == 0)
-            .filter(|entry| entry.starts_with(b"160000 "))
-            .filter_map(|entry| entry.splitn(2, |&byte| byte == b'\t').nth(1))
-            .peekable();
-        if links.peek().is_none() {
-            return Some(false);
-        }
-        if !self.path.join(".gitmodules").is_file() {
-            return Some(true);
-        }
-        let declared = self.git(&["config", "--file", ".gitmodules", "--list", "-z"])?;
-        let declared: Vec<_> = declared
-            .out
-            .split(|&byte| byte == 0)
-            .filter_map(|entry| {
-                let mut parts = entry.splitn(2, |&byte| byte == b'\n');
-                let (key, value) = (parts.next()?, parts.next()?);
-                (key.starts_with(b"submodule.") && key.ends_with(b".path")).then_some(value)
-            })
-            .collect();
-        Some(links.any(|link| !declared.contains(&link)))
+            .filter_map(name)
+            .map(|name| PathBuf::from(OsStr::from_bytes(name)))
+            .filter(|inner| self.path.join(inner).join(".git").exists())
+            .collect()
     }
 }
 

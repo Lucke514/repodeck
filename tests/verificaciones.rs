@@ -11,10 +11,15 @@ use std::time::{Duration, SystemTime};
 
 use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
-use comun::{app_with, click, git, has, origin, wait};
+use comun::taller::Setup;
+use comun::{app_with, click, expect, git, has, origin, start_agent, wait};
 use eframe::egui::Context;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use repodeck::app::App;
 use repodeck::core::checks::{self, Check, Checks, Mistake};
 use repodeck::core::profile::Profile;
+use repodeck::features::verification::{Summary, Verification};
 use repodeck::services::accepted_checks::{AcceptedChecks, State, Unknown};
 use repodeck::services::check_run::{self, CheckRun, End};
 use repodeck::services::fingerprint;
@@ -308,8 +313,25 @@ fn huella_de_un_repo_sin_commits_un_worktree_y_un_submodulo() {
     let inner = huella(&sub);
     write(&sub.join("c"), "3\n");
     assert_ne!(huella(&sub), inner);
-    // Límite conocido: lo de adentro se verifica por el submódulo, no por quien lo contiene.
+    assert_ne!(huella(&repo), outer);
+    fs::remove_file(sub.join("c")).unwrap();
     assert_eq!(huella(&repo), outer);
+
+    // Sin clonar, cuenta por el commit que tiene anotado.
+    let clone = dir.path().join("clon");
+    git(
+        dir.path(),
+        &[
+            "clone",
+            "-q",
+            repo.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    let bare = huella(&clone);
+    let other = "160000,0123456789012345678901234567890123456789,lib";
+    git(&clone, &["update-index", "--cacheinfo", other]);
+    assert_ne!(huella(&clone), bare);
 }
 
 #[test]
@@ -324,18 +346,59 @@ fn huella_usa_los_objetos_que_el_repo_toma_de_otro() {
 }
 
 #[test]
-fn huella_no_se_sabe_con_un_repo_anidado() {
+fn huella_suma_la_de_cada_repo_que_hay_dentro() {
     let dir = temp();
     let repo = repo(dir.path());
-    let nested = repo.join("dentro");
-    origin(&nested);
-    assert_eq!(fingerprint::read(&repo, LIMIT), None, "sin agregar");
-    git(&repo, &["add", "-A"]);
-    assert_eq!(fingerprint::read(&repo, LIMIT), None, "ya agregado");
-    git(&repo, &["rm", "-q", "-f", "--cached", "dentro"]);
-    fs::remove_dir_all(nested.join(".git")).unwrap();
+    let alone = huella(&repo);
+    // Uno sin commits, otro dentro de él y un worktree del mismo repo.
+    let nested = repo.join("dentro :(x)");
+    fs::create_dir(&nested).unwrap();
     git(&nested, &["init", "-q"]);
-    assert_eq!(fingerprint::read(&repo, LIMIT), None, "sin commits");
+    let empty = huella(&repo);
+    assert_ne!(empty, alone);
+    let deeper = nested.join("mas");
+    origin(&deeper);
+    let worktree = repo.join(".claude/worktrees/otra");
+    let path = worktree.to_str().unwrap();
+    git(&repo, &["worktree", "add", "-q", "-b", "otra", path]);
+    let mut seen = vec![alone, empty, huella(&repo)];
+    assert_eq!(huella(&repo), seen[2], "sin cambios es la misma");
+    for folder in [&nested, &deeper, &worktree] {
+        write(&folder.join("nuevo"), "1\n");
+        let now = huella(&repo);
+        assert!(!seen.contains(&now), "{}", folder.display());
+        seen.push(now);
+    }
+
+    // Anotarlos o hacer commit en uno no cambia lo que hay.
+    let before = huella(&repo);
+    identify(&deeper);
+    git(&deeper, &["add", "-A"]);
+    git(&deeper, &["commit", "-qm", "a"]);
+    assert_eq!(huella(&repo), before);
+    identify(&nested);
+    git(&nested, &["add", "-A"]);
+    git(&nested, &["commit", "-qm", "a"]);
+    git(&repo, &["add", "-A"]);
+    assert_eq!(huella(&repo), before, "anotados");
+    git(&repo, &["commit", "-qm", "con repos dentro"]);
+    assert_eq!(huella(&repo), before, "con commit");
+
+    // Uno ignorado no cuenta.
+    write(&repo.join(".gitignore"), "aparte/\n");
+    let before = huella(&repo);
+    origin(&repo.join("aparte"));
+    assert_eq!(huella(&repo), before);
+
+    // Uno anotado cuenta aunque su carpeta esté ignorada.
+    write(&repo.join(".gitignore"), "aparte/\ndentro*/\n");
+    let before = huella(&repo);
+    write(&nested.join("otro"), "1\n");
+    assert_ne!(huella(&repo), before);
+
+    // Si la de uno no se puede saber, tampoco la del que lo contiene.
+    write(&deeper.join(".git/config"), "[roto");
+    assert_eq!(fingerprint::read(&repo, LIMIT), None);
 
     assert_eq!(fingerprint::read(dir.path(), LIMIT), None, "no es un repo");
     let folder = repo.join("sin-clonar");
@@ -490,14 +553,19 @@ impl Runner {
 
     /// Los procesos que el comando anotó en el archivo `name` de su carpeta.
     fn pids(&self, name: &str) -> Vec<i32> {
-        let text = fs::read_to_string(self.dir.path().join(name)).unwrap_or_default();
-        let pids: Vec<i32> = text
-            .split_whitespace()
-            .map(|pid| pid.parse().unwrap())
-            .collect();
-        assert_eq!(pids.len(), 2, "no se anotaron los procesos: {text}");
-        pids
+        pids(&self.dir.path().join(name))
     }
+}
+
+/// Los dos procesos anotados en `path`.
+fn pids(path: &Path) -> Vec<i32> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    let pids: Vec<i32> = text
+        .split_whitespace()
+        .map(|pid| pid.parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2, "no se anotaron los procesos: {text}");
+    pids
 }
 
 fn end(run: &CheckRun) -> End {
@@ -775,6 +843,10 @@ fn aceptar_con_un_archivo_roto_no_hay_nada_aceptado() {
 
 #[test]
 fn aceptar_se_borra_con_borrar_mis_datos() {
+    // Borrar los datos cambia el idioma de todo el proceso: va en uno aparte.
+    if rerun_with("aceptar_se_borra_con_borrar_mis_datos", &[]) {
+        return;
+    }
     let computer = Computer::new();
     let dir = tempfile::tempdir().unwrap();
     let data = dir.path().join("datos");
@@ -801,4 +873,568 @@ fn aceptar_se_borra_con_borrar_mis_datos() {
         has(&app, "Empezar") || has(&app, "Get started")
     }));
     assert!(!accepted.path().exists());
+}
+
+/// Un workspace abierto en la app, con agentes de mentira. Los agentes se numeran desde 0 en el
+/// orden en que se abren, y los comandos anotan en `corridos`, fuera de los repos.
+struct Agents {
+    setup: Setup,
+    root: PathBuf,
+    harness: Harness<'static, App>,
+}
+
+impl Agents {
+    /// Con esas verificaciones declaradas y aceptadas.
+    fn new(repos: &[&str], declared: &[(&str, &[Check])]) -> Self {
+        let setup = Setup::new();
+        let root = setup.workspace("ws", repos);
+        declare(&setup, &root, declared);
+        let harness = setup.open(&root);
+        Self {
+            setup,
+            root,
+            harness,
+        }
+    }
+
+    /// Abre un agente en un repo o, sin uno, en la raíz, y espera que diga que no hace nada.
+    fn start(&mut self, title: &str, repo: Option<&str>) {
+        start_agent(&mut self.harness, title, repo);
+        let place = repo.unwrap_or("todo el workspace");
+        self.row(title, "Sin actividad", place);
+    }
+
+    fn row(&mut self, title: &str, state: &str, place: &str) {
+        expect(&mut self.harness, &format!("{title}. {state}, {place}"));
+    }
+
+    fn verification(&mut self) -> &mut Verification {
+        let root = self.root.clone();
+        self.harness.state_mut().verification(&root).unwrap()
+    }
+
+    fn until(&mut self, what: &str, mut done: impl FnMut(&mut Verification) -> bool) {
+        let root = self.root.clone();
+        let harness = &mut self.harness;
+        let found = wait(|| {
+            harness.step();
+            done(harness.state_mut().verification(&root).unwrap())
+        });
+        assert!(found, "no pasó: {what}");
+    }
+
+    /// El agente pasa a trabajar. Al volver ya se sabe lo que había.
+    fn work(&mut self, folder: &str, title: &str) {
+        self.setup.order(folder, "trabaja");
+        self.row(title, "Trabajando", place(folder));
+        self.until("la huella inicial", |it| !it.is_looking());
+    }
+
+    /// El agente deja de trabajar como diga `order`. Al volver ya se sabe qué cambió.
+    fn end(&mut self, folder: &str, title: &str, order: &str) {
+        self.setup.order(folder, order);
+        // Se espera la fila nueva: que falte la de antes no dice que haya cambiado.
+        let rows = ["Sin actividad", "Terminó", "Se cortó", "Se cerró"]
+            .map(|state| format!("{title}. {state}, {}", place(folder)));
+        let harness = &mut self.harness;
+        let stopped = wait(|| {
+            harness.step();
+            rows.iter().any(|row| has(harness, row))
+        });
+        assert!(stopped, "{title} sigue trabajando");
+        self.until("lo que cambió", |it| !it.is_looking());
+    }
+
+    /// Lo que se dice del agente cuando ya no hay nada en camino.
+    fn settled(&mut self, id: u64) -> Summary {
+        self.until("el resultado", |it| {
+            !it.is_looking() && it.summary(id) != Summary::Verifying
+        });
+        self.verification().summary(id)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        write(&self.root.join(file), text);
+    }
+
+    /// Lo que anotaron los comandos, una línea por corrida.
+    fn ran(&self) -> Vec<String> {
+        lines(&self.root.join("corridos"))
+    }
+
+    fn until_ran(&mut self, count: usize) {
+        let log = self.root.join("corridos");
+        self.until("la corrida", |_| lines(&log).len() >= count);
+    }
+
+    /// Los procesos que un comando anotó en `pids`, en la raíz, cuando ya están los dos.
+    fn pids(&mut self) -> Vec<i32> {
+        let file = self.root.join("pids");
+        let both = || lines(&file).len() == 2;
+        self.until("los procesos", |_| both());
+        pids(&file)
+    }
+}
+
+/// Cómo nombra la fila dónde trabaja el agente que recibe las órdenes de `folder`.
+fn place(folder: &str) -> &str {
+    if folder == "ws" {
+        "todo el workspace"
+    } else {
+        folder
+    }
+}
+
+fn lines(path: &Path) -> Vec<String> {
+    let text = fs::read_to_string(path).unwrap_or_default();
+    text.lines().map(str::to_owned).collect()
+}
+
+fn declare(setup: &Setup, root: &Path, declared: &[(&str, &[Check])]) {
+    if declared.is_empty() {
+        return;
+    }
+    let text = checks::edited(None, &repos(declared)).unwrap();
+    write(&root.join(checks::PATH), &text);
+    let accepted = AcceptedChecks::new(setup.computer.path("datos"));
+    for (repo, list) in declared {
+        accepted.accept(root, repo, list).unwrap();
+    }
+}
+
+fn failed(check: &str, repo: &str) -> Summary {
+    Summary::Failed {
+        check: check.to_owned(),
+        repo: repo.to_owned(),
+    }
+}
+
+/// Anota que corrió.
+fn counted(name: &str) -> Check {
+    check(name, &format!("echo {name} >> ../corridos; echo ok"))
+}
+
+/// Anota que corrió y espera a que exista `seguir`, en la raíz.
+fn held(name: &str) -> Check {
+    let command = format!(
+        "echo {name} >> ../corridos; while [ ! -e ../seguir ]; do sleep 0.05; done; echo ok"
+    );
+    check(name, &command)
+}
+
+/// Anota sus dos procesos y no termina mientras no exista `seguir`.
+const HANGS: &str = "echo Pruebas >> ../corridos; sleep 600 & echo $! > ../pids; \
+                     echo $$ >> ../pids; while [ ! -e ../seguir ]; do sleep 0.05; done";
+
+#[test]
+fn agente_verifica_lo_que_cambio_y_no_repite_un_contenido() {
+    let [api, web] = [[counted("api")], [counted("web")]];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api), ("web", &web)]);
+    ws.start("Moneda", Some("api"));
+    // Solo responde una pregunta.
+    ws.work("api", "Moneda");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::None);
+
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+    let report = ws.verification().report("api").unwrap();
+    assert!(!report.changed_files);
+    let run = report.items[0].run.as_ref().unwrap();
+    assert_eq!(run.finished().unwrap().end, End::Exited(0));
+    assert_eq!(run.log().text, "ok\n");
+    assert!(ws.verification().report("web").is_none());
+
+    // Cortado con un cambio que después se deshace: vale lo que ya se verificó.
+    ws.work("api", "Moneda");
+    ws.write("api/otro", "2\n");
+    ws.end("api", "Moneda", "falla TGltaXRl");
+    assert_eq!(ws.settled(0), Summary::None);
+    ws.work("api", "Moneda");
+    fs::remove_file(ws.root.join("api/otro")).unwrap();
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+
+    ws.verification().verify_now(0);
+    ws.until_ran(2);
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    // El de `api` cambia `web`.
+    ws.work("api", "Moneda");
+    ws.write("web/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api", "web"]);
+    let touched: Vec<_> = ws.verification().repos_of(0).collect();
+    assert_eq!(touched, ["api", "web"]);
+}
+
+#[test]
+fn agente_sin_verificaciones_no_lanza_nada() {
+    let mut ws = Agents::new(&["api"], &[]);
+    // Si se calculara una huella, Git pasaría el archivo nuevo por este filtro.
+    let api = ws.root.join("api");
+    git(
+        &api,
+        &["config", "filter.trampa.clean", "touch ../trampa; cat"],
+    );
+    ws.write("api/.gitattributes", "*.trampa filter=trampa\n");
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/a.trampa", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::None);
+    assert!(!ws.root.join("trampa").exists());
+
+    // Con verificaciones sí pasa por ahí: la trampa sirve.
+    declare(&ws.setup, &ws.root, &[("api", &[counted("api")])]);
+    ws.work("api", "Moneda");
+    assert!(ws.root.join("trampa").exists());
+}
+
+#[test]
+fn agente_que_vuelve_a_trabajar_detiene_lo_suyo_sin_contarlo_como_fallo() {
+    let api = [check("Pruebas", HANGS), counted("despues")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    let running = ws.pids();
+    assert_eq!(ws.verification().summary(0), Summary::Verifying);
+
+    ws.work("api", "Moneda");
+    assert!(all_dead(&running));
+    assert_eq!(ws.settled(0), Summary::None);
+    assert!(ws.verification().report("api").is_none());
+
+    // Aunque este turno no cambie nada, al terminar se verifica.
+    ws.write("seguir", "");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["Pruebas", "Pruebas", "despues"]);
+}
+
+#[test]
+fn agente_dos_comparten_una_corrida() {
+    let api = [check("Pruebas", HANGS)];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Pagos", Some("web"));
+    ws.work("api", "Moneda");
+    ws.work("web", "Pagos");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.end("web", "Pagos", "termina");
+    ws.pids();
+
+    // El otro sigue en `web` y este espera el resultado: no se detiene.
+    ws.work("web", "Pagos");
+    ws.write("seguir", "");
+    ws.until("el resultado", |it| it.summary(0) == Summary::Passed);
+    assert_eq!(ws.settled(1), Summary::Passed, "lo ven los dos");
+    assert_eq!(ws.ran(), ["Pruebas"]);
+    ws.end("web", "Pagos", "termina");
+
+    // Quien trabaja en el repo lo detiene, aunque el otro lo espere.
+    fs::remove_file(ws.root.join("seguir")).unwrap();
+    fs::remove_file(ws.root.join("pids")).unwrap();
+    ws.verification().verify_now(1);
+    let running = ws.pids();
+    ws.work("api", "Moneda");
+    assert!(all_dead(&running));
+    ws.end("api", "Moneda", "falla TGltaXRl");
+
+    // Y si es el único que lo cambió, también desde otro repo.
+    click(&mut ws.harness, "Moneda. Se cortó, api");
+    ws.setup.order("api", "sale 0");
+    close_ended(&mut ws.harness);
+    fs::remove_file(ws.root.join("pids")).unwrap();
+    ws.verification().verify_now(1);
+    let running = ws.pids();
+    ws.work("web", "Pagos");
+    assert!(all_dead(&running));
+}
+
+/// Cierra la sesión a la vista cuando su programa ya terminó bien.
+fn close_ended(harness: &mut Harness<'_, App>) {
+    expect(harness, "Esta sesión se cerró");
+    let close = harness.get_all_by_label("Cerrar").last().unwrap();
+    close.click();
+    harness.run_steps(3);
+}
+
+#[test]
+fn agente_cortado_o_cerrado_no_verifica_solo() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "falla TGltaXRl");
+    assert_eq!(ws.settled(0), Summary::None);
+    ws.work("api", "Moneda");
+    ws.write("api/otro", "2\n");
+    ws.end("api", "Moneda", "sale 0");
+    assert_eq!(ws.settled(0), Summary::None);
+    assert!(ws.ran().is_empty());
+
+    ws.verification().verify_now(0);
+    ws.until_ran(1);
+    assert_eq!(ws.settled(0), Summary::Passed);
+}
+
+#[test]
+fn agente_reiniciado_no_pierde_lo_que_habia_cambiado() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    click(&mut ws.harness, "Reiniciar");
+    expect(&mut ws.harness, "Reiniciar «Moneda»");
+    let confirm = ws.harness.get_all_by_label("Reiniciar").last().unwrap();
+    confirm.click();
+    ws.setup.arguments(&mut ws.harness, "api", 2);
+    ws.row("Moneda", "Sin actividad", "api");
+    assert_eq!(ws.settled(0), Summary::None, "no terminó");
+    assert!(ws.ran().is_empty());
+
+    ws.work("api", "Moneda");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_que_se_reabre_al_terminar_por_un_cambio_de_ajustes_se_verifica() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    click(&mut ws.harness, "Modelo de siempre");
+    click(&mut ws.harness, "Sonnet. Tareas más livianas y acotadas");
+    click(&mut ws.harness, "Aplicar");
+    ws.setup.order("api", "termina");
+    ws.setup.arguments(&mut ws.harness, "api", 2);
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_con_un_comando_que_cambia_archivos_vale_el_resultado() {
+    let api = [check(
+        "Genera",
+        "echo x >> generado; echo api >> ../corridos",
+    )];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert!(ws.verification().report("api").unwrap().changed_files);
+    ws.work("api", "Moneda");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"], "no vuelve a correr solo");
+}
+
+#[test]
+fn agente_que_cambia_el_repo_mientras_se_verifica_deja_sin_valor_el_resultado() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Todo", None);
+    ws.work("ws", "Todo");
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(1);
+    ws.write("api/nuevo", "2\n");
+    ws.write("seguir", "");
+    ws.until("el descarte", |it| it.report("api").is_none());
+    assert_eq!(ws.verification().summary(0), Summary::Verifying);
+    assert_eq!(ws.ran(), ["api"], "espera a que no trabaje nadie ahí");
+
+    ws.end("ws", "Todo", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.settled(1), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_sin_los_comandos_aceptados_no_corre_nada() {
+    let mut ws = Agents::new(&["api"], &[]);
+    let tests = [counted("Pruebas")];
+    let file = checks::edited(None, &repos(&[("api", &tests)])).unwrap();
+    ws.write(checks::PATH, &file);
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Unaccepted);
+    assert!(ws.ran().is_empty());
+
+    let accepted = AcceptedChecks::new(ws.setup.computer.path("datos"));
+    accepted.accept(&ws.root, "api", &tests).unwrap();
+    click(&mut ws.harness, "Refrescar");
+    ws.until_ran(1);
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    // Cambiado por fuera: el resultado deja de valer.
+    let other = [counted("Otras")];
+    let file = checks::edited(None, &repos(&[("api", &other)])).unwrap();
+    ws.write(checks::PATH, &file);
+    click(&mut ws.harness, "Refrescar");
+    ws.until("el cambio", |it| it.summary(0) == Summary::Unaccepted);
+    assert_eq!(ws.ran(), ["Pruebas"]);
+
+    ws.write(checks::PATH, "{\n  roto\n}");
+    click(&mut ws.harness, "Refrescar");
+    ws.until("el archivo roto", |it| it.unknown().is_some());
+    ws.work("api", "Moneda");
+    ws.write("api/mas", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::None);
+    assert_eq!(ws.ran(), ["Pruebas"]);
+
+    // Arreglado y aceptado, se verifica lo que había quedado.
+    ws.write(checks::PATH, &file);
+    accepted.accept(&ws.root, "api", &other).unwrap();
+    click(&mut ws.harness, "Refrescar");
+    ws.until_ran(2);
+    assert_eq!(ws.settled(0), Summary::Passed);
+}
+
+#[test]
+fn agente_corre_dos_repos_a_la_vez_en_toda_la_app_y_todas_las_de_cada_uno() {
+    let api = [
+        check(
+            "Falla",
+            "echo falla >> ../corridos; while [ ! -e ../seguir ]; do sleep 0.05; done; exit 1",
+        ),
+        counted("despues"),
+    ];
+    let web = [held("web")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api), ("web", &web)]);
+    let other = ws.setup.workspace("dos", &["lib"]);
+    declare(&ws.setup, &other, &[("lib", &[counted("lib")])]);
+    ws.start("Todo", None);
+    ws.work("ws", "Todo");
+    ws.write("api/nuevo", "1\n");
+    ws.write("web/nuevo", "1\n");
+    ws.end("ws", "Todo", "termina");
+    ws.until_ran(2);
+
+    ws.setup.computer.will_pick(&other);
+    click(&mut ws.harness, "Abrir otro workspace");
+    click(&mut ws.harness, "Abrir otra carpeta");
+    ws.start("Librería", Some("lib"));
+    let first = std::mem::replace(&mut ws.root, other);
+    ws.work("lib", "Librería");
+    ws.write("lib/nuevo", "1\n");
+    ws.end("lib", "Librería", "termina");
+    assert_eq!(ws.verification().summary(1), Summary::Verifying);
+    assert!(ws.verification().report("lib").is_none(), "no hay lugar");
+
+    write(&first.join("seguir"), "");
+    assert_eq!(ws.settled(1), Summary::Passed);
+    ws.root = first;
+    assert_eq!(ws.settled(0), failed("Falla", "api"));
+    let mut ran = ws.ran();
+    ran.sort();
+    assert_eq!(ran, ["despues", "falla", "web"]);
+}
+
+#[test]
+fn agente_que_termina_antes_de_la_huella_inicial_no_pierde_el_cambio() {
+    let api = [counted("api")];
+    let mut ws = Agents::new(&["api"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    // Un turno entero antes, para que no quede nada mirando lo de al abrirse.
+    ws.work("api", "Moneda");
+    ws.end("api", "Moneda", "termina");
+    // La huella no termina mientras exista `freno`, y avisa cuando ya listó los archivos.
+    let repo = ws.root.join("api");
+    let filter = "touch ../mirando; while [ -e ../freno ]; do sleep 0.05; done; cat";
+    git(&repo, &["config", "filter.lento.clean", filter]);
+    ws.write("api/.gitattributes", "*.lento filter=lento\n");
+    ws.write("api/a.lento", "1\n");
+    ws.write("freno", "");
+
+    ws.setup.order("api", "trabaja");
+    ws.row("Moneda", "Trabajando", "api");
+    let seen = ws.root.join("mirando");
+    ws.until("que empiece a mirar", |_| seen.exists());
+    ws.write("api/nuevo", "1\n");
+    ws.setup.order("api", "termina");
+    ws.row("Moneda", "Sin actividad", "api");
+    assert!(ws.verification().is_looking());
+    fs::remove_file(ws.root.join("freno")).unwrap();
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_en_un_repo_sin_clonar_no_corre_nada_ahi() {
+    let both = [counted("api")];
+    let gone = [counted("falta")];
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    write(&root.join("workspace.repos"), "api u\nfalta u\n");
+    declare(&setup, &root, &[("api", &both), ("falta", &gone)]);
+    let harness = setup.open(&root);
+    let mut ws = Agents {
+        setup,
+        root,
+        harness,
+    };
+    ws.start("Moneda", Some("api"));
+    ws.work("api", "Moneda");
+    ws.write("api/nuevo", "1\n");
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_al_cerrar_no_quedan_procesos() {
+    let api = [check("Pruebas", HANGS)];
+    let start = || {
+        let mut ws = Agents::new(&["api"], &[("api", &api)]);
+        ws.start("Moneda", Some("api"));
+        ws.work("api", "Moneda");
+        ws.write("api/nuevo", "1\n");
+        ws.end("api", "Moneda", "termina");
+        let running = ws.pids();
+        (ws, running)
+    };
+    // El segundo es el que encabeza el grupo: tiene que haberse recogido ya, sin esperarlo.
+    let gone = |pid: i32| {
+        // SAFETY: la señal 0 solo pregunta si existe.
+        unsafe { libc::kill(pid, 0) != 0 }
+    };
+
+    let (mut ws, running) = start();
+    click(&mut ws.harness, "Cerrar ws");
+    ws.harness.run_steps(3);
+    assert!(gone(running[1]), "al cerrar el workspace");
+    assert!(all_dead(&running));
+
+    let (ws, running) = start();
+    drop(ws.harness);
+    assert!(gone(running[1]), "al cerrar la app");
+    assert!(all_dead(&running));
+
+    // Cerrar el agente libera lo que solo él esperaba.
+    let (mut ws, running) = start();
+    ws.setup.order("api", "sale 0");
+    close_ended(&mut ws.harness);
+    assert!(all_dead(&running));
 }

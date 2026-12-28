@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod broken_commits;
+pub mod checks;
 pub mod closing;
 mod conversation;
 mod desk;

@@ -7,7 +7,7 @@ mod overlays;
 mod repos;
 mod workspaces;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Context, TextureHandle, Ui};
@@ -24,6 +24,7 @@ use crate::features::action::{Action, Closing, CommitsAction, NavAction};
 use crate::features::home::{Banner, Home};
 use crate::features::publish::creation::Creation;
 use crate::features::repo::picker::UrlForm;
+use crate::features::verification::Verification;
 use crate::features::welcome::{self, Welcome};
 use crate::features::work::dialog::{self, Dialog};
 use crate::features::work::{
@@ -164,6 +165,14 @@ impl App {
         self.noted_language = current;
     }
 
+    /// Las verificaciones del workspace de `root`. Para `tests/verificaciones.rs`.
+    #[doc(hidden)]
+    pub fn verification(&mut self, root: &Path) -> Option<&mut Verification> {
+        let mut desks = self.bench.desks.iter_mut();
+        let desk = desks.find(|desk| desk.workspace.root == root)?;
+        Some(&mut desk.checks)
+    }
+
     /// Lo que llegó de GitHub y de las revisiones que corren en otros hilos.
     fn receive(&mut self, ctx: &Context) {
         for desk in &mut self.bench.desks {
@@ -284,7 +293,7 @@ impl eframe::App for App {
         self.note_language();
         self.bench
             .poll_git(ctx, &self.environment, &mut self.conversations);
-        if self.bench.poll(ctx) {
+        if self.bench.poll(ctx, &self.environment.tools) {
             // Quizás desapareció un programa: si es eso, se dice cuál.
             let tools = &self.environment.tools;
             self.checking_tools = welcome::check_tools(ctx, tools);

@@ -6,6 +6,7 @@ use std::time::Instant;
 use eframe::egui::Context;
 
 use super::broken_commits::Worked;
+use super::checks::{Declared, Verification};
 use super::new_agent::Form;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
@@ -19,9 +20,11 @@ use crate::features::publish::state::WorkspaceState;
 use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
 use crate::services::accepted_rules::AcceptedRules;
-use crate::services::agent::{Options, Place, Start};
+use crate::services::agent::{Activity, Options, Place, Session as AgentSession, Start};
+use crate::services::guard::Guard;
 use crate::services::task::Task;
 use crate::services::terminal::Status;
+use crate::services::tools::Tools;
 
 /// Lo que se ve a la derecha de la barra lateral.
 pub enum View {
@@ -48,6 +51,7 @@ struct Reading {
     states: HashMap<String, RepoState>,
     specs_in_progress: usize,
     rules_changed: bool,
+    checks: Declared,
 }
 
 /// Un workspace abierto.
@@ -70,6 +74,8 @@ pub struct Desk {
     refreshing: Task<Reading>,
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
+    /// Las verificaciones de sus repos y lo que dijeron.
+    pub checks: Verification,
     /// Los agentes que se cerraron.
     pub closed: Vec<Worked>,
     pub view: View,
@@ -85,7 +91,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn new(ctx: &Context, workspace: Workspace, accepted: AcceptedRules) -> Self {
+    pub fn new(ctx: &Context, workspace: Workspace, guard: &Guard) -> Self {
         let mut desk = Self {
             error: workspace.warning.clone(),
             workspace,
@@ -96,7 +102,8 @@ impl Desk {
             published: WorkspaceState::default(),
             specs_in_progress: 0,
             rules_changed: false,
-            accepted,
+            accepted: guard.accepted(),
+            checks: Verification::new(guard.accepted_checks()),
             refreshing: Task::default(),
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
@@ -136,6 +143,7 @@ impl Desk {
             .collect();
         let root = self.workspace.root.clone();
         let accepted = self.accepted.clone();
+        let checks = self.checks.accepted().clone();
         self.refreshing = Task::spawn(ctx, move || Reading {
             states: repos
                 .into_iter()
@@ -145,6 +153,7 @@ impl Desk {
             rules_changed: accepted
                 .read(&root)
                 .is_ok_and(|reading| reading.state.awaits_acceptance()),
+            checks: checks.read(&root),
         });
     }
 
@@ -156,7 +165,7 @@ impl Desk {
 
     /// Pone todo al día. `visible` son las sesiones a la vista. Responde si quizás falta un
     /// programa: algo terminó como terminan los que no están.
-    pub fn poll(&mut self, ctx: &Context, visible: &[u64]) -> bool {
+    pub fn poll(&mut self, ctx: &Context, tools: &Tools, visible: &[u64]) -> bool {
         if let View::Session(id) = self.view {
             self.last = Some(id);
         }
@@ -164,7 +173,25 @@ impl Desk {
         let mut undone = false;
         for session in &mut self.sessions {
             let was_running = session.terminal().is_running();
-            session.poll(ctx, visible.contains(&session.id));
+            let was_reopening = session.agent().is_some_and(AgentSession::is_reopening);
+            let before_change = session.poll(ctx, visible.contains(&session.id));
+            if let Some(agent) = session.agent() {
+                let (id, repo) = (session.id, session.repo.as_deref());
+                // Reabrirlo corta lo que hacía, aunque alcance a abrirse de una vez. Con un
+                // cambio de ajustes, antes se anota que había terminado.
+                let reopens = agent.is_reopening();
+                let was_cut = was_reopening || reopens || before_change.is_some();
+                let now = if reopens {
+                    Activity::Cut
+                } else {
+                    session.reported()
+                };
+                let seen = [before_change, was_cut.then_some(Activity::Cut), Some(now)];
+                for activity in seen.into_iter().flatten() {
+                    self.checks
+                        .observe(ctx, &self.workspace, id, repo, activity);
+                }
+            }
             undone |= session
                 .audit
                 .poll(ctx, &self.accepted, &self.workspace.root);
@@ -183,7 +210,9 @@ impl Desk {
             self.states = reading.states;
             self.specs_in_progress = reading.specs_in_progress;
             self.rules_changed = reading.rules_changed;
+            self.checks.declare(reading.checks);
         }
+        self.checks.poll(ctx, tools);
         let mut pulled = false;
         for view in self.repos.values_mut() {
             pulled |= view.poll();
@@ -311,6 +340,7 @@ impl Desk {
         let session = self.sessions.remove(index);
         if session.agent().is_some() {
             self.closed.push(Worked::of(&session));
+            self.checks.forget(id);
         }
         if self.view.is_session(id) {
             // La que ocupó su lugar o, si era la última, la anterior.

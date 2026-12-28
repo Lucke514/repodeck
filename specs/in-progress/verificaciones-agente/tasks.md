@@ -15,7 +15,7 @@
 - **Do**: El archivo compartido: leerlo, guardarlo y decir la línea de un error. Extraer lo común con el de reglas.
 - **Acceptance**: Guarda y vuelve a leer lo mismo, en orden; conserva comentarios y repos ausentes; un error dice su línea y no se pisa.
 - **Verify**: `cargo test --test verificaciones archivo`
-- **Notes**: 2026-12-28, sin commit todavía. Lo común con las reglas pasó a `core/shared_file.rs`, que no estaba en Files; las pruebas de reglas pasan sin cambios. Pruebas `archivo_*`. Clean-code: none · close calls: la lista de verificaciones se sincroniza aparte de la de reglas, porque aquí el orden importa.
+- **Notes**: 2026-12-28, `9a678e8`. Lo común con las reglas pasó a `core/shared_file.rs`, que no estaba en Files; las pruebas de reglas pasan sin cambios. Pruebas `archivo_*`. Clean-code: none · close calls: la lista de verificaciones se sincroniza aparte de la de reglas, porque aquí el orden importa.
 
 ## T2 — Huella del contenido
 
@@ -26,7 +26,7 @@
 - **Do**: Calcularla con índice y objetos temporales.
 - **Acceptance**: Igual antes y después del commit; cambia con un archivo editado, nuevo o borrado; no cambia con uno ignorado; `.git` queda idéntico; sirve en un repo sin commits y en un worktree.
 - **Verify**: `cargo test --test verificaciones huella`
-- **Notes**: 2026-12-28, sin commit todavía. `core/git.rs` ahora deja armar el comando y leer los avisos; `tempfile` pasa a dependencia normal (`Cargo.lock` no cambia). Da «no se sabe» con cualquier gitlink que no esté en `.gitmodules`. Límites: los filtros `clean` del repo (como Git LFS) sí corren y pueden escribir lo suyo; si vence el plazo, un filtro puede seguir vivo. La prueba de lo ilegible no comprueba nada como administrador; se corrió además como usuario sin privilegios. Pruebas `huella_*`. Clean-code: none · close calls: none.
+- **Notes**: 2026-12-28, `09c0c03`, con el ajuste en el commit de T5. `core/git.rs` ahora deja armar el comando y leer los avisos; `tempfile` pasa a dependencia normal (`Cargo.lock` no cambia). La huella suma la de cada repo presente dentro (submódulo, worktree o clon), con el mismo plazo; uno sin clonar cuenta por su commit anotado, y si la de alguno no se puede calcular no se sabe la del repo (cambiado al hacer T5; antes daba «no se sabe»). Límites: los filtros `clean` del repo (como Git LFS) sí corren y pueden escribir lo suyo; si vence el plazo, un filtro puede seguir vivo. La prueba de lo ilegible no comprueba nada como administrador; se corrió además como usuario sin privilegios. Pruebas `huella_*`. Clean-code: none · close calls: none.
 
 ## T3 — Correr y detener un comando
 
@@ -37,7 +37,7 @@
 - **Do**: Correrlo con el entorno del shell de la persona, capturar el final de la salida y detener el grupo.
 - **Acceptance**: Usa el PATH que carga el shell; un comando que no existe es un fallo; se corta por tiempo y por pedido sin dejar procesos; una salida de 100 MB no llena la memoria; no recibe entrada ni las variables de los hooks.
 - **Verify**: `cargo test --test verificaciones comando`
-- **Notes**: 2026-12-28, sin commit todavía. `guard::unhook` quita las variables de los hooks. Lleva las mismas variables que `Tools` para que nada pregunte (`QUIET`). `CheckRun`, `End`, `Finished`, `Log`, `LIMIT` y `KEPT` no tienen uso en la app hasta T5 y T7. Pruebas `comando_*` y las unitarias de `check_run`. Clean-code: none · close calls: un retorno de carro reemplaza la línea, para que las barras de avance se lean.
+- **Notes**: 2026-12-28, `09c0c03`. `guard::unhook` quita las variables de los hooks. Lleva las mismas variables que `Tools` para que nada pregunte (`QUIET`). `CheckRun`, `End`, `Finished`, `Log`, `LIMIT` y `KEPT` no tienen uso en la app hasta T5 y T7. Pruebas `comando_*` y las unitarias de `check_run`. Clean-code: none · close calls: un retorno de carro reemplaza la línea, para que las barras de avance se lean.
 
 ## T4 — Aceptar los comandos en este computador
 
@@ -48,18 +48,18 @@
 - **Do**: Guardar lo aceptado por workspace y repo, y comparar.
 - **Acceptance**: Lo que llega la primera vez no está aceptado; un cambio externo deja solo ese repo sin verificar; un archivo roto no acepta nada; «Borrar datos» lo borra.
 - **Verify**: `cargo test --test verificaciones aceptar`
-- **Notes**: 2026-12-28, sin commit todavía. Se compara la lista ordenada de comandos de cada repo; el nombre no cuenta. La lectura, el guardado y el borrado del JSON comunes con las reglas pasaron a `core/config_file.rs`. `AcceptedChecks::read` y `accept` no tienen uso en la app hasta T5 y T6. Pruebas `aceptar_*`. Clean-code: none · close calls: none.
+- **Notes**: 2026-12-28, `09c0c03`. Se compara la lista ordenada de comandos de cada repo; el nombre no cuenta. La lectura, el guardado y el borrado del JSON comunes con las reglas pasaron a `core/config_file.rs`. `AcceptedChecks::read` y `accept` no tienen uso en la app hasta T5 y T6. Pruebas `aceptar_*`. Clean-code: none · close calls: none.
 
 ## T5 — Decidir cuándo se verifica
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R3, R4, R7, R8, R9, E3, E4, E7, E10, E11, E12
 - **Files**: `src/features/work/checks.rs`, `src/features/work/session.rs`, `src/features/work/desk.rs`, `src/features/work/workbench.rs`, `tests/verificaciones.rs`
 - **Do**: Huellas por turno, repos tocados, cola de dos repos, resultados por contenido y detención.
 - **Acceptance**: Corre solo lo que cambió; no repite un contenido ya verificado; se detiene si el agente sigue y vuelve a correr al terminar; dos agentes comparten resultado; un agente cortado no verifica solo; cerrar detiene todo.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: —
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Fuera de Files: `services/agent/mod.rs` (lo que hacía antes de reabrirse por un cambio de ajustes), `app/{mod,workspaces}.rs` y `features/mod.rs` (`App::verification`, oculto, para las pruebas). Una corrida se detiene cuando vuelve a trabajar quien cambió el repo, salvo que trabaje en otro y otro agente que no trabaja espere el resultado. De trabajar a «Sin actividad» cuenta como terminado. No se limpian las carpetas temporales de huella que deje un cierre a la mitad. `verify_now`, `summary`, `repos_of`, `report` y `unknown` no tienen uso en la app hasta T6 y T7. La prueba de «Borrar mis datos» pasa a un proceso aparte: cambiaba el idioma de las demás. Pruebas `agente_*`. Clean-code: none · close calls: una verificación encolada que espera a otro agente se muestra como «Verificando».
 
 ## T6 — Sección «Verificaciones» y aceptación
 

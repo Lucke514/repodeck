@@ -158,8 +158,9 @@ impl Session {
         })
     }
 
-    /// Pone al día lo que informó el agente, y hace los cambios que esperaban.
-    pub fn poll(&mut self, ctx: &Context) {
+    /// Pone al día lo que informó el agente, y hace los cambios que esperaban. Si la reabre para
+    /// aplicar uno, entrega lo que hacía justo antes: después ya no se puede saber.
+    pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
         self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
         let notices = match &mut self.link {
@@ -187,16 +188,19 @@ impl Session {
             }
         }
         let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
+        let mut before_change = None;
         if !busy
             && self.reopening.is_none()
             && let Some(options) = self.pending.take()
         {
+            before_change = Some(self.activity());
             self.reopen(options, self.same());
         }
         if self.is_draft_refused() && self.reopening.is_none() {
             self.reopen(self.options.clone(), Start::New(String::new()));
         }
         self.finish_reopening(ctx);
+        before_change
     }
 
     /// Una versión que no acepta un pedido ya escrito: termina apenas se abre.

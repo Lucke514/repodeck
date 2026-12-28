@@ -27,7 +27,8 @@ impl App {
         // Desde aquí, un cambio de las reglas hay que aceptarlo.
         let accepted = self.environment.guard.accepted();
         let noted = accepted.open(&workspace.root);
-        self.bench.show_workspace(ctx, workspace, accepted);
+        self.bench
+            .show_workspace(ctx, workspace, &self.environment.guard);
         if let Err(err) = noted {
             self.bench.say(err);
         }

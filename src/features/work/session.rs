@@ -81,12 +81,16 @@ impl Session {
         }
     }
 
-    /// `visible` si la persona lo está mirando.
-    pub fn poll(&mut self, ctx: &Context, visible: bool) {
-        match &mut self.work {
+    /// `visible` si la persona lo está mirando. Entrega lo que hacía un agente que se reabrió
+    /// para aplicar un cambio.
+    pub fn poll(&mut self, ctx: &Context, visible: bool) -> Option<Activity> {
+        let before_change = match &mut self.work {
             Work::Agent(session) => session.poll(ctx),
-            Work::Shell(terminal) | Work::Script(_, terminal) => terminal.poll(),
-        }
+            Work::Shell(terminal) | Work::Script(_, terminal) => {
+                terminal.poll();
+                None
+            }
+        };
         let activity = match &self.work {
             Work::Agent(session) => session.activity(),
             Work::Shell(terminal) | Work::Script(_, terminal) => match terminal.status() {
@@ -107,6 +111,12 @@ impl Session {
         if visible {
             self.unread = false;
         }
+        before_change
+    }
+
+    /// Lo que informa, visto o no.
+    pub fn reported(&self) -> Activity {
+        self.activity
     }
 
     /// Lo que se le muestra a la persona. Lo terminado que ya vio queda sin actividad.
