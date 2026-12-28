@@ -1,6 +1,7 @@
 //! Las ventanas de la pantalla de trabajo, encima de ella. Hay una a la vez.
 
-use eframe::egui::Context;
+use eframe::egui::{Context, OpenUrl};
+use rust_i18n::t;
 
 use super::broken_commits::Undo;
 use super::closing::{self, Restart};
@@ -9,11 +10,13 @@ use super::new_agent::{self, Agents, Form};
 use super::profile_card::Card;
 use super::{Workbench, settings};
 use crate::core::conversations::Conversations;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction, Closing, ViewAction};
 use crate::features::panel::Section;
 use crate::services::agent::Options;
+use crate::services::agent::readiness::Readiness;
 use crate::services::github::Connection;
-use crate::services::tools::Tools;
+use crate::services::tools::{Tool, Tools};
 use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style;
 
@@ -32,6 +35,11 @@ pub enum Dialog {
     /// El Git que hay no hace cumplir las reglas del workspace.
     Git(Box<Gate>),
     Undo(Undo),
+    /// Se pidió algo que solo funciona con Claude Code, y no está instalado.
+    NeedsClaude {
+        /// Fue el asistente de Configurar.
+        assistant: bool,
+    },
 }
 
 /// Dibuja la ventana que esté abierta. Devuelve lo que la persona confirmó cerrar.
@@ -115,6 +123,11 @@ pub fn show(
             None => true,
         },
         Dialog::Undo(undo) => bench.session(undo.id).is_some() && undo.dialog(ctx, actions),
+        // Si al volver a comprobar ya está, no queda nada que decir.
+        Dialog::NeedsClaude { assistant } => {
+            bench.readiness.of(Provider::Claude) == Some(Readiness::Missing)
+                && needs_claude(ctx, *assistant)
+        }
         Dialog::Closing(target) => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);
@@ -142,4 +155,25 @@ pub fn show(
         bench.dialog = Some(dialog);
     }
     confirmed
+}
+
+/// Lo que se dice en lugar de abrir una sesión que fallaría. Responde si sigue abierta.
+fn needs_claude(ctx: &Context, assistant: bool) -> bool {
+    let mut back = false;
+    let modal = style::modal(ctx, "falta Claude Code", 440.0, |ui| {
+        style::title(ui, t!("needs_claude.title"));
+        ui.label(match assistant {
+            true => t!("needs_claude.assistant"),
+            false => t!("needs_claude.other"),
+        });
+        ui.add_space(8.0);
+        style::buttons(ui, |ui| {
+            if style::secondary(ui, t!("welcome.how_to_install")).clicked() {
+                let url = Tool::Agent(Provider::Claude).install_url();
+                ui.ctx().open_url(OpenUrl::new_tab(url));
+            }
+            back = style::secondary(ui, t!("needs_claude.back")).clicked();
+        });
+    });
+    !back && !modal.should_close()
 }

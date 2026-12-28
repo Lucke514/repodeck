@@ -1,5 +1,6 @@
 //! La primera vez en RepoDeck: lo que hace falta tener y la cuenta de GitHub. No se puede omitir.
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::{
     self, Align, Button, Color32, Context, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense,
     Stroke, TextureHandle, Ui, Vec2, vec2,
@@ -9,9 +10,10 @@ use rust_i18n::t;
 use crate::core::place;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
+use crate::core::provider::Provider;
 use crate::services::github::{Connection, Failure, State};
 use crate::services::task::Task;
-use crate::services::tools::{Tool, Tools};
+use crate::services::tools::{Tool, Tools, needed};
 use crate::ui::icons::Icon;
 use crate::ui::signin::{Outcome, SignIn};
 use crate::ui::style;
@@ -28,8 +30,8 @@ const NARROW: f32 = 560.0;
 
 pub struct Welcome {
     checking: Task<Result<Vec<Tool>, Failure>>,
-    /// Lo que falta, o por qué no se pudo revisar. `None` hasta la primera respuesta.
-    missing: Option<Result<Vec<Tool>, Failure>>,
+    /// Lo que no está instalado, o por qué no se pudo revisar. `None` hasta la primera respuesta.
+    absent: Option<Result<Vec<Tool>, Failure>>,
     signin: Option<SignIn>,
     /// No se pudo crear la carpeta elegida.
     failed: Option<String>,
@@ -60,7 +62,7 @@ impl Welcome {
     pub fn start(ctx: &Context, tools: &Tools) -> Self {
         let mut welcome = Self {
             checking: Task::default(),
-            missing: None,
+            absent: None,
             signin: None,
             failed: None,
         };
@@ -69,21 +71,22 @@ impl Welcome {
     }
 
     fn check(&mut self, ctx: &Context, tools: &Tools) {
-        self.checking = check_tools(ctx, tools);
+        let tools = tools.clone();
+        self.checking = Task::spawn(ctx, move || tools.absent().map_err(Failure::from_run));
     }
 
     pub fn poll(&mut self, ctx: &Context, tools: &Tools, connection: &mut Connection) {
         let Some(answer) = self.checking.poll() else {
             return;
         };
-        if matches!(&answer, Ok(missing) if !missing.contains(&Tool::GitHub)) {
+        if matches!(&answer, Ok(absent) if !absent.contains(&Tool::GitHub)) {
             connection.check(ctx, tools);
         }
-        self.missing = Some(answer);
+        self.absent = Some(answer);
     }
 
     fn has_everything(&self) -> bool {
-        matches!(&self.missing, Some(Ok(missing)) if missing.is_empty())
+        matches!(&self.absent, Some(Ok(absent)) if needed(absent.clone()).is_empty())
     }
 
     /// Dibuja la bienvenida y responde lo que la persona pide.
@@ -237,7 +240,7 @@ impl Welcome {
             });
             return;
         }
-        let has_gh = matches!(&self.missing, Some(Ok(missing)) if !missing.contains(&Tool::GitHub));
+        let has_gh = matches!(&self.absent, Some(Ok(absent)) if !absent.contains(&Tool::GitHub));
         let ready = has_gh && !connection.is_checking();
         let connect = ui.add_enabled_ui(ready, |ui| style::github(ui, t!("github.connect")));
         if connect.inner.clicked() {
@@ -261,45 +264,55 @@ impl Welcome {
 
     fn requirements(&self, ui: &mut Ui) {
         ui.label(style::strong(t!("welcome.needs")));
-        // Filas más bajas que los botones del resto de la pantalla.
-        let height = std::mem::replace(&mut ui.spacing_mut().interact_size.y, 24.0);
+        // Cada fila mide lo que un botón, para que todas queden alineadas, tengan uno o no.
+        let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.y, 4.0);
         for tool in Tool::ALL {
-            ui.horizontal(|ui| {
-                ui.set_min_height(24.0);
-                let missing = match &self.missing {
-                    Some(Ok(missing)) => Some(missing.contains(&tool)),
-                    _ => None,
-                };
-                match missing {
-                    Some(true) => style::error_icon(ui),
-                    Some(false) => style::check_icon(ui),
-                    None if self.checking.is_running() => style::working_icon(ui),
-                    None => ui.add_space(24.0),
-                }
-                tool_name(ui, tool);
-                match missing {
-                    Some(true) => {
-                        ui.colored_label(colors().error, t!("welcome.not_installed"));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            // Cada fila tiene el mismo botón: el nombre los distingue al escuchar.
-                            let how = style::secondary(ui, t!("welcome.how_to_install"));
-                            if how.on_hover_text(tool.install_url()).clicked() {
-                                ui.ctx()
-                                    .open_url(egui::OpenUrl::new_tab(tool.install_url()));
-                            }
-                        });
-                    }
-                    Some(false) => {
-                        ui.label(t!("welcome.ready"));
-                    }
-                    None if self.checking.is_running() => {
-                        ui.label(t!("welcome.checking"));
-                    }
-                    None => {}
-                }
-            });
+            if tool == Tool::Agent(Provider::ALL[0]) {
+                ui.add_space(4.0);
+                ui.label(style::strong(t!("welcome.one_agent")));
+            }
+            self.requirement(ui, tool);
         }
-        ui.spacing_mut().interact_size.y = height;
+        ui.spacing_mut().item_spacing.y = gap;
+    }
+
+    fn requirement(&self, ui: &mut Ui, tool: Tool) {
+        ui.horizontal(|ui| {
+            let state = match &self.absent {
+                Some(Ok(absent)) if !absent.contains(&tool) => Some(Found::Installed),
+                Some(Ok(absent)) if needed(absent.clone()).contains(&tool) => Some(Found::Missing),
+                Some(Ok(_)) => Some(Found::Optional),
+                _ => None,
+            };
+            match state {
+                Some(Found::Installed) => style::check_icon(ui),
+                Some(Found::Missing) => style::error_icon(ui),
+                Some(Found::Optional) => {
+                    let (place, _) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
+                    Icon::Idle.paint(ui.painter(), place, colors().muted);
+                }
+                None if self.checking.is_running() => style::working_icon(ui),
+                None => ui.add_space(24.0),
+            }
+            tool_name(ui, tool);
+            match state {
+                Some(Found::Installed) => {
+                    ui.label(t!("welcome.ready"));
+                }
+                Some(Found::Missing) => {
+                    ui.colored_label(colors().error, t!("welcome.not_installed"));
+                    install_button(ui, tool);
+                }
+                Some(Found::Optional) => {
+                    ui.colored_label(colors().muted, t!("welcome.optional"));
+                    install_button(ui, tool);
+                }
+                None if self.checking.is_running() => {
+                    ui.label(t!("welcome.checking"));
+                }
+                None => {}
+            }
+        });
     }
 
     fn finish(&mut self, ui: &mut Ui, tools: &Tools, fields: &Fields<'_>) -> bool {
@@ -330,13 +343,13 @@ impl Welcome {
             }
         });
         let checking = busy || connection.is_checking();
-        let why = match &self.missing {
+        let why = match &self.absent {
             _ if checking => t!("welcome.checking").into_owned(),
             Some(Err(failure)) => failure.message(),
-            Some(Ok(missing)) if !missing.is_empty() => {
+            Some(Ok(absent)) if !complete => {
                 format!(
                     "{} {}",
-                    say_missing(missing),
+                    say_missing(&needed(absent.clone())),
                     t!("welcome.install_and_check")
                 )
             }
@@ -351,6 +364,32 @@ impl Welcome {
         }
         start
     }
+}
+
+/// Cómo está un programa en la lista.
+#[derive(Clone, Copy)]
+enum Found {
+    Installed,
+    Missing,
+    /// Un agente sin instalar cuando ya hay otro.
+    Optional,
+}
+
+/// «Cómo instalarlo», a la derecha de su fila.
+fn install_button(ui: &mut Ui, tool: Tool) {
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let text = t!("welcome.how_to_install");
+        let how = style::secondary(ui, text.clone());
+        // Se repite en varios agentes: al escucharlo dice de cuál es.
+        if matches!(tool, Tool::Agent(_)) {
+            let named = t!("agent_signin.named", action = text, agent = tool.name());
+            style::name(&how, Role::Button, &named);
+        }
+        if how.on_hover_text(tool.install_url()).clicked() {
+            ui.ctx()
+                .open_url(egui::OpenUrl::new_tab(tool.install_url()));
+        }
+    });
 }
 
 /// El recuadro de la cuenta de GitHub.
@@ -389,23 +428,35 @@ fn header(ui: &mut Ui, preferences: &mut Preferences) {
     ui.add_space(16.0);
 }
 
-/// Revisa en otro hilo qué programas faltan.
+/// Revisa en otro hilo qué falta para poder usar la app.
 pub fn check_tools(ctx: &Context, tools: &Tools) -> Task<Result<Vec<Tool>, Failure>> {
     let tools = tools.clone();
     Task::spawn(ctx, move || tools.missing().map_err(Failure::from_run))
 }
 
-/// «Falta Git.» o «Faltan Git y GitHub CLI.»
+/// «Falta Git.», «Faltan Git y GitHub CLI.» o «Falta al menos un agente.» De `missing()`, donde los
+/// agentes solo vienen si no hay ninguno.
 pub fn say_missing(missing: &[Tool]) -> String {
-    let names: Vec<_> = missing.iter().map(|tool| tool.name()).collect();
-    match names.as_slice() {
-        [name] => t!("tools.missing_one", name = name),
+    let is_agent = |tool: &&Tool| matches!(tool, Tool::Agent(_));
+    let names: Vec<_> = missing
+        .iter()
+        .filter(|tool| !is_agent(tool))
+        .map(|tool| tool.name())
+        .collect();
+    let mut said = match names.as_slice() {
+        [name] => t!("tools.missing_one", name = name).into_owned(),
         [first @ .., last] => {
-            t!("tools.missing_many", names = first.join(", "), last = last)
+            t!("tools.missing_many", names = first.join(", "), last = last).into_owned()
         }
-        [] => return String::new(),
+        [] => String::new(),
+    };
+    if missing.iter().any(|tool| is_agent(&tool)) {
+        if !said.is_empty() {
+            said.push(' ');
+        }
+        said.push_str(&t!("tools.no_agent"));
     }
-    .into_owned()
+    said
 }
 
 fn introduction(ui: &mut Ui, name: &str, with_points: bool) {
@@ -421,10 +472,7 @@ fn introduction(ui: &mut Ui, name: &str, with_points: bool) {
     }
     for (title, detail) in [
         (t!("welcome.point_repos"), t!("welcome.point_repos_detail")),
-        (
-            t!("welcome.point_claude"),
-            t!("welcome.point_claude_detail"),
-        ),
+        (t!("welcome.point_agent"), t!("welcome.point_agent_detail")),
         (t!("welcome.point_state"), t!("welcome.point_state_detail")),
     ] {
         ui.add_space(10.0);

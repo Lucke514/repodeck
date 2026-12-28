@@ -222,7 +222,12 @@ impl App {
             let mut error = welcome::say_missing(&missing);
             for tool in missing {
                 error.push(' ');
-                error.push_str(&t!("tools.how_to", url = tool.install_url()));
+                let url = tool.install_url();
+                error.push_str(&match tool {
+                    // De varios agentes hay que saber cuál es cada dirección.
+                    Tool::Agent(_) => t!("tools.where", name = tool.name(), url = url),
+                    _ => t!("tools.how_to", url = url),
+                });
             }
             self.bench.say(error);
         }
@@ -345,8 +350,9 @@ impl eframe::App for App {
             self.home.reread();
         }
         self.at_home = at_home;
-        // La persona pudo iniciar sesión fuera de RepoDeck.
-        if returned && self.is_in_settings() {
+        // La persona pudo instalar o iniciar sesión fuera de RepoDeck.
+        let needs_claude = matches!(self.bench.dialog, Some(Dialog::NeedsClaude { .. }));
+        if returned && (self.is_in_settings() || needs_claude) {
             self.bench.readiness.check(&ctx, &self.environment.tools);
         }
         self.return_focus(&ctx);

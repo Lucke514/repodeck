@@ -14,6 +14,8 @@ use eframe::egui::{self, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
+use repodeck::core::conversations::{Conversation, Conversations};
+use repodeck::core::provider::Provider;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 
@@ -581,4 +583,56 @@ fn agentes_al_cerrar_ajustes_vuelve_nuevo_agente_con_el_pedido() {
     harness.run_steps(3);
     assert!(!has(&harness, "Tu nombre"));
     assert_eq!(prompt(&harness), ("Agrega la moneda".to_owned(), true));
+}
+
+#[test]
+fn without_claude_code_its_buttons_say_so_instead_of_opening() {
+    let _language = spanish();
+    let computer = Computer::new();
+    computer.install("claude", false);
+    computer.program("codex", "exit 0");
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path(), "uno", &["api"]);
+    let mut saved = saved_with(std::slice::from_ref(&root));
+    let conversation = Conversation {
+        id: "vieja".into(),
+        title: "Moneda".into(),
+        workspace: root.clone(),
+        folder: root,
+        branch: None,
+        date: 0,
+        provider: Provider::Claude,
+    };
+    let mut conversations = Conversations::default();
+    conversations.note(conversation);
+    conversations.save(&mut saved);
+    let mut harness = open(&computer, &saved);
+    // Ajustes muestra cuándo ya se sabe qué hay instalado.
+    click(&mut harness, "Ajustes");
+    expect(&mut harness, "Cómo instalarlo: Claude Code");
+    click(&mut harness, "Cancelar");
+
+    let title = "Esto funciona con Claude Code";
+    let why =
+        "Esto usa Claude Code, y no está instalado. Lo demás funciona con el agente que tienes.";
+    click(&mut harness, "Abrir con Claude");
+    expect(&mut harness, why);
+    click(&mut harness, "Volver");
+    assert!(!has(&harness, title));
+    click(&mut harness, "Retomar");
+    expect(&mut harness, title);
+
+    // Instalado desde fuera, al volver ya no hay nada que decir.
+    computer.install("claude", true);
+    harness.event(egui::Event::WindowFocused(true));
+    assert!(wait(|| {
+        harness.step();
+        !has(&harness, title)
+    }));
+    // No se abrió ni se retomó ninguna conversación.
+    let calls = computer.calls();
+    assert!(
+        !calls.contains("--session-id") && !calls.contains("--resume"),
+        "{calls}"
+    );
 }

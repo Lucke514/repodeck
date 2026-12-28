@@ -62,10 +62,9 @@ fn welcome_without_github() {
 fn welcome_missing_a_program() {
     let _theme = usual();
     let computer = Computer::signed_in();
-    computer.install("claude", false);
+    computer.install("gh", false);
     let mut screen = welcome(&computer, "~/workspaces");
-    expect(&mut screen, "Hola, Ana Rojas");
-    shot(&mut screen, "BienvenidaFalta", "Falta Claude Code.");
+    shot(&mut screen, "BienvenidaFalta", "Falta GitHub CLI.");
 }
 
 #[test]

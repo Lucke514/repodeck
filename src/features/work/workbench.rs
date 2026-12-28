@@ -23,7 +23,7 @@ use crate::features::action::{
 };
 use crate::features::panel::{Panel, Section};
 use crate::features::specs::SpecsView;
-use crate::services::agent::readiness::Statuses;
+use crate::services::agent::readiness::{Readiness, Statuses};
 use crate::services::agent::{Catalogs, Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
@@ -476,6 +476,29 @@ impl Workbench {
         }
     }
 
+    /// Si la acción abre Claude Code y se sabe que no está instalado. Con cualquier otro estado,
+    /// también mientras se comprueba, se intenta abrir.
+    fn lacks_claude(&self, action: &AgentAction) -> bool {
+        let is_claude = |id| {
+            let mut desks = self.desks.iter();
+            let session = desks.find_map(|desk| desk.session(id));
+            let agent = session.and_then(Session::agent);
+            agent.is_some_and(|agent| agent.provider() == Provider::Claude)
+        };
+        let wants_claude = match action {
+            AgentAction::StartAgent { provider, .. } => *provider == Provider::Claude,
+            AgentAction::Assistant => true,
+            AgentAction::Resume(id)
+            | AgentAction::ResumeWith(id, _)
+            | AgentAction::StartOver(id) => is_claude(*id),
+            _ => false,
+        };
+        // Ir a una conversación ya abierta no abre nada.
+        wants_claude
+            && self.readiness.of(Provider::Claude) == Some(Readiness::Missing)
+            && self.opens(action).is_some()
+    }
+
     /// Lo que se hace con un agente, una terminal o una conversación. Con reglas, lo que abre algo
     /// espera antes a saber si el Git que hay las hace cumplir.
     pub fn agent(
@@ -485,6 +508,11 @@ impl Workbench {
         conversations: &mut Conversations,
         action: AgentAction,
     ) {
+        if self.lacks_claude(&action) {
+            let assistant = matches!(action, AgentAction::Assistant);
+            self.dialog = Some(Dialog::NeedsClaude { assistant });
+            return;
+        }
         if let Some((root, cwd)) = self.opens(&action)
             && environment.guard.has_rules(&root)
         {
