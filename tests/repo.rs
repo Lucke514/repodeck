@@ -19,6 +19,7 @@ use comun::{Saved, app_with, click, expect, has, on_screen, start_agent, wait};
 
 /// Dice en qué está y espera, sin hacer nada más.
 const FAKE: &str = r#"
+case "$1" in --version|auth) exit 0 ;; esac
 say() { printf '\033]7501;state=%s:app=claude-code%s\033\\' "$1" "$2"; }
 printf '%s\n' "$@" > ROOT/args
 say working
