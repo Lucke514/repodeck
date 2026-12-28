@@ -2,6 +2,8 @@
 
 ## Sin publicar
 
+- En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
+
 ## 0.1.0
 
 Primera beta de RepoDeck, para macOS y Linux.
