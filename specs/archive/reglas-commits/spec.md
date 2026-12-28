@@ -2,7 +2,7 @@
 
 # Spec: Reglas de commits
 
-> Status: approved
+> Status: implemented
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only

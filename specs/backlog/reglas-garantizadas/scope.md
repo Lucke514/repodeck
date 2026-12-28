@@ -8,5 +8,5 @@ Que el trabajo de cualquier agente cumpla las reglas del equipo sin depender de 
 
 | Slug | Responsibility | Depends-on | Rank | Status |
 |---|---|---|---|---|
-| reglas-commits | Hacer cumplir las reglas del equipo en los commits y en lo que se sube | — | 1 | pending |
+| reglas-commits | Hacer cumplir las reglas del equipo en los commits y en lo que se sube | — | 1 | done |
 | verificaciones-agente | Correr las verificaciones de cada repo, como sus pruebas, antes de dar un agente por listo | reglas-commits | 2 | pending |
