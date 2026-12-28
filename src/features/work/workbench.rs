@@ -293,6 +293,15 @@ impl Workbench {
         desks.find_map(|desk| Some((desk, desk.session(id)?, from_row)))
     }
 
+    /// La pantalla de commits se dibujó: lo que muestra queda visto.
+    pub fn see_commits(&mut self) {
+        if let Some((id, _)) = self.commits
+            && let Some(session) = self.session(id)
+        {
+            session.audit.see();
+        }
+    }
+
     pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
         match action {
             CommitsAction::Show { id, from_row } => {

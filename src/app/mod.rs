@@ -222,16 +222,19 @@ impl App {
     fn show_overview(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let frame = egui::Frame::new().fill(colors().panel);
         let content = egui::CentralPanel::default().frame(frame);
-        content.show(ui, |ui| match self.bench.commits() {
-            Some((desk, session, from_row)) => {
-                let back = if from_row {
-                    Action::Nav(NavAction::Select(session.id))
-                } else {
-                    Action::Commits(CommitsAction::Close)
-                };
-                broken_commits::show(ui, desk, session, back, actions);
+        content.show(ui, |ui| {
+            match self.bench.commits() {
+                Some((desk, session, from_row)) => {
+                    let back = if from_row {
+                        Action::Nav(NavAction::Select(session.id))
+                    } else {
+                        Action::Commits(CommitsAction::Close)
+                    };
+                    broken_commits::show(ui, desk, session, back, actions);
+                }
+                None => overview::show(ui, &self.bench.desks, actions),
             }
-            None => overview::show(ui, &self.bench.desks, actions),
+            self.bench.see_commits();
         });
     }
 
