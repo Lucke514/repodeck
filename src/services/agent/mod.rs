@@ -258,6 +258,13 @@ impl Session {
         }
     }
 
+    /// Si se sabe que no hay nada a medio escribir en su terminal: enviarle algo lo borraría.
+    pub fn is_input_empty(&self) -> bool {
+        match self.link {
+            Link::Claude(_) => claude::is_input_empty(&self.terminal.solid_text()),
+        }
+    }
+
     /// Le envía un pedido, como si la persona lo escribiera en la terminal.
     pub fn say(&mut self, ctx: &Context, text: &str) {
         // Borra el pedido con que se abrió, si todavía está escrito.
