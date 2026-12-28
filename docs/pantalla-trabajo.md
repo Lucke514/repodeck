@@ -51,8 +51,8 @@ Además de los agentes, tiene **Configurar** y **Specs** ([más](configurar.md))
 Pulsar un repo abre [su vista](repo.md). Al pie están el idioma y tu perfil.
 
 Con [reglas de commits](reglas-commits.md), la barra también avisa **Las reglas cambiaron** cuando hay un cambio
-por aceptar, y la fila de un agente que terminó dice cuántos commits no cumplen. Pulsar esa fila abre la lista de
-esos commits; **Volver** te lleva al agente.
+por aceptar, y la fila de un agente que terminó dice cuántos commits no cumplen. Pulsar esa fila abre la
+primera vez la lista de esos commits; después te lleva directo al agente.
 
 ### Varios a la vista
 

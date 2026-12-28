@@ -207,6 +207,9 @@ Si alguno no cumple, su fila dice cuántos hay. Pulsa la fila, o **Ver commits**
 cada commit, qué regla falla y si se puede deshacer. Si otro agente trabajaba a la vez en ese repo, también lo
 dice.
 
+La fila abre esa lista solo la primera vez, o cuando aparece otro commit que no cumple. Después lleva directo al
+agente, y la lista sigue en **Ver commits**.
+
 Con un Claude Code que [no informa su estado](pantalla-trabajo.md#lo-que-conviene-saber), la revisión espera a que
 la sesión termine.
 
