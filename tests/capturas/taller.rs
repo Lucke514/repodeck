@@ -1,0 +1,184 @@
+//! La pantalla de trabajo y sus agentes.
+
+use std::fs;
+
+use repodeck::core::workspace::Workspace;
+
+use super::comun::taller::{Setup, asks, sample, talk};
+use super::comun::{Saved, click, expect, git, start_agent};
+use super::{DATA, Screen, ana, design, open, shot, usual};
+
+/// El diseño con un agente en `api` que ya conversó.
+fn talking() -> (Setup, super::Design, Screen) {
+    let setup = Setup::new();
+    let design = design(&setup);
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root.clone()), environment);
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    setup.order("api", "dice \u{1b}[31mrojo \u{1b}[32mverde \u{1b}[34mazul");
+    setup.order("api", DATA);
+    talk(&setup, &sample(&design.root));
+    expect(&mut screen, "Modelo Opus 5.6");
+    (setup, design, screen)
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn empty_and_new_agent() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let design = design(&setup);
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root), environment);
+    shot(&mut screen, "TallerVacio", "¿En qué trabajamos?");
+    click(&mut screen, "Nuevo agente");
+    shot(&mut screen, "NuevoAgente", "¿Qué quieres que haga?");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn several_agents() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let design = design(&setup);
+    setup.computer.set("signed-in", true);
+    let account = r#"{"login":"ana","id":7,"bio":"Construyo herramientas para equipos de producto. Valparaíso.","public_repos":24,"followers":132}"#;
+    fs::write(setup.computer.path("account"), account).unwrap();
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root.clone()), environment);
+    start_agent(&mut screen, "Revisar dependencias", None);
+    setup.order("mi-workspace", "trabaja");
+    start_agent(&mut screen, "Pruebas de pago", Some("web"));
+    setup.order("web", "trabaja");
+    start_agent(&mut screen, "Textos de la portada", Some("landing"));
+    setup.order("landing", "pregunta");
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    setup.order("api", DATA);
+    talk(&setup, &sample(&design.root));
+    setup.order("api", "permiso");
+    let page = design.root.join("web/app/pedidos/page.tsx");
+    let page = serde_json::json!({"file_path": page, "old_string": "  <Total valor={pedido.total} />", "new_string": "  <Total valor={pedido.total} moneda={pedido.moneda} />"});
+    setup.order("api", &asks("Edit", &page));
+    setup.order("mi-workspace", "termina");
+    shot(&mut screen, "Taller", "¿Edito web/app/pedidos/page.tsx?");
+
+    click(&mut screen, "@ana");
+    shot(&mut screen, "TallerPerfil", "Organizaciones");
+    click(&mut screen, "@ana");
+    click(&mut screen, "Todos los agentes, 2 agentes te esperan");
+    shot(&mut screen, "TallerAgentes", "Te esperan");
+    click(&mut screen, "mi-workspace, 2 agentes te esperan");
+    click(&mut screen, "Modelo Opus 5.6");
+    shot(&mut screen, "TallerAjustes", "Solo para este agente");
+    click(&mut screen, "Cancelar");
+    click(&mut screen, "Reiniciar");
+    shot(
+        &mut screen,
+        "TallerReiniciar",
+        "Reiniciar «Moneda en los pedidos»",
+    );
+    click(&mut screen, "Cancelar");
+    click(&mut screen, "Cerrar mi-workspace");
+    shot(&mut screen, "TallerCierre", "sin terminar en mi-workspace");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn two_workspaces_at_once() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = talking();
+    let store = setup.workspace("tienda", &["catalogo"]);
+    click(&mut screen, "Abrir otro workspace");
+    setup.computer.will_pick(&store);
+    click(&mut screen, "Abrir otra carpeta");
+    start_agent(&mut screen, "Fichas del catálogo", Some("catalogo"));
+    setup.order("catalogo", "trabaja");
+    click(&mut screen, "Ver dos a la vez");
+    click(&mut screen, "Moneda en los pedidos. mi-workspace, api");
+    shot(&mut screen, "TallerDividido", "tienda, catalogo");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn one_agent_and_its_terminal() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = talking();
+    click(&mut screen, "Terminal");
+    shot(&mut screen, "TallerTerminal", "Conversación");
+    click(&mut screen, "Conversación");
+    setup.order("api", "menu Do you trust the files in this folder?");
+    shot(
+        &mut screen,
+        "TallerPideTerminal",
+        "Claude Code pide confiar en esta carpeta",
+    );
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn a_question() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = talking();
+    let option = |name: &str, about: &str| serde_json::json!({"label": name, "description": about});
+    let input = serde_json::json!({"questions": [{
+        "question": "¿Dónde guardamos la moneda?",
+        "options": [
+            option("En cada pedido", "Cada uno puede tener la suya"),
+            option("En la cuenta", "Todos usan la misma"),
+        ],
+    }]});
+    setup.order("api", &asks("AskUserQuestion", &input));
+    shot(&mut screen, "TallerPregunta", "¿Dónde guardamos la moneda?");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn a_cut_session() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = talking();
+    setup.order("api", "dice Llegaste al límite de tu plan.");
+    setup.order("api", "sale 1");
+    shot(&mut screen, "TallerTerminada", "Esta sesión se cortó");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_repo_view() {
+    let _theme = usual();
+    let (_setup, _design, mut screen) = talking();
+    super::click_part(&mut screen, "api. feature/moneda");
+    shot(&mut screen, "TallerRepo", "Agentes en este repo");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn repos_in_different_states() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let design = design(&setup);
+    // Uno con commits por subir, otro por traer, uno limpio y uno sin clonar.
+    git(&design.api.repo, &["commit", "-qam", "feat: moneda"]);
+    design
+        .web
+        .push("feature/moneda", "a.txt", "de otra persona\n");
+    git(&design.web.repo, &["fetch", "-q"]);
+    fs::remove_dir_all(design.root.join("infra")).unwrap();
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root), environment);
+    shot(&mut screen, "TallerRepos", "Clonar el que falta");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn a_new_workspace() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let root = setup.dir.path().join("mi-workspace");
+    fs::create_dir(&root).unwrap();
+    Workspace::create(&root).unwrap();
+    let saved: Saved = ana();
+    let mut screen = open(&saved, Some(root), setup.computer.environment());
+    shot(&mut screen, "TallerNuevoWs", "Todavía no hay repos");
+}

@@ -1,97 +1,38 @@
-//! Lo conversado, en bloques. Claude Code guarda cada sesión en un archivo, una línea por paso;
-//! aquí se entiende lo que hay que mostrar y se pasa por alto lo demás.
+//! Claude Code guarda cada sesión en un archivo, una línea por paso; aquí se entiende lo que hay
+//! que mostrar y se pasa por alto lo demás.
 
 use std::collections::HashMap;
 
 use serde_json::Value;
 
+use super::{Block, Kind, Outcome, Question, Tool};
 use crate::core::diff::{self, Change, Line};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Block {
-    /// Lo que pidió la persona.
-    Prompt(String),
-    /// Lo que dice Claude, en Markdown.
-    Text(String),
-    Tool(Tool),
-    /// La persona lo interrumpió.
-    Interrupted,
-    /// La sesión no pudo seguir, y por qué.
-    Error(String),
-}
-
-/// Algo que hizo Claude.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Tool {
-    id: String,
-    pub kind: Kind,
-    /// La carpeta donde lo hizo.
-    pub folder: String,
-    /// Nada mientras no termina.
-    pub outcome: Option<Outcome>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Kind {
-    Read(String),
-    Edit {
-        path: String,
-        lines: Vec<Line>,
-    },
-    Run(String),
-    Search(String),
-    Plan(String),
-    Questions(Vec<Question>),
-    /// Otra herramienta: su nombre y sobre qué.
-    Other {
-        name: String,
-        about: String,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Outcome {
-    pub text: String,
-    pub failed: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Question {
-    pub text: String,
-    /// Lo que se puede elegir y qué significa.
-    pub options: Vec<(String, String)>,
-    /// Se puede elegir más de una.
-    pub many: bool,
-    /// Lo que ya se respondió.
-    pub answer: Option<String>,
-}
-
-impl Kind {
-    pub fn of(name: &str, input: &Value) -> Self {
-        let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
-        match name {
-            "Read" => Self::Read(text("file_path")),
-            "Edit" => Self::Edit {
-                path: text("file_path"),
-                lines: diff::lines(&text("old_string"), &text("new_string")),
-            },
-            "Write" => Self::Edit {
-                path: text("file_path"),
-                lines: diff::lines("", &text("content")),
-            },
-            "NotebookEdit" => Self::Edit {
-                path: text("notebook_path"),
-                lines: diff::lines("", &text("new_source")),
-            },
-            "Bash" => Self::Run(text("command")),
-            "Grep" | "Glob" => Self::Search(text("pattern")),
-            "ExitPlanMode" => Self::Plan(text("plan")),
-            "AskUserQuestion" => Self::Questions(questions(input)),
-            _ => Self::Other {
-                name: name.to_owned(),
-                about: about(input),
-            },
-        }
+/// Lo que hace una herramienta de Claude Code, según su nombre y lo que recibe.
+pub fn kind_of(name: &str, input: &Value) -> Kind {
+    let text = |key: &str| input[key].as_str().unwrap_or_default().to_owned();
+    match name {
+        "Read" => Kind::Read(text("file_path")),
+        "Edit" => Kind::Edit {
+            path: text("file_path"),
+            lines: diff::lines(&text("old_string"), &text("new_string")),
+        },
+        "Write" => Kind::Edit {
+            path: text("file_path"),
+            lines: diff::lines("", &text("content")),
+        },
+        "NotebookEdit" => Kind::Edit {
+            path: text("notebook_path"),
+            lines: diff::lines("", &text("new_source")),
+        },
+        "Bash" => Kind::Run(text("command")),
+        "Grep" | "Glob" => Kind::Search(text("pattern")),
+        "ExitPlanMode" => Kind::Plan(text("plan")),
+        "AskUserQuestion" => Kind::Questions(questions(input)),
+        _ => Kind::Other {
+            name: name.to_owned(),
+            about: about(input),
+        },
     }
 }
 
@@ -222,7 +163,7 @@ impl Transcript {
                     let name = part["name"].as_str().unwrap_or_default();
                     self.blocks.push(Block::Tool(Tool {
                         id: part["id"].as_str().unwrap_or_default().to_owned(),
-                        kind: Kind::of(name, &part["input"]),
+                        kind: kind_of(name, &part["input"]),
                         folder: entry["cwd"].as_str().unwrap_or_default().to_owned(),
                         outcome: None,
                     }));

@@ -10,28 +10,8 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
-use super::options::Effort;
 use crate::core::claude_settings;
-
-/// Lo que informa Claude Code de la sesión.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Facts {
-    /// Cambia si la persona parte otra conversación en la misma sesión, por ejemplo con `/clear`.
-    pub session: Option<String>,
-    /// El nombre que la persona le puso con `/rename`.
-    pub name: Option<String>,
-    pub model: Option<Model>,
-    pub effort: Option<Effort>,
-    /// Porcentaje.
-    pub context: Option<u8>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Model {
-    pub id: String,
-    /// Como lo escribe Claude Code: «Opus 5.6».
-    pub name: String,
-}
+use crate::services::agent::{Effort, Facts, Model};
 
 /// El archivo donde quedan los datos. Se borra al soltarlo.
 #[derive(Debug)]

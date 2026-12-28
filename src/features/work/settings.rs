@@ -3,13 +3,15 @@
 use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
-use crate::services::claude::{Effort, MODELS, Mode, Options, is_model};
+use crate::core::provider::Provider;
+use crate::services::agent::{Effort, Mode, Options, efforts, is_model, models, modes};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
-/// El nombre de un modelo, desde su alias o desde lo que informa Claude Code.
-pub fn model(id: &str) -> String {
-    let alias = MODELS.iter().find(|alias| is_model(id, alias));
+/// El nombre de un modelo, desde su alias o desde lo que informa el agente.
+pub fn model(provider: Provider, id: &str) -> String {
+    let mut aliases = models(provider).iter();
+    let alias = aliases.find(|alias| is_model(provider, id, alias));
     let Some(alias) = alias else {
         return id.to_owned();
     };
@@ -43,16 +45,17 @@ fn about_mode(mode: Mode) -> String {
 }
 
 /// Los tres controles, para un agente que ya existe o uno nuevo.
-pub fn choose(ui: &mut Ui, options: &mut Options) {
+pub fn choose(ui: &mut Ui, provider: Provider, options: &mut Options) {
     ui.label(style::strong(t!("settings.model")));
     let width = (ui.available_width() - 6.0) / 2.0;
     ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-    for pair in MODELS.chunks(2) {
+    for pair in models(provider).chunks(2) {
         ui.horizontal(|ui| {
             for alias in pair {
                 let chosen = options.model.as_deref();
-                let on = chosen.is_some_and(|id| is_model(id, alias));
-                let card = style::choice_card(ui, width, on, &model(alias), &about(alias));
+                let on = chosen.is_some_and(|id| is_model(provider, id, alias));
+                let name = model(provider, alias);
+                let card = style::choice_card(ui, width, on, &name, &about(alias));
                 if card.clicked() {
                     options.model = Some((*alias).to_owned());
                 }
@@ -62,24 +65,28 @@ pub fn choose(ui: &mut Ui, options: &mut Options) {
     ui.add_space(8.0);
     ui.label(style::strong(t!("settings.effort_title")));
     ui.label(t!("settings.effort_detail"));
-    let names = Effort::ALL.map(effort);
-    let on = Effort::ALL
+    let offered = efforts(provider);
+    let names: Vec<_> = offered.iter().copied().map(effort).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let on = offered
         .iter()
         .position(|option| options.effort == Some(*option));
-    if let Some(chosen) = style::choices(ui, &names.each_ref().map(String::as_str), on) {
-        options.effort = Some(Effort::ALL[chosen]);
+    if let Some(chosen) = style::choices(ui, &names, on) {
+        options.effort = Some(offered[chosen]);
     }
     ui.add_space(8.0);
     ui.label(style::strong(t!("settings.mode_title")));
     if let Some(chosen) = options.mode {
         ui.label(about_mode(chosen));
     }
-    let names = Mode::ALL.map(mode);
-    let on = Mode::ALL
+    let offered = modes(provider);
+    let names: Vec<_> = offered.iter().copied().map(mode).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let on = offered
         .iter()
         .position(|option| options.mode == Some(*option));
-    if let Some(chosen) = style::choices(ui, &names.each_ref().map(String::as_str), on) {
-        options.mode = Some(Mode::ALL[chosen]);
+    if let Some(chosen) = style::choices(ui, &names, on) {
+        options.mode = Some(offered[chosen]);
     }
 }
 
@@ -90,8 +97,13 @@ pub enum Answer {
     Workspace,
 }
 
-/// Los ajustes de un solo agente. `busy` si Claude está trabajando ahora.
-pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer> {
+/// Los ajustes de un solo agente. `busy` si el agente está trabajando ahora.
+pub fn dialog(
+    ctx: &Context,
+    provider: Provider,
+    options: &mut Options,
+    busy: bool,
+) -> Option<Answer> {
     let modal = style::modal(ctx, "ajustes", 520.0, |ui| {
         ui.label(
             RichText::new(t!("settings.title"))
@@ -100,7 +112,7 @@ pub fn dialog(ctx: &Context, options: &mut Options, busy: bool) -> Option<Answer
         );
         ui.label(t!("settings.detail"));
         ui.add_space(6.0);
-        choose(ui, options);
+        choose(ui, provider, options);
         ui.add_space(4.0);
         ui.separator();
         ui.label(if busy {

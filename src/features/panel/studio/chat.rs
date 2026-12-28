@@ -13,7 +13,7 @@ use super::super::Cx;
 use super::talk::Talk;
 use crate::core::place;
 use crate::core::transcript::{Block, Kind, Question};
-use crate::services::claude::{Ask, Demand, Response};
+use crate::services::agent::{Ask, Demand, Response};
 use crate::ui::icons::Icon;
 use crate::ui::markdown;
 use crate::ui::style;

@@ -172,7 +172,7 @@ fn heading(ui: &mut Ui, text: String) {
 
 /// «4 agentes y 1 terminal».
 fn count(open: &[&Session]) -> String {
-    let agents = open.iter().filter(|session| session.claude().is_some());
+    let agents = open.iter().filter(|session| session.agent().is_some());
     let agents = agents.count();
     let terminals = open.len() - agents;
     let agents_text = i18n::count("update.confirm.agents", agents);

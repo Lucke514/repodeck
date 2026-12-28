@@ -14,8 +14,8 @@ use std::path::{Path, PathBuf};
 use rust_i18n::t;
 use serde_json::{Map, Value, json};
 
-use crate::core::agents;
 use crate::core::skills::{self, Power};
+use crate::core::subagents;
 
 /// Lo que hay que agregar a `claude` para una sesión en un repo.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -41,11 +41,11 @@ pub fn prepare(
         .into_iter()
         .map(|skill| (PathBuf::from(skill.name), skill.path))
         .collect();
-    let agents: BTreeMap<_, _> = agents::list(root)
+    let agents: BTreeMap<_, _> = subagents::list(root)
         .into_iter()
         .filter(|agent| agent.problem.is_none())
         .map(|agent| {
-            let path = root.join(agents::FOLDER).join(&agent.file);
+            let path = root.join(subagents::FOLDER).join(&agent.file);
             // En una sola carpeta, para no crear subcarpetas de enlaces.
             let name = agent.file.display().to_string().replace('/', "-");
             (PathBuf::from(name), path)
@@ -151,8 +151,8 @@ mod tests {
         }
         write(&home.join("skills/dos/SKILL.md"), "");
         let agent = "---\nname: a\ndescription: b\n---\n";
-        write(&root.join(agents::FOLDER).join("sub/a.md"), agent);
-        write(&root.join(agents::FOLDER).join("roto.md"), "");
+        write(&root.join(subagents::FOLDER).join("sub/a.md"), agent);
+        write(&root.join(subagents::FOLDER).join("roto.md"), "");
         let all = prepare(&root, &repo, &data, Some(&home)).unwrap();
         let folder = all.folder.unwrap();
         assert!(folder.ends_with("ws"));

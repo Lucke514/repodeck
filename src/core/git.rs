@@ -34,7 +34,7 @@ pub fn read(path: &Path) -> RepoState {
     if !path.join(".git").exists() {
         return RepoState::Missing;
     }
-    // --no-optional-locks: no compite por index.lock con el git de una sesión de Claude.
+    // --no-optional-locks: no compite por index.lock con el git de una sesión de un agente.
     let output = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")
@@ -174,7 +174,7 @@ pub(crate) fn run<S: AsRef<OsStr>>(
     deadline: Instant,
 ) -> Result<Vec<u8>, Failure> {
     let failed = |err: io::Error| Failure::Git(t!("error.run_git", err = err).into_owned());
-    // --no-optional-locks: no compite por index.lock con el git de una sesión de Claude.
+    // --no-optional-locks: no compite por index.lock con el git de una sesión de un agente.
     let mut child = Command::new("git")
         .arg("--no-optional-locks")
         .arg("-C")

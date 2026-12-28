@@ -11,11 +11,12 @@ use super::profile_card::Card;
 use super::{Desk, Screen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
+use crate::core::provider::Provider;
 use crate::core::workspace::Workspace;
 use crate::features::action::{Action, AgentAction, Closing, NavAction, ViewAction};
 use crate::features::panel::Panel;
 use crate::features::specs::SpecsView;
-use crate::services::claude::{self, Options, Place, Start};
+use crate::services::agent::{Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::terminal::{Command, Terminal};
 use crate::services::tools::Tools;
@@ -50,8 +51,8 @@ impl Workbench {
         self.desks.iter_mut().find_map(|desk| desk.session_mut(id))
     }
 
-    fn claude(&mut self, id: u64) -> Option<&mut claude::Session> {
-        self.session(id)?.claude_mut()
+    fn agent_mut(&mut self, id: u64) -> Option<&mut AgentSession> {
+        self.session(id)?.agent_mut()
     }
 
     /// Muestra un workspace en su pestaña, o va a la que ya tiene.
@@ -84,10 +85,11 @@ impl Workbench {
         }
     }
 
-    fn start_claude(
+    fn start_agent(
         &mut self,
         ctx: &Context,
         tools: &Tools,
+        provider: Provider,
         place: Place,
         options: Options,
         start: Start,
@@ -100,8 +102,8 @@ impl Workbench {
             return;
         }
         let repo = self.desk().and_then(|desk| desk.repo_at(&place.cwd));
-        match claude::Session::open(ctx, tools, place, options, start) {
-            Ok(session) => self.add(Work::Claude(Box::new(session)), repo),
+        match AgentSession::open(ctx, tools, provider, place, options, start) {
+            Ok(session) => self.add(Work::Agent(Box::new(session)), repo),
             Err(err) => self.say(err),
         }
     }
@@ -109,13 +111,13 @@ impl Workbench {
     fn open_conversation(&self, id: &str) -> Option<u64> {
         let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
         let open = |session: &&Session| {
-            let claude = session.claude();
-            claude.is_some_and(|claude| claude.id() == id && claude.terminal.is_running())
+            let agent = session.agent();
+            agent.is_some_and(|agent| agent.id() == id && agent.terminal.is_running())
         };
         sessions.find(open).map(|session| session.id)
     }
 
-    /// Un programa en la terminal, que no es Claude.
+    /// Un programa en la terminal, que no es un agente.
     fn run(&mut self, ctx: &Context, command: Command, cwd: PathBuf, label: Option<String>) {
         match Terminal::spawn(ctx, command, &cwd) {
             Ok(terminal) => {
@@ -213,7 +215,7 @@ impl Workbench {
                 .iter()
                 .position(|desk| desk.session(*id).is_some()),
             Action::Agent(
-                AgentAction::StartClaude { .. }
+                AgentAction::StartAgent { .. }
                 | AgentAction::StartShell(_)
                 | AgentAction::Script(_)
                 | AgentAction::Run { .. },
@@ -272,11 +274,12 @@ impl Workbench {
                     self.dialog = Some(Dialog::New(form));
                 }
             }
-            AgentAction::StartClaude {
+            AgentAction::StartAgent {
+                provider,
                 place,
                 options,
                 start,
-            } => self.start_claude(ctx, tools, place, options, start),
+            } => self.start_agent(ctx, tools, provider, place, options, start),
             AgentAction::StartShell(cwd) => self.run(ctx, Command::shell(), cwd, None),
             AgentAction::Script(name) => self.run_script(ctx, tools, name),
             AgentAction::Run { label, argv } => {
@@ -288,37 +291,37 @@ impl Workbench {
                 self.run(ctx, command, root, Some(label));
             }
             AgentAction::AskSettings(id) => {
-                if let Some(claude) = self.claude(id) {
-                    let options = claude.pending().cloned().unwrap_or(claude.current());
+                if let Some(agent) = self.agent_mut(id) {
+                    let options = agent.pending().cloned().unwrap_or(agent.current());
                     self.dialog = Some(Dialog::Settings { id, options });
                 }
             }
             AgentAction::Change(id, options) => {
-                if let Some(claude) = self.claude(id)
-                    && claude.current() != options
+                if let Some(agent) = self.agent_mut(id)
+                    && agent.current() != options
                 {
-                    claude.change(options);
+                    agent.change(options);
                 }
             }
             AgentAction::CancelChange(id) => {
-                self.claude(id).map(claude::Session::cancel_change);
+                self.agent_mut(id).map(AgentSession::cancel_change);
             }
             AgentAction::AskRestart(id) => {
                 self.dialog = Some(Dialog::Restart { id, over: false });
             }
             AgentAction::Resume(id) => {
-                self.claude(id).map(claude::Session::resume);
+                self.agent_mut(id).map(AgentSession::resume);
             }
             AgentAction::ResumeWith(id, prompt) => {
-                if let Some(claude) = self.claude(id) {
-                    claude.resume_with(prompt);
+                if let Some(agent) = self.agent_mut(id) {
+                    agent.resume_with(prompt);
                 }
             }
             AgentAction::StartOver(id) => {
-                self.claude(id).map(claude::Session::start_over);
+                self.agent_mut(id).map(AgentSession::start_over);
             }
             AgentAction::Stop(id) => {
-                self.claude(id).map(claude::Session::stop);
+                self.agent_mut(id).map(AgentSession::stop);
             }
             AgentAction::ForgetConversation(id) => conversations.forget(&id),
         }
@@ -403,20 +406,20 @@ impl Workbench {
         tool_failed
     }
 
-    /// El pedido que Claude no recibió queda copiado, para pegarlo.
+    /// El pedido que el agente no recibió queda copiado, para pegarlo.
     pub fn copy_refused_drafts(&mut self, ctx: &Context) {
         for desk in &mut self.desks {
-            let mut claudes = desk.sessions.iter_mut().filter_map(Session::claude_mut);
-            if let Some(prompt) = claudes.find_map(claude::Session::take_refused_draft) {
+            let mut agents = desk.sessions.iter_mut().filter_map(Session::agent_mut);
+            if let Some(prompt) = agents.find_map(AgentSession::take_refused_draft) {
                 ctx.copy_text(prompt);
                 desk.error = Some(t!("agent.prompt_copied").into_owned());
             }
         }
     }
 
-    pub fn has_claude(&self) -> bool {
+    pub fn has_agent(&self) -> bool {
         let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
-        sessions.any(|session| session.claude().is_some())
+        sessions.any(|session| session.agent().is_some())
     }
 
     /// Recuerda las conversaciones que ya tienen algo, para poder retomarlas.
@@ -424,13 +427,11 @@ impl Workbench {
         for desk in &mut self.desks {
             let (root, states) = (&desk.workspace.root, &desk.states);
             for session in &mut desk.sessions {
-                let Some(claude) = session.claude() else {
+                let Some(agent) = session.agent() else {
                     continue;
                 };
-                let seen = (claude.id().to_owned(), claude.title().to_owned());
-                if !claude.has_talked()
-                    || seen.1.is_empty()
-                    || session.noted.as_ref() == Some(&seen)
+                let seen = (agent.id().to_owned(), agent.title().to_owned());
+                if !agent.has_talked() || seen.1.is_empty() || session.noted.as_ref() == Some(&seen)
                 {
                     continue;
                 }
@@ -445,9 +446,10 @@ impl Workbench {
                     id: seen.0.clone(),
                     title: seen.1.clone(),
                     workspace: root.clone(),
-                    folder: claude.place().cwd.clone(),
+                    folder: agent.place().cwd.clone(),
                     branch,
                     date: now(),
+                    provider: agent.provider(),
                 });
                 session.noted = Some(seen);
             }

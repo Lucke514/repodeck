@@ -203,7 +203,12 @@ impl Watched {
 
 impl Read for Reader {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        let read = self.file.read(buffer)?;
+        let read = match self.file.read(buffer) {
+            // En Linux, leer cuando el programa ya cerró su lado da `EIO`. El emulador lo tomaría
+            // como un error y soltaría lo leído que aún no llegó a la pantalla. En macOS da cero.
+            Err(err) if err.raw_os_error() == Some(libc::EIO) => 0,
+            read => read?,
+        };
         self.scanner.scan(&buffer[..read], &mut self.on_signal);
         Ok(read)
     }

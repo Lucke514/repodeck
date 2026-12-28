@@ -1,0 +1,13 @@
+# Aparte de la app, para que la publicación firme sin compilar las dependencias gráficas.
+[package]
+name = "signing"
+edition = "2024"
+description = "Crea la llave de RepoDeck y firma con ella cada versión"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+zipsign-api.workspace = true
+
+[lints]
+workspace = true
