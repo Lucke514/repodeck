@@ -1,7 +1,7 @@
 //! Lo que muestra la vista de un repo: los archivos sin commit, el código de uno, lo que falta
 //! resolver y las ramas que se pueden traer. No toca los archivos ni las ramas, y no usa la red.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::Read;
@@ -80,6 +80,21 @@ pub struct FileChange {
     untracked: bool,
 }
 
+impl FileChange {
+    /// Uno sin líneas contadas.
+    #[cfg(test)]
+    pub(crate) fn new(path: PathBuf, kind: Kind) -> Self {
+        Self {
+            path,
+            old: None,
+            added: 0,
+            removed: 0,
+            kind,
+            untracked: false,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Operation {
     /// Con el nombre de la rama que se está uniendo, o su commit.
@@ -137,33 +152,7 @@ pub enum Content {
 /// El estado del repo y lo que se ve del archivo `selected` o, sin él, del primero.
 pub fn read(path: &Path, selected: Option<&Path>, limit: Duration) -> Result<Review, Failure> {
     let repo = Repo::new(path, limit);
-    let status = repo.git(&[
-        "status",
-        "--porcelain=v2",
-        "--branch",
-        "-z",
-        "--untracked-files=all",
-    ])?;
-    let status = Status::parse(&status);
-
-    let mut review = Review {
-        branch: status.branch,
-        upstream: status.upstream,
-        ahead: status.ahead,
-        behind: status.behind,
-        ..Review::default()
-    };
-    review.commit = status.oid.chars().take(7).collect();
-    review.operation = repo.operation()?;
-    review.remote = repo.remote(review.branch.as_deref())?;
-
-    let base = repo.base(&status.oid)?;
-    review.files = repo.files(&base, &status.untracked, !status.tracked.is_empty())?;
-    for name in status.unmerged {
-        let file = repo.unmerged(name, review.merging())?;
-        review.unmerged.push(file);
-    }
-
+    let (mut review, base) = repo.review()?;
     if review.is_stuck() {
         let wanted = review
             .unmerged
@@ -186,6 +175,52 @@ pub fn read(path: &Path, selected: Option<&Path>, limit: Duration) -> Result<Rev
         }
     }
     Ok(review)
+}
+
+/// El estado de un repo y el código de algunos de sus archivos.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Files {
+    pub review: Review,
+    pub contents: HashMap<PathBuf, Content>,
+}
+
+/// El estado del repo y el código de los archivos de `wanted` que tengan cambios. Con archivos por
+/// resolver no se lee ninguno.
+pub fn read_files(path: &Path, wanted: &[PathBuf], limit: Duration) -> Result<Files, Failure> {
+    let repo = Repo::new(path, limit);
+    let (review, base) = repo.review()?;
+    let mut contents = HashMap::new();
+    if review.unmerged.is_empty() {
+        for file in review
+            .files
+            .iter()
+            .filter(|file| wanted.contains(&file.path))
+        {
+            contents.insert(file.path.clone(), repo.content(&base, file)?);
+        }
+    }
+    Ok(Files { review, contents })
+}
+
+/// Cuántos archivos tienen cambios sin commit, contados como en `read` pero sin leer ninguno.
+pub fn count(path: &Path, limit: Duration) -> Result<usize, Failure> {
+    let repo = Repo::new(path, limit);
+    let (status, base) = repo.status()?;
+    let mut files = status.untracked;
+    if !status.tracked.is_empty() {
+        let output = repo.git(&[
+            "diff",
+            "--name-only",
+            "-z",
+            "-M",
+            "--no-ext-diff",
+            "--no-relative",
+            &base,
+            "--",
+        ])?;
+        files.extend(names(&output));
+    }
+    Ok(files.len())
 }
 
 /// Una rama del remoto que se puede traer.
@@ -378,6 +413,41 @@ impl<'a> Repo<'a> {
 
     fn text(&self, args: &[&str]) -> Result<String, Failure> {
         Ok(String::from_utf8_lossy(&self.git(args)?).into_owned())
+    }
+
+    /// Lo que dice `git status`, y contra qué se comparan sus cambios.
+    fn status(&self) -> Result<(Status, String), Failure> {
+        let status = self.git(&[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+        ])?;
+        let status = Status::parse(&status);
+        let base = self.base(&status.oid)?;
+        Ok((status, base))
+    }
+
+    /// El estado del repo, sin el código de ningún archivo, y contra qué se compara.
+    fn review(&self) -> Result<(Review, String), Failure> {
+        let (status, base) = self.status()?;
+        let mut review = Review {
+            branch: status.branch,
+            upstream: status.upstream,
+            ahead: status.ahead,
+            behind: status.behind,
+            ..Review::default()
+        };
+        review.commit = status.oid.chars().take(7).collect();
+        review.operation = self.operation()?;
+        review.remote = self.remote(review.branch.as_deref())?;
+        review.files = self.files(&base, &status.untracked, !status.tracked.is_empty())?;
+        for name in status.unmerged {
+            let file = self.unmerged(name, review.merging())?;
+            review.unmerged.push(file);
+        }
+        Ok((review, base))
     }
 
     fn line(&self, args: &[&str]) -> Result<String, Failure> {
