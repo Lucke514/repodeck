@@ -3,7 +3,7 @@
 use eframe::egui::{self, Context};
 
 use super::{App, Overlay};
-use crate::features::action::{Action, Closing, NavAction};
+use crate::features::action::{Action, ChecksAction, Closing, NavAction};
 use crate::features::publish::request;
 use crate::features::publish::state::StateRequest;
 use crate::features::repo::picker::Picker;
@@ -32,6 +32,12 @@ impl App {
             }
             Action::View(action) => self.bench.view(ctx, &mut self.environment, action),
             Action::Commits(action) => self.bench.attend_commits(ctx, action),
+            Action::Checks(ChecksAction::Send(id)) => {
+                let conversations = &mut self.conversations;
+                self.bench
+                    .send_failures(ctx, &self.environment, conversations, id);
+            }
+            Action::Checks(action) => self.bench.attend_checks(action),
             Action::PickRepos => self.pick_repos(ctx),
             Action::Publish(request) => self.publish(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),

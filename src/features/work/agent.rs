@@ -3,7 +3,7 @@
 use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWrapMode, Ui};
 use rust_i18n::t;
 
-use super::{Desk, Session, conversation, settings};
+use super::{Desk, Session, check_results, conversation, settings};
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::ui::icons::Icon;
@@ -43,10 +43,11 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
         Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
         None => session.place(),
     };
-    let Some(session) = desk.session_mut(id) else {
+    let Some(session) = desk.sessions.iter_mut().find(|session| session.id == id) else {
         return;
     };
     header(ui, session, &place, look, actions);
+    check_results::banner(ui, &desk.checks, session, actions);
     ended(ui, session, actions);
     conversation::demand(ui, session);
     if session.agent().is_some() && !session.chat.shows_terminal(look.is_half) {

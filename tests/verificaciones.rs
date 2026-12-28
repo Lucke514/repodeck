@@ -1,6 +1,10 @@
 //! Las verificaciones de cada repo, con repos y procesos de verdad.
 
 mod comun;
+#[path = "verificaciones/configurar.rs"]
+mod configurar;
+#[path = "verificaciones/resultados.rs"]
+mod resultados;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -12,8 +16,8 @@ use std::time::{Duration, SystemTime};
 use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
 use comun::taller::Setup;
-use comun::{app_with, click, expect, git, has, origin, start_agent, wait};
-use eframe::egui::Context;
+use comun::{app_with, click, expect, git, has, on_screen, origin, start_agent, wait};
+use eframe::egui::{self, Context};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
@@ -933,13 +937,20 @@ impl Agents {
     /// El agente deja de trabajar como diga `order`. Al volver ya se sabe qué cambió.
     fn end(&mut self, folder: &str, title: &str, order: &str) {
         self.setup.order(folder, order);
-        // Se espera la fila nueva: que falte la de antes no dice que haya cambiado.
-        let rows = ["Sin actividad", "Terminó", "Se cortó", "Se cerró"]
-            .map(|state| format!("{title}. {state}, {}", place(folder)));
+        // Se espera la fila nueva: que falte la de antes no dice que haya cambiado. Después del
+        // estado va dónde trabaja o, si hay algo que contar, eso.
+        let rows = ["Sin actividad", "Terminó", "Se cortó", "Se cerró"].map(|state| {
+            let row = format!("{title}. {state}");
+            [format!("{row}, {}", place(folder)), format!("{row} · ")]
+        });
         let harness = &mut self.harness;
         let stopped = wait(|| {
             harness.step();
-            rows.iter().any(|row| has(harness, row))
+            let texts = on_screen(harness);
+            let [at_place, said] = [0, 1].map(|at| rows.each_ref().map(|row| &row[at]));
+            texts.iter().any(|text| {
+                at_place.contains(&text) || said.iter().any(|row| text.starts_with(*row))
+            })
         });
         assert!(stopped, "{title} sigue trabajando");
         self.until("lo que cambió", |it| !it.is_looking());
@@ -1150,7 +1161,7 @@ fn agente_dos_comparten_una_corrida() {
     ws.end("api", "Moneda", "falla TGltaXRl");
 
     // Y si es el único que lo cambió, también desde otro repo.
-    click(&mut ws.harness, "Moneda. Se cortó, api");
+    click(&mut ws.harness, "Moneda. Se cortó · Verificado");
     ws.setup.order("api", "sale 0");
     close_ended(&mut ws.harness);
     fs::remove_file(ws.root.join("pids")).unwrap();

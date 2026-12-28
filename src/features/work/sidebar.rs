@@ -6,12 +6,14 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Desk, Session, View, Work, broken_commits};
+use super::checks::Verification;
+use super::{Desk, Session, View, Work, broken_commits, check_results};
 use crate::core::git::{self, RepoState};
 use crate::core::i18n;
 use crate::core::workspace::Repo;
 use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
 use crate::features::panel::Section;
+use crate::services::accepted_checks::State;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -70,6 +72,18 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
             actions.push(Action::View(ViewAction::Configure(Section::Rules)));
         }
     }
+    let is_pending = |repo: &Repo| {
+        let state = desk.checks.declared(&repo.name);
+        matches!(state, Some(State::Pending { .. }))
+    };
+    if desk.workspace.repos.iter().any(is_pending) {
+        let title = t!("sidebar.to_accept");
+        let review = t!("panel.review");
+        let row = menu_row(ui, style::warning, &title, colors().strong, &review, false);
+        if row.clicked() {
+            actions.push(Action::View(ViewAction::Configure(Section::Checks)));
+        }
+    }
     if let Some(error) = &desk.error {
         ui.colored_label(colors().error, error);
     }
@@ -94,7 +108,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
                     });
             }
             for session in &desk.sessions {
-                agent_row(ui, session, desk.view.is_session(session.id), actions);
+                let on = desk.view.is_session(session.id);
+                agent_row(ui, &desk.checks, session, on, actions);
             }
             ui.add_space(8.0);
             repos(ui, desk, actions);
@@ -110,11 +125,19 @@ fn section(ui: &mut Ui, title: &str, buttons: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>) {
+fn agent_row(
+    ui: &mut Ui,
+    checks: &Verification,
+    session: &Session,
+    on: bool,
+    actions: &mut Vec<Action>,
+) {
+    let mark = check_results::mark(checks, session);
+    let commits = broken_commits::summary(session, false);
     let title = session.title();
     let is_quiet = matches!(session.work, Work::Shell(_)) && session.terminal().is_running();
-    // Lo que no cumple va en lugar de dónde trabaja.
-    let warning = broken_commits::summary(session, false);
+    // Lo que dice la verificación o no cumple va en lugar de dónde trabaja.
+    let warning = check_results::row_note(checks, session, false);
     let detail = if warning.is_some() {
         session.state()
     } else if is_quiet {
@@ -123,10 +146,10 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
         format!("{}, {}", session.state(), session.place())
     };
     let row = Row {
-        icon: Some(session.icon()),
+        icon: Some(mark.and_then(|mark| mark.icon).unwrap_or(session.icon())),
         title: &title,
         detail: &detail,
-        warning: warning.as_deref(),
+        warning: warning.as_ref().map(|(text, color)| (&**text, *color)),
         on,
         height: AGENT_HEIGHT,
     };
@@ -134,7 +157,7 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
     if response.clicked() {
         let id = session.id;
         // La lista se abre sola una vez: con todo visto, el clic va al agente.
-        actions.push(if warning.is_some() && session.audit.has_news() {
+        actions.push(if commits.is_some() && session.audit.has_news() {
             Action::Commits(CommitsAction::Show { id, from_row: true })
         } else {
             Action::Nav(NavAction::Select(id))
@@ -157,8 +180,8 @@ pub struct Row<'a> {
     pub icon: Option<Icon>,
     pub title: &'a str,
     pub detail: &'a str,
-    /// Lo que pide atención, al final del detalle.
-    pub warning: Option<&'a str>,
+    /// Lo que pide atención, al final del detalle, y su color.
+    pub warning: Option<(&'a str, Color32)>,
     pub on: bool,
     pub height: f32,
 }
@@ -173,7 +196,7 @@ impl Row<'_> {
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
         response.widget_info(|| {
             let mut label = format!("{}. {}", self.title, self.detail);
-            if let Some(warning) = self.warning {
+            if let Some((warning, _)) = self.warning {
                 label = format!("{label} · {warning}");
             }
             WidgetInfo::selected(Role::Button, true, self.on, label)
@@ -198,8 +221,8 @@ impl Row<'_> {
             width,
         );
         let (detail, is_cut) = match self.warning {
-            Some(warning) => {
-                let warning = (warning, colors().warning_on(self.on));
+            Some((warning, color)) => {
+                let warning = (warning, colors().warning_on(color, self.on));
                 style::warned(ui, self.detail, warning, width)
             }
             None => {
@@ -216,7 +239,7 @@ impl Row<'_> {
             .galley(pos2(left, top + title.size().y), detail, colors().text);
         if title.elided || is_cut {
             let mut full = format!("{}\n{}", self.title, self.detail);
-            if let Some(warning) = self.warning {
+            if let Some((warning, _)) = self.warning {
                 full = format!("{full} · {warning}");
             }
             return response.on_hover_text(full);

@@ -7,16 +7,21 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Desk, Session, broken_commits};
+use super::checks::Summary;
+use super::{Desk, Session, broken_commits, check_results};
 use crate::core::dates;
 use crate::core::i18n;
-use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction};
+use crate::features::action::{
+    Action, AgentAction, ChecksAction, Closing, CommitsAction, NavAction,
+};
 use crate::services::agent::{Activity, Session as AgentSession};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 const PLACE_WIDTH: f32 = 170.0;
 const SINCE_WIDTH: f32 = 84.0;
+/// Lo menos que ocupa el título de un agente con los botones al lado.
+const TITLE_WIDTH: f32 = 180.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Group {
@@ -146,12 +151,20 @@ fn row(
 ) {
     let margin = egui::Margin::symmetric(16, 12);
     egui::Frame::new().inner_margin(margin).show(ui, |ui| {
+        let mut buttons = buttons(desk, session, agent, group);
+        let names: Vec<_> = buttons.iter().map(|button| &*button.text).collect();
+        let room = style::width_of(ui, &names);
+        // Sin lugar para el título al lado, los botones van debajo.
+        let others = PLACE_WIDTH + SINCE_WIDTH + 40.0;
+        let is_narrow = ui.available_width() - room - others < TITLE_WIDTH;
         // El alto se fija antes: así cada columna queda al medio de la fila.
         let size = vec2(ui.available_width(), 40.0);
         ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            buttons(ui, session, agent, group, actions);
-            ui.add_space(8.0);
+            if !is_narrow {
+                put(ui, session, std::mem::take(&mut buttons), actions);
+                ui.add_space(8.0);
+            }
             let since = Instant::now().duration_since(session.since).as_secs();
             ui.allocate_ui_with_layout(
                 vec2(SINCE_WIDTH, 40.0),
@@ -170,7 +183,9 @@ fn row(
             let workspace = style::strong(desk.workspace.name());
             lines(ui, PLACE_WIDTH, 3.0, workspace, session.place());
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                session.icon().show(ui);
+                let mark = check_results::mark(&desk.checks, session);
+                let icon = mark.and_then(|mark| mark.icon);
+                icon.unwrap_or(session.icon()).show(ui);
                 let title = RichText::new(session.title()).size(16.0);
                 let detail = match agent.reason() {
                     Some(reason) if group != Group::Working => {
@@ -179,9 +194,10 @@ fn row(
                     _ => session.state(),
                 };
                 let width = ui.available_width();
-                let detail: WidgetText = match broken_commits::summary(session, true) {
-                    Some(warning) => {
-                        let warning = (&*warning, colors().warn);
+                let detail: WidgetText = match check_results::row_note(&desk.checks, session, true)
+                {
+                    Some((warning, color)) => {
+                        let warning = (&*warning, color);
                         style::warned(ui, &detail, warning, width).0.into()
                     }
                     None => detail.into(),
@@ -189,59 +205,86 @@ fn row(
                 lines(ui, width, 0.0, title.color(colors().strong), detail);
             });
         });
+        if is_narrow {
+            ui.add_space(8.0);
+            let size = vec2(ui.available_width(), 34.0);
+            ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                put(ui, session, buttons, actions);
+            });
+        }
     });
 }
 
-fn buttons(
-    ui: &mut Ui,
-    session: &Session,
-    agent: &AgentSession,
-    group: Group,
-    actions: &mut Vec<Action>,
-) {
+struct Button {
+    primary: bool,
+    text: String,
+    action: Action,
+}
+
+/// Los de una fila, desde la derecha.
+fn buttons(desk: &Desk, session: &Session, agent: &AgentSession, group: Group) -> Vec<Button> {
     let id = session.id;
-    let mut put = |ui: &mut Ui, primary: bool, text: String, action: Action| {
-        let button = if primary {
-            style::primary(ui, true, &text)
-        } else {
-            style::secondary(ui, &text)
-        };
-        // La misma palabra se repite en cada fila: se lee también de cuál es.
-        let name = format!("{text}, {}", session.title());
-        style::name(&button, Role::Button, &name);
-        if button.clicked() {
-            actions.push(action);
-        }
+    let mut buttons = Vec::new();
+    let mut put = |primary: bool, text: std::borrow::Cow<'_, str>, action: Action| {
+        buttons.push(Button {
+            primary,
+            text: text.into_owned(),
+            action,
+        });
     };
     if agent.terminal.is_running() {
         if group == Group::Ended {
             let close = Action::Nav(NavAction::Close(Closing::Session(id)));
-            put(ui, false, t!("work.close").into_owned(), close);
+            put(false, t!("work.close"), close);
         } else {
             let stop = Action::Agent(AgentAction::Stop(id));
-            put(ui, false, t!("agent.stop").into_owned(), stop);
+            put(false, t!("agent.stop"), stop);
             let restart = Action::Agent(AgentAction::AskRestart(id));
-            put(ui, false, t!("agent.restart").into_owned(), restart);
+            put(false, t!("agent.restart"), restart);
         }
     } else if agent.has_talked() && !agent.is_forgotten() {
         let resume = Action::Agent(AgentAction::Resume(id));
-        put(ui, false, t!("agent.resume").into_owned(), resume);
+        put(false, t!("agent.resume"), resume);
     } else {
         let close = Action::Nav(NavAction::Close(Closing::Session(id)));
-        put(ui, false, t!("work.close").into_owned(), close);
+        put(false, t!("work.close"), close);
     }
     let go = Action::Nav(NavAction::Select(id));
-    put(
-        ui,
-        group == Group::Waiting,
-        t!("overview.go").into_owned(),
-        go,
-    );
+    put(group == Group::Waiting, t!("overview.go"), go);
     if broken_commits::summary(session, true).is_some() {
         let see = Action::Commits(CommitsAction::Show {
             id,
             from_row: false,
         });
-        put(ui, false, t!("commits.see").into_owned(), see);
+        put(false, t!("commits.see"), see);
+    }
+    let mark = check_results::mark(&desk.checks, session);
+    if mark.is_some_and(|mark| mark.summary == Summary::Unaccepted) {
+        let review = Action::Checks(ChecksAction::Review(id));
+        put(false, t!("checks.review_commands"), review);
+    } else if check_results::has_results(&desk.checks, session) {
+        let see = Action::Checks(ChecksAction::Show {
+            id,
+            from_row: false,
+        });
+        put(false, t!("checks.see"), see);
+    }
+    buttons
+}
+
+fn put(ui: &mut Ui, session: &Session, buttons: Vec<Button>, actions: &mut Vec<Action>) {
+    for button in buttons {
+        let shown = if button.primary {
+            style::primary(ui, true, &button.text)
+        } else {
+            style::secondary(ui, &button.text)
+        };
+        // La misma palabra se repite en cada fila: se lee también de cuál es.
+        let name = format!("{}, {}", button.text, session.title());
+        style::name(&shown, Role::Button, &name);
+        if shown.clicked() {
+            actions.push(button.action);
+        }
     }
 }
