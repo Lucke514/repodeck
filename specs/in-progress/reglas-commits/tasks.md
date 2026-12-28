@@ -6,36 +6,36 @@
 
 ## T1 — Comprobar el mecanismo con Git 2.54
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R9
 - **Files**: `tests/reglas.rs`, `tests/comun/reglas.rs`
 - **Do**: Pruebas con un programa de mentira que fijen lo que se espera de Git: los hooks por variables de entorno se suman a los del repo, corren antes y reciben la misma entrada.
 - **Acceptance**: Con un Git anterior la prueba falla y dice qué versión hace falta. Los hooks de `.git/hooks` y los de `core.hooksPath` siguen corriendo.
 - **Verify**: `cargo test --test reglas git_`
-- **Notes**: —
+- **Notes**: `tests/reglas.rs` (`git_…`) y `tests/comun/reglas.rs`. Clean-code: 0 hits · close calls: none
 
 ## T2 — Las reglas, las firmas y la revisión
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C1 · **Implements**: R3, R4, R5, R6, R7, E1, E3, E4, E5, E6
 - **Files**: `src/core/rules/mod.rs`, `src/core/rules/check.rs`, `src/core/rules/signature.rs`, `src/core/mod.rs`
 - **Do**: Tipos de las reglas, valores por repo, revisión de un commit y quitar firmas.
 - **Acceptance**: Cada regla acepta y rechaza lo que dice la spec. Una coautoría de una persona se conserva.
 - **Verify**: `cargo test --lib core::rules`
-- **Notes**: —
+- **Notes**: `src/core/rules/{mod,check,signature}.rs`. `null` en un repo apaga la regla. Clean-code: 0 hits · close calls: none
 
 ## T3 — El archivo compartido y las reglas aceptadas
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R1, R12, E8
 - **Files**: `src/core/rules/file.rs`, `src/services/accepted_rules.rs`, `src/services/mod.rs`, `src/app/erase.rs`, `tests/reglas.rs`
 - **Do**: Leer y guardar `.repodeck/rules.json` conservando comentarios, y llevar aparte las aceptadas.
 - **Acceptance**: Un cambio externo queda pendiente y siguen las anteriores. Cambiar solo espacios o comentarios no pide aceptar. Un archivo roto no se pisa. Al publicar el workspace, el archivo está entre los que suben.
 - **Verify**: `cargo test --lib core::rules::file` y `cargo test --test reglas archivo_`
-- **Notes**: —
+- **Notes**: `src/core/rules/file.rs` y `src/services/accepted_rules.rs`; también `core/claude_settings` (`find`, `input` visibles en el crate) y `tests/ajustes.rs`. La app llama a `open` y `set_language` desde T6. Clean-code: 0 hits · close calls: none
 
 ## T4 — `repodeck hook` al hacer un commit
 
@@ -64,8 +64,8 @@
 - [ ] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R8, R9, R13, E9
-- **Files**: `src/services/guard.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/draft_session.rs`, `src/features/work/workbench.rs`, `tests/reglas.rs`
-- **Do**: Pasar las variables en los cinco lugares y comprobar la versión de Git antes de abrir un agente o un script.
+- **Files**: `src/services/guard.rs`, `src/app/mod.rs`, `src/ui/preferences.rs`, `src/services/tools.rs`, `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/draft_session.rs`, `src/features/work/workbench.rs`, `tests/reglas.rs`
+- **Do**: Anotar las reglas al abrir un workspace y el idioma al elegirlo, pasar las variables en los cinco lugares y comprobar la versión de Git antes de abrir un agente o un script.
 - **Acceptance**: Lo abierto antes de activar las reglas también las cumple. La terminal de inicio de sesión en GitHub no las recibe. Los ajustes que la persona ya pasaba por `GIT_CONFIG_COUNT` se conservan. El repo queda sin cambios.
 - **Verify**: `cargo test --test reglas terminal_`
 - **Notes**: —
