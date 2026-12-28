@@ -72,25 +72,25 @@
 
 ## T7 — La sección «Reglas»
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R2, R3, R13, E5
 - **Files**: `src/features/panel/rules.rs`, `src/features/panel/attribution.rs`, `src/features/panel/mod.rs`, `locales/es.json`, `locales/en.json`, `tests/panel.rs`
 - **Do**: Activar, cambiar, guardar y descartar reglas y excepciones, según el diseño aprobado.
 - **Acceptance**: Todo funciona con el teclado y en los dos idiomas. Una atribución ya configurada sigue igual. La propuesta no se activa sola.
 - **Verify**: `cargo test --test panel reglas_` y `cargo test --test temas`
-- **Notes**: —
+- **Notes**: La sección se repartió en `src/features/panel/rules.rs` y `rules/{form,exceptions,words}.rs`. «Apagar en …» no estaba dibujado y lo pide R3. Una excepción «no se quita» no devuelve la firma de Claude Code en ese repo, porque ese ajuste es del workspace. Clean-code: 0 hits · close calls: none
 
 ## T8 — Aceptar un cambio externo y mostrar un archivo roto
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R12, E8
 - **Files**: `src/features/panel/rules.rs`, `src/features/panel/broken.rs`, `src/features/work/sidebar.rs`, `locales/es.json`, `locales/en.json`, `tests/panel.rs`
 - **Do**: Mostrar qué cambió, aceptar o rechazar, y avisarlo desde el workspace.
 - **Acceptance**: Hasta aceptar rigen las anteriores. Rechazar devuelve el archivo a las aceptadas. Un archivo roto muestra su línea.
 - **Verify**: `cargo test --test panel reglas_externas`
-- **Notes**: —
+- **Notes**: El aviso sale del refresco en segundo plano que ya tenía el workspace (`src/features/work/desk.rs`). El diff muestra juntas las líneas quitadas y después las agregadas, como el resto de la app. Clean-code: 0 hits · close calls: none
 
 ## T9 — Los commits de cada agente que no cumplen
 

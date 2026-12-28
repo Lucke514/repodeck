@@ -1,14 +1,19 @@
 //! El panel «Configurar» de punta a punta: lo que se elige en pantalla llega a los archivos.
 
+mod comun;
+
 use std::fs;
+use std::num::NonZeroU32;
 use std::path::Path;
 
 use eframe::egui::{self, Key, Modifiers, accesskit::Role};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
+use repodeck::core::rules::{RuleSet, Rules, file};
 use repodeck::core::scripts::Reviewed;
 use repodeck::core::workspace::Workspace;
 use repodeck::features::panel::{Host, Panel, Request, Section};
+use repodeck::services::accepted_rules::{AcceptedRules, State as Accepted};
 use repodeck::services::guard::Guard;
 use repodeck::services::tools::Tools;
 use tempfile::TempDir;
@@ -32,6 +37,10 @@ fn workspace() -> TempDir {
 }
 
 fn open(dir: &TempDir, section: Section) -> Screen {
+    open_sized(dir, section, [1000.0, 760.0])
+}
+
+fn open_sized(dir: &TempDir, section: Section, size: [f32; 2]) -> Screen {
     let state = State {
         panel: Panel::open(&dir.path().join("mi-workspace"), section),
         request: None,
@@ -39,26 +48,23 @@ fn open(dir: &TempDir, section: Section) -> Screen {
         guard: Guard::new("repodeck", dir.path().join("datos"), None),
         reviewed: Reviewed::new(),
     };
-    let mut harness = Harness::builder()
-        .with_size([1000.0, 760.0])
-        .wgpu()
-        .build_ui_state(
-            |ui, state: &mut State| {
-                // Un archivo puede traer signos que las fuentes de la app no tienen.
-                ui.ctx()
-                    .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
-                let mut host = Host {
-                    tools: &state.tools,
-                    guard: &state.guard,
-                    repos: &["api".to_owned()],
-                    reviewed: &mut state.reviewed,
-                };
-                if let Some(request) = state.panel.show(ui, &mut host) {
-                    state.request = Some(request);
-                }
-            },
-            state,
-        );
+    let mut harness = Harness::builder().with_size(size).wgpu().build_ui_state(
+        |ui, state: &mut State| {
+            // Un archivo puede traer signos que las fuentes de la app no tienen.
+            ui.ctx()
+                .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+            let mut host = Host {
+                tools: &state.tools,
+                guard: &state.guard,
+                repos: &["api".to_owned()],
+                reviewed: &mut state.reviewed,
+            };
+            if let Some(request) = state.panel.show(ui, &mut host) {
+                state.request = Some(request);
+            }
+        },
+        state,
+    );
     harness.run_steps(3);
     harness
 }
@@ -87,7 +93,7 @@ fn read(dir: &TempDir, file: &str) -> String {
 #[test]
 fn hiding_the_commit_signature_changes_only_that() {
     let dir = workspace();
-    let mut screen = open(&dir, Section::Attribution);
+    let mut screen = open(&dir, Section::Rules);
     picture(&mut screen, "atribucion");
     click(&mut screen, "Ninguna");
     click(&mut screen, "Guardar");
@@ -101,7 +107,7 @@ fn hiding_the_commit_signature_changes_only_that() {
 #[test]
 fn leaving_with_changes_asks_first() {
     let dir = workspace();
-    let mut screen = open(&dir, Section::Attribution);
+    let mut screen = open(&dir, Section::Rules);
     click(&mut screen, "No incluir");
     click(&mut screen, "Volver a los agentes");
     picture(&mut screen, "sin-guardar");
@@ -426,7 +432,7 @@ fn broken_settings_show_where_and_are_read_again() {
         &path,
         "{\n  \"attribution\": {\n    \"commit\": \"\"\n    \"pr\": \"\"\n  }\n}\n",
     );
-    let mut screen = open(&dir, Section::Attribution);
+    let mut screen = open(&dir, Section::Rules);
     picture(&mut screen, "ajustes-error");
     assert!(
         screen
@@ -446,4 +452,420 @@ fn broken_settings_show_where_and_are_read_again() {
     screen.run_steps(3);
     assert!(screen.query_by_label("Volver a leer").is_none());
     assert!(screen.query_by_label("Commits").is_some());
+}
+
+/// La propuesta, como queda en el archivo.
+const PROPOSAL: &str = r#"{
+  "signature": "remove",
+  "types": ["feat", "fix", "docs", "refactor", "test", "chore"],
+  "maxFiles": 20,
+  "protectedBranches": { "main": true }
+}
+"#;
+
+/// Un workspace con este archivo de reglas, con la sección abierta.
+fn with_rules(text: &str) -> (TempDir, Screen) {
+    let dir = workspace();
+    write_rules(&dir, text);
+    let screen = open(&dir, Section::Rules);
+    (dir, screen)
+}
+
+fn rules_file(dir: &TempDir) -> std::path::PathBuf {
+    dir.path().join("mi-workspace").join(file::PATH)
+}
+
+fn write_rules(dir: &TempDir, text: &str) {
+    write(&rules_file(dir), text);
+}
+
+fn rules(dir: &TempDir) -> Rules {
+    file::parse(&read(dir, file::PATH)).unwrap()
+}
+
+/// Lo que rige en este computador.
+fn accepted(dir: &TempDir) -> Accepted {
+    let accepted = AcceptedRules::new(dir.path().join("datos"));
+    accepted
+        .read(&dir.path().join("mi-workspace"))
+        .unwrap()
+        .state
+}
+
+/// Al volver a la sección se mira el archivo, sin esperar.
+fn look_again(screen: &mut Screen) {
+    click(screen, "Scripts");
+    click(screen, "Reglas");
+}
+
+fn shows(screen: &Screen, label: &str) -> bool {
+    screen.query_all_by_label(label).next().is_some()
+}
+
+/// Reemplaza lo que dice un campo.
+fn retype(screen: &mut Screen, label: &str, text: &str) {
+    screen.get_by_label(label).focus();
+    screen.run_steps(2);
+    screen.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    screen.get_by_label(label).type_text(text);
+    screen.run_steps(2);
+}
+
+/// Escribe en un campo de una lista y pulsa Enter.
+fn add(screen: &mut Screen, label: &str, text: &str) {
+    retype(screen, label, text);
+    screen.key_press(Key::Enter);
+    screen.run_steps(3);
+}
+
+fn press(screen: &mut Screen, label: &str, index: usize) {
+    screen.get_all_by_label(label).nth(index).unwrap().click();
+    screen.run_steps(4);
+}
+
+fn number(value: u32) -> Option<NonZeroU32> {
+    NonZeroU32::new(value)
+}
+
+#[test]
+fn reglas_se_activan_solo_cuando_se_pide() {
+    let dir = workspace();
+    let mut screen = open(&dir, Section::Rules);
+    assert!(shows(&screen, "Propuesta para empezar"));
+    assert!(!rules_file(&dir).exists());
+    assert!(screen.state_mut().panel.ask_to_close());
+
+    click(&mut screen, "Activar reglas");
+    assert_eq!(rules(&dir).shared, RuleSet::proposed());
+    assert!(read(&dir, ".claude/settings.json").contains("\"commit\": \"\""));
+    assert_eq!(accepted(&dir), Accepted::InForce(rules(&dir)));
+    assert!(shows(&screen, "Guardado"));
+    assert!(shows(
+        &screen,
+        "Rigen para quien abra este workspace en RepoDeck."
+    ));
+    assert!(screen.state_mut().panel.ask_to_close());
+}
+
+#[test]
+fn reglas_cada_una_se_cambia_y_se_guarda() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    add(&mut screen, "Nuevo tipo", "perf");
+    // Repetido, con espacios o con signos: no se agrega.
+    add(&mut screen, "Nuevo tipo", "perf");
+    add(&mut screen, "Nuevo tipo", "a b");
+    add(&mut screen, "Nuevo tipo", "feat(api)");
+    add(&mut screen, "Nuevo tipo", "");
+    click(&mut screen, "Quitar docs");
+    add(&mut screen, "Otra rama", "release");
+    add(&mut screen, "Otra rama", "dos palabras");
+    retype(&mut screen, "Máximo de archivos", "35");
+    click(&mut screen, "La principal de cada repo");
+    click(&mut screen, "La principal de este workspace");
+    assert_eq!(rules(&dir).shared, RuleSet::proposed());
+    click(&mut screen, "Guardar");
+
+    let saved = rules(&dir).shared;
+    let kinds = saved.types.unwrap();
+    assert_eq!(*kinds, ["feat", "fix", "refactor", "test", "chore", "perf"]);
+    assert_eq!(saved.max_files, number(35));
+    let branches = saved.protected_branches.unwrap();
+    assert!(!branches.main && branches.workspace);
+    assert_eq!(Vec::from_iter(branches.others), ["release"]);
+    assert_eq!(accepted(&dir), Accepted::InForce(rules(&dir)));
+
+    // Cero y vacío no son un máximo.
+    retype(&mut screen, "Máximo de archivos", "0");
+    assert!(screen.state_mut().panel.ask_to_close());
+    // Lo escrito y sin agregar también se guarda.
+    retype(&mut screen, "Nuevo tipo", "build");
+    click(&mut screen, "Guardar");
+    assert!(
+        rules(&dir)
+            .shared
+            .types
+            .unwrap()
+            .contains(&"build".to_owned())
+    );
+}
+
+#[test]
+fn reglas_la_firma_de_los_commits_es_un_solo_control() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    press(&mut screen, "La de Claude Code", 0);
+    click(&mut screen, "Guardar");
+    assert_eq!(rules(&dir).shared.signature, None);
+    click(&mut screen, "Quitarla");
+    click(&mut screen, "Guardar");
+    assert!(rules(&dir).shared.signature.is_some());
+    assert!(read(&dir, ".claude/settings.json").contains("\"commit\": \"\""));
+    press(&mut screen, "Escribir la mía", 0);
+    // El campo del texto propio deja el pie fuera de la ventana.
+    screen.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    screen.run_steps(3);
+    assert_eq!(rules(&dir).shared.signature, None);
+    assert!(read(&dir, ".claude/settings.json").contains("Hecho con ayuda de IA"));
+}
+
+#[test]
+fn reglas_apagarlas_todas_es_valido() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    press(&mut screen, "La de Claude Code", 0);
+    click(&mut screen, "Mensajes con la forma tipo: descripción");
+    click(&mut screen, "Máximo de archivos por commit");
+    click(&mut screen, "La principal de cada repo");
+    click(&mut screen, "Guardar");
+    assert_eq!(rules(&dir), Rules::default());
+    assert!(shows(&screen, "Propuesta para empezar"));
+}
+
+#[test]
+fn reglas_las_excepciones_de_cada_repo() {
+    let text = r#"{"maxFiles": 20, "types": ["fix"], "repos": {"viejo": {"maxFiles": 5}}}"#;
+    let (dir, mut screen) = with_rules(text);
+    assert!(shows(&screen, "Máximo 5 archivos"));
+    click(&mut screen, "Cambiar excepciones");
+    // Firma, formato, máximo y ramas, en ese orden.
+    press(&mut screen, "Cambiar en api", 0);
+    press(&mut screen, "Cambiar en api", 0);
+    click(&mut screen, "Apagar en api");
+    press(&mut screen, "Cambiar en api", 0);
+    retype(&mut screen, "Máximo de archivos en api", "50");
+    press(&mut screen, "Cambiar en api", 0);
+    add(&mut screen, "Otra rama", "release");
+    picture(&mut screen, "reglas-excepciones");
+    click(&mut screen, "Guardar");
+
+    let saved = rules(&dir);
+    let api = saved.for_repo("api");
+    assert!(api.signature.is_some() && api.types.is_none());
+    assert_eq!(api.max_files, number(50));
+    let branches = api.protected_branches.unwrap();
+    assert!(branches.main && branches.others.contains("release"));
+    assert_eq!(saved.for_repo("viejo").max_files, number(5));
+    assert_eq!(saved.shared.max_files, number(20));
+
+    // Volver a la del workspace quita la excepción; la del repo que ya no está se queda.
+    while shows(&screen, "Usar el del workspace") {
+        press(&mut screen, "Usar el del workspace", 0);
+    }
+    click(&mut screen, "Guardar");
+    assert_eq!(Vec::from_iter(rules(&dir).repos.into_keys()), ["viejo"]);
+}
+
+#[test]
+fn reglas_se_descartan() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    retype(&mut screen, "Máximo de archivos", "99");
+    click(&mut screen, "Volver a los agentes");
+    assert!(screen.state().request.is_none());
+    assert!(shows(
+        &screen,
+        "Si cierras ahora, se pierde lo que cambiaste en: Reglas."
+    ));
+    click(&mut screen, "Seguir editando");
+    click(&mut screen, "Descartar cambios");
+    assert!(screen.state_mut().panel.ask_to_close());
+    assert_eq!(read(&dir, file::PATH), PROPOSAL);
+}
+
+#[test]
+fn reglas_una_atribucion_antigua_queda_igual() {
+    let dir = workspace();
+    let old = "{\n  \"includeCoAuthoredBy\": false\n}\n";
+    write(&dir.path().join("mi-workspace/.claude/settings.json"), old);
+    write_rules(&dir, r#"{"maxFiles": 20}"#);
+    let mut screen = open(&dir, Section::Rules);
+    assert!(screen.state_mut().panel.ask_to_close());
+    retype(&mut screen, "Máximo de archivos", "30");
+    click(&mut screen, "Guardar");
+    assert_eq!(read(&dir, ".claude/settings.json"), old);
+    assert_eq!(rules(&dir).shared.signature, None);
+}
+
+#[test]
+fn reglas_no_pisan_un_archivo_que_cambio_mientras_se_editaban() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    let theirs = PROPOSAL.replace("20", "7");
+    retype(&mut screen, "Máximo de archivos", "99");
+    write_rules(&dir, &theirs);
+    click(&mut screen, "Guardar");
+    assert!(shows(&screen, "Las reglas cambiaron mientras las editabas"));
+    assert!(shows(&screen, "El máximo pasa de 20 a 7 archivos."));
+    assert_eq!(read(&dir, file::PATH), theirs);
+
+    click(&mut screen, "Dejar la del archivo");
+    assert!(shows(&screen, "Aceptar el cambio"));
+    assert_eq!(read(&dir, file::PATH), theirs);
+
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    retype(&mut screen, "Máximo de archivos", "99");
+    write_rules(&dir, &theirs);
+    click(&mut screen, "Guardar");
+    click(&mut screen, "Dejar la mía");
+    assert_eq!(rules(&dir).shared.max_files, number(99));
+    assert_eq!(accepted(&dir), Accepted::InForce(rules(&dir)));
+}
+
+#[test]
+fn reglas_externas_no_rigen_hasta_aceptarlas() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    let before = rules(&dir);
+    write_rules(
+        &dir,
+        r#"{"maxFiles": 200, "repos": {"api": {"types": ["x"]}}}"#,
+    );
+    look_again(&mut screen);
+    picture(&mut screen, "reglas-cambio");
+    for said in [
+        "La firma de los agentes deja de quitarse.",
+        "Los mensajes dejan de necesitar un tipo.",
+        "El máximo pasa de 20 a 200 archivos.",
+        "La rama principal de cada repo deja de estar protegida.",
+        "En api: tipos x.",
+    ] {
+        assert!(shows(&screen, said), "falta «{said}»");
+    }
+    assert_eq!(accepted(&dir).in_force(), Ok(before));
+    assert_eq!(screen.state().panel.rules_pending(), Some(true));
+
+    click(&mut screen, "Aceptar el cambio");
+    assert_eq!(accepted(&dir), Accepted::InForce(rules(&dir)));
+    assert_eq!(screen.state().panel.rules_pending(), Some(false));
+    assert!(shows(&screen, "Cambiar excepciones"));
+}
+
+#[test]
+fn reglas_externas_rechazadas_vuelven_a_las_aceptadas() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    write_rules(&dir, "{}");
+    look_again(&mut screen);
+    click(&mut screen, "Rechazar");
+    assert_eq!(read(&dir, file::PATH), PROPOSAL);
+    assert!(shows(
+        &screen,
+        "Rigen para quien abra este workspace en RepoDeck."
+    ));
+}
+
+#[test]
+fn reglas_externas_se_acepta_lo_que_se_vio() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    write_rules(&dir, &PROPOSAL.replace("20", "30"));
+    look_again(&mut screen);
+    write_rules(&dir, &PROPOSAL.replace("20", "500"));
+    click(&mut screen, "Aceptar el cambio");
+    let in_force = accepted(&dir).in_force().unwrap();
+    assert_eq!(in_force.shared.max_files, number(30));
+    assert!(shows(&screen, "El máximo pasa de 30 a 500 archivos."));
+}
+
+#[test]
+fn reglas_externas_el_archivo_borrado_tambien_se_acepta_o_se_rechaza() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    fs::remove_file(rules_file(&dir)).unwrap();
+    look_again(&mut screen);
+    assert!(shows(&screen, "Se borró el archivo."));
+    click(&mut screen, "Rechazar");
+    assert_eq!(read(&dir, file::PATH), PROPOSAL);
+
+    fs::remove_file(rules_file(&dir)).unwrap();
+    look_again(&mut screen);
+    click(&mut screen, "Aceptar el cambio");
+    assert_eq!(accepted(&dir).in_force(), Ok(Rules::default()));
+    assert!(shows(&screen, "Propuesta para empezar"));
+}
+
+#[test]
+fn reglas_un_archivo_roto_muestra_su_linea_y_no_se_pisa() {
+    let (dir, mut screen) = with_rules(PROPOSAL);
+    let broken = PROPOSAL.replace("20,", "20");
+    write_rules(&dir, &broken);
+    look_again(&mut screen);
+    picture(&mut screen, "reglas-error");
+    assert!(shows(
+        &screen,
+        "tiene un error en la línea 4: falta una coma."
+    ));
+    assert!(shows(
+        &screen,
+        "Siguen rigiendo las últimas reglas que aceptaste. No guardamos nada encima."
+    ));
+    assert!(!shows(&screen, "Guardar"));
+    click(&mut screen, "Abrir el archivo");
+    let request = screen.state_mut().request.take();
+    assert!(matches!(request, Some(Request::Edit(path)) if path.ends_with(file::PATH)));
+    assert_eq!(read(&dir, file::PATH), broken);
+
+    write_rules(&dir, PROPOSAL);
+    click(&mut screen, "Volver a leer");
+    assert!(shows(
+        &screen,
+        "Rigen para quien abra este workspace en RepoDeck."
+    ));
+}
+
+#[test]
+fn reglas_un_archivo_roto_sin_nada_aceptado() {
+    let (_dir, screen) = with_rules("{");
+    assert!(shows(
+        &screen,
+        "Hasta que se corrija, no se pueden hacer commits. No guardamos nada encima."
+    ));
+}
+
+#[test]
+fn reglas_caben_en_una_ventana_angosta() {
+    let dir = workspace();
+    write_rules(&dir, PROPOSAL);
+    let width = 488.0;
+    let mut screen = open_sized(&dir, Section::Rules, [width, 1400.0]);
+    let fits = |screen: &Screen, name: &str| {
+        for node in screen.root().children_recursive() {
+            let node = node.accesskit_node();
+            let Some(rect) = node.bounding_box() else {
+                continue;
+            };
+            let label = node.label();
+            assert!(
+                rect.x1 <= f64::from(width) + 1.0,
+                "{name}: {label:?} llega a {}",
+                rect.x1
+            );
+        }
+    };
+    picture(&mut screen, "reglas-angosta");
+    fits(&screen, "reglas");
+    click(&mut screen, "Cambiar excepciones");
+    press(&mut screen, "Cambiar en api", 2);
+    press(&mut screen, "Cambiar en api", 2);
+    picture(&mut screen, "reglas-excepciones-angosta");
+    fits(&screen, "excepciones");
+    write_rules(&dir, "{}");
+    click(&mut screen, "Descartar cambios");
+    look_again(&mut screen);
+    picture(&mut screen, "reglas-cambio-angosta");
+    fits(&screen, "cambio");
+}
+
+#[test]
+fn reglas_externas_avisan_en_la_barra_lateral() {
+    let dir = workspace();
+    write_rules(&dir, PROPOSAL);
+    let root = dir.path().join("mi-workspace");
+    let saved = comun::Saved::with_language("es");
+    let mut app = comun::app(&saved, Some(root), [1280.0, 800.0]);
+    comun::expect(&mut app, "Refrescar");
+    let notice = "Las reglas cambiaron. Revisar";
+    assert!(!comun::has(&app, notice));
+
+    write_rules(&dir, "{}");
+    comun::click(&mut app, "Refrescar");
+    comun::click(&mut app, notice);
+    comun::click(&mut app, "Aceptar el cambio");
+    comun::wait(|| {
+        app.step();
+        !comun::has(&app, notice)
+    });
+    assert!(!comun::has(&app, notice));
 }
