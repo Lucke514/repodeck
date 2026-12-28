@@ -15,6 +15,7 @@ use crate::core::git::{self, Failure};
 use crate::core::i18n;
 use crate::core::rules::check::{Broken, Commit, Destination, Stage, check, check_destination};
 use crate::core::rules::file;
+use crate::core::rules::log;
 use crate::core::rules::signature::strip;
 use crate::core::rules::{RuleSet, Signature};
 use crate::core::workspace::Workspace;
@@ -187,44 +188,10 @@ fn locate(root: &Path) -> Result<Option<Place>, String> {
     Ok(common_dir(path_of(&output)).and_then(|git| owner(&git)))
 }
 
-/// La rama principal: la que diga el remoto y, si no se sabe, `main` o `master`.
 fn main_branch(remote: &str) -> Result<Option<String>, String> {
-    let refs = read_git(&[
-        "for-each-ref",
-        "--format=%(refname) %(symref)",
-        "refs/remotes/*/HEAD",
-        "refs/remotes/*/main",
-        "refs/remotes/*/master",
-        "refs/heads/main",
-        "refs/heads/master",
-    ])?;
+    let refs = read_git(&log::MAIN_REFS)?;
     let refs = String::from_utf8_lossy(&refs);
-    let heads: Vec<_> = refs
-        .lines()
-        .filter_map(|line| {
-            let (name, target) = line.split_once(' ')?;
-            let prefix = name.strip_suffix("HEAD")?;
-            Some((prefix, target.strip_prefix(prefix)?))
-        })
-        .collect();
-    let of = |remote: &str| {
-        let prefix = format!("refs/remotes/{remote}/");
-        heads.iter().find(|(own, _)| *own == prefix)
-    };
-    if let Some((_, branch)) = of(remote)
-        .or_else(|| of("origin"))
-        .or_else(|| heads.first())
-    {
-        return Ok(Some((*branch).to_owned()));
-    }
-    let exists = |branch: &&str| {
-        let end = format!("/{branch}");
-        refs.lines().any(|line| line.trim_end().ends_with(&end))
-    };
-    Ok(["main", "master"]
-        .into_iter()
-        .find(exists)
-        .map(str::to_owned))
+    Ok(log::main_branch(&refs, remote))
 }
 
 /// `pre-commit` y `pre-merge-commit`: la rama y los archivos. El mensaje todavía no está.
@@ -327,38 +294,6 @@ fn list<'a>(types: impl Iterator<Item = &'a String>) -> String {
     types.map(String::as_str).collect::<Vec<_>>().join(", ")
 }
 
-/// Un commit que se va a subir.
-struct Outgoing<'a> {
-    hash: &'a str,
-    merge: bool,
-    first: bool,
-    message: String,
-    files: usize,
-}
-
-/// Lee lo que escribe `git log -z --format=%x00%H%x00%P%x00%B --name-only`.
-fn outgoing(log: &[u8]) -> Vec<Outgoing<'_>> {
-    let mut fields = log.split(|&byte| byte == 0).skip(1);
-    let mut commits = Vec::new();
-    while let Some(hash) = fields.next() {
-        let (Ok(hash), Some(parents), Some(message)) =
-            (str::from_utf8(hash), fields.next(), fields.next())
-        else {
-            break;
-        };
-        // Los archivos, hasta el campo vacío con que empieza el siguiente.
-        let files = fields.by_ref().take_while(|name| !name.is_empty()).count();
-        commits.push(Outgoing {
-            hash,
-            merge: parents.contains(&b' '),
-            first: parents.is_empty(),
-            message: String::from_utf8_lossy(message).into_owned(),
-            files,
-        });
-    }
-    commits
-}
-
 /// `pre-push`: las ramas de destino y los commits que el remoto no tiene.
 fn push(remote: &str, rules: &RuleSet, workspace: bool) -> Result<Option<String>, String> {
     let mut input = String::new();
@@ -417,35 +352,23 @@ fn broken_commits(
     if tips.is_empty() {
         return Ok(Vec::new());
     }
-    let mut args = vec![
-        "-c",
-        "log.showRoot=true",
-        "log",
-        // El valor que tiene el remoto puede no estar en este computador.
-        "--ignore-missing",
-        "-z",
-        "-M",
-        "--name-only",
-        "--diff-merges=off",
-        "--no-ext-diff",
-        "--no-show-signature",
-        "--encoding=UTF-8",
-        "--format=%x00%H%x00%P%x00%B",
-    ];
+    let mut args = log::LOG.to_vec();
+    // El valor que tiene el remoto puede no estar en este computador.
+    args.push("--ignore-missing");
     args.extend(tips);
     args.extend(["--not", "--remotes"]);
     args.extend(known);
     args.push("--");
-    let log = read_git(&args)?;
+    let read = read_git(&args)?;
     let mut lines = Vec::new();
     let mut types = None;
     let mut commits = 0;
-    for commit in outgoing(&log) {
+    for commit in log::parse(&read) {
         let pushed = Commit {
             message: Some(&commit.message),
             files: commit.files,
             merge: commit.merge,
-            first: commit.first,
+            first: commit.parent.is_none(),
             workspace,
             stage: Stage::Push,
             ..Commit::default()

@@ -17,5 +17,6 @@ pub mod storage;
 pub mod task;
 pub mod terminal;
 pub mod tools;
+pub mod undo_commits;
 pub mod update;
 pub(crate) mod workspace_reader;
