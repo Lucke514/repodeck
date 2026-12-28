@@ -16,6 +16,7 @@ use crate::features::panel::Panel;
 use crate::features::publish::state::WorkspaceState;
 use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
+use crate::services::accepted_rules::{AcceptedRules, State};
 use crate::services::agent::{Options, Place, Start};
 use crate::services::task::Task;
 use crate::services::terminal::Status;
@@ -44,6 +45,7 @@ impl View {
 struct Reading {
     states: HashMap<String, RepoState>,
     specs_in_progress: usize,
+    rules_changed: bool,
 }
 
 /// Un workspace abierto.
@@ -60,6 +62,9 @@ pub struct Desk {
     pub published: WorkspaceState,
     /// Cuántas specs están en proceso.
     pub specs_in_progress: usize,
+    /// Si las reglas del archivo cambiaron y esperan que alguien las acepte.
+    pub rules_changed: bool,
+    accepted: AcceptedRules,
     refreshing: Task<Reading>,
     refreshed_at: Instant,
     pub sessions: Vec<Session>,
@@ -76,7 +81,7 @@ pub struct Desk {
 }
 
 impl Desk {
-    pub fn new(ctx: &Context, workspace: Workspace) -> Self {
+    pub fn new(ctx: &Context, workspace: Workspace, accepted: AcceptedRules) -> Self {
         let mut desk = Self {
             error: workspace.warning.clone(),
             workspace,
@@ -86,6 +91,8 @@ impl Desk {
             focus_repo: None,
             published: WorkspaceState::default(),
             specs_in_progress: 0,
+            rules_changed: false,
+            accepted,
             refreshing: Task::default(),
             refreshed_at: Instant::now(),
             sessions: Vec::new(),
@@ -123,12 +130,16 @@ impl Desk {
             .map(|repo| (repo.name.clone(), self.workspace.path_of(repo)))
             .collect();
         let root = self.workspace.root.clone();
+        let accepted = self.accepted.clone();
         self.refreshing = Task::spawn(ctx, move || Reading {
             states: repos
                 .into_iter()
                 .map(|(name, path)| (name, git::read(&path)))
                 .collect(),
             specs_in_progress: sdd::in_progress(&root),
+            rules_changed: accepted
+                .read(&root)
+                .is_ok_and(|reading| matches!(reading.state, State::Pending { .. })),
         });
     }
 
@@ -162,6 +173,7 @@ impl Desk {
         if let Some(reading) = self.refreshing.poll() {
             self.states = reading.states;
             self.specs_in_progress = reading.specs_in_progress;
+            self.rules_changed = reading.rules_changed;
         }
         let mut pulled = false;
         for view in self.repos.values_mut() {

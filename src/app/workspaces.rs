@@ -25,8 +25,9 @@ impl App {
         self.banner = None;
         self.recents.remember(&workspace.root);
         // Desde aquí, un cambio de las reglas hay que aceptarlo.
-        let noted = self.environment.guard.accepted().open(&workspace.root);
-        self.bench.show_workspace(ctx, workspace);
+        let accepted = self.environment.guard.accepted();
+        let noted = accepted.open(&workspace.root);
+        self.bench.show_workspace(ctx, workspace, accepted);
         if let Err(err) = noted {
             self.bench.say(err);
         }

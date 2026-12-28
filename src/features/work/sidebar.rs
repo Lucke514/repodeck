@@ -1,7 +1,7 @@
 //! La barra lateral de un workspace: sus agentes, sus repos y los accesos a lo demás.
 
 use eframe::egui::{
-    self, Align, Color32, FontId, Frame, Layout, Margin, Rect, Response, RichText, Sense,
+    self, Align, Color32, FontId, Frame, Layout, Margin, Painter, Rect, Response, RichText, Sense,
     TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
@@ -58,8 +58,17 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
         count => t!("sidebar.in_progress", count = count).into_owned(),
     };
     let title = t!("specs.title");
-    if menu_row(ui, Icon::Document, &title, colors().strong, &doing, on).clicked() {
+    let document = |painter: &Painter, rect| Icon::Document.paint(painter, rect, colors().text);
+    if menu_row(ui, document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
+    }
+    if desk.rules_changed {
+        let title = t!("sidebar.rules_changed");
+        let review = t!("panel.review");
+        let row = menu_row(ui, style::warning, &title, colors().strong, &review, false);
+        if row.clicked() {
+            actions.push(Action::View(ViewAction::Configure(Section::Rules)));
+        }
     }
     if let Some(error) = &desk.error {
         ui.colored_label(colors().error, error);
@@ -114,6 +123,7 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
         title: &title,
         detail: &detail,
         on,
+        height: AGENT_HEIGHT,
     };
     let response = row.show(ui, ("agente", session.id));
     if response.clicked() {
@@ -137,11 +147,15 @@ pub struct Row<'a> {
     pub title: &'a str,
     pub detail: &'a str,
     pub on: bool,
+    pub height: f32,
 }
+
+/// El alto de la fila de un agente.
+const AGENT_HEIGHT: f32 = 44.0;
 
 impl Row<'_> {
     pub fn show(&self, ui: &mut Ui, id: impl std::hash::Hash + std::fmt::Debug) -> Response {
-        let size = vec2(ui.available_width(), 44.0);
+        let size = vec2(ui.available_width(), self.height);
         let (_, rect) = ui.allocate_space(size);
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
         response.widget_info(|| {
@@ -229,7 +243,7 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     }
     let add = menu_row(
         ui,
-        Icon::Add,
+        |painter: &Painter, rect| Icon::Add.paint(painter, rect, colors().text),
         &t!("add_repo.title"),
         colors().text,
         "",
@@ -253,7 +267,14 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
 }
 
 /// Una fila que lleva a otra parte, con una nota a la derecha si hay algo que contar.
-fn menu_row(ui: &mut Ui, icon: Icon, text: &str, color: Color32, note: &str, on: bool) -> Response {
+fn menu_row(
+    ui: &mut Ui,
+    mark: impl FnOnce(&Painter, Rect),
+    text: &str,
+    color: Color32,
+    note: &str,
+    on: bool,
+) -> Response {
     let size = vec2(ui.available_width(), 34.0);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| {
@@ -268,7 +289,7 @@ fn menu_row(ui: &mut Ui, icon: Icon, text: &str, color: Color32, note: &str, on:
     let middle = rect.center().y;
     let at = pos2(rect.left() + 18.0, middle);
     let icon_rect = Rect::from_center_size(at, vec2(16.0, 16.0));
-    icon.paint(ui.painter(), icon_rect, colors().text);
+    mark(ui.painter(), icon_rect);
     ui.painter().text(
         pos2(rect.left() + 36.0, middle),
         egui::Align2::LEFT_CENTER,

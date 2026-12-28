@@ -265,15 +265,7 @@ pub fn code_editor(ui: &mut Ui, id: &'static str, label: &str, text: &mut String
                 .margin(egui::Margin::same(10))
                 .desired_width(f32::INFINITY)
                 .min_size(egui::vec2(0.0, height));
-            let current = editor_info(ui, editor, label);
-            drop(current);
+            let response = ui.add(editor);
+            style::field_name(ui, &response, label);
         });
-}
-
-fn editor_info(ui: &mut Ui, editor: egui::TextEdit<'_>, label: &str) -> egui::Response {
-    let response = ui.add(editor);
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        node.set_label(label);
-    });
-    response
 }
