@@ -140,11 +140,6 @@ impl Agent {
         matches!(self.activity, Activity::Working | Activity::Waiting(_))
     }
 
-    /// Trabaja ahí o ya lo cambió.
-    fn is_at(&self, repo: &str) -> bool {
-        self.is_in(repo) || self.touched.contains(repo)
-    }
-
     fn is_in(&self, repo: &str) -> bool {
         self.place.as_deref().is_none_or(|place| place == repo)
     }
@@ -211,7 +206,7 @@ struct Job {
     path: PathBuf,
     step: Step,
     report: Report,
-    /// Los agentes que trabajaron ahí, o que ya lo habían cambiado, durante la corrida.
+    /// Los agentes del repo, o de todo el workspace, que trabajaron durante la corrida.
     workers: BTreeSet<u64>,
     /// Terminó, mientras corría, un turno que cambió el repo.
     is_disputed: bool,
@@ -357,7 +352,7 @@ impl Verification {
             let agent = self.agents.get(&id);
             for (name, tracked) in &mut self.repos {
                 if let Some(job) = &mut tracked.job
-                    && agent.is_some_and(|agent| agent.is_at(name))
+                    && agent.is_some_and(|agent| agent.is_in(name))
                 {
                     job.workers.insert(id);
                 }
@@ -476,6 +471,8 @@ impl Verification {
                 .as_mut()
                 .filter(|last| checks.is_some_and(|state| last.covers(print, state.checks())));
             tracked.unverified = match covering {
+                // Un turno cortado no quita lo que ya se sabe de este contenido.
+                Some(_) if !finished => false,
                 // Ese resultado se tomó mientras el contenido cambiaba: se corre una vez más.
                 Some(last) if last.changed_files && !last.is_recheck => {
                     tracked.needs_recheck = true;
@@ -701,7 +698,7 @@ impl Verification {
         let repos = (self.next_look(), vec![(name.clone(), path.clone())]);
         let task = Task::spawn(ctx, move || look(&accepted, &tools, &root, repos));
         let agents = self.agents.iter();
-        let working = agents.filter(|(_, agent)| agent.is_working() && agent.is_at(&name));
+        let working = agents.filter(|(_, agent)| agent.is_working() && agent.is_in(&name));
         let workers = working.map(|(id, _)| *id).collect();
         if let Some(tracked) = self.repos.get_mut(&name) {
             tracked.job = Some(Job {
