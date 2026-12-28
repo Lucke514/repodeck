@@ -13,8 +13,9 @@ use eframe::egui::{self, Context, CornerRadius, FontId, Ui, vec2};
 use crate::ui::theme::{self, Theme};
 
 pub use buttons::{
-    MORE, add, back, buttons, check_button, checkbox, chip, compact, danger, github, icon_button,
-    more, primary, quiet, secondary, selector, selector_widths, small, tab, way, wide, width_of,
+    INLINE, MORE, add, back, buttons, check_button, checkbox, chip, compact, danger, github,
+    icon_button, inline_pair, more, primary, quiet, secondary, selector, selector_widths, small,
+    tab, way, wide, width_of,
 };
 pub use containers::{
     Row, beside, blank, card, entry, modal, notice, rule, rule_across, top_modal, trailing,
@@ -24,7 +25,7 @@ pub use files::{
 };
 pub use inputs::{
     Closed, choice_card, choices, code_field, field, labeled_field, list, option, segmented,
-    segmented_width, select, small_choices, switch,
+    segmented_width, select, small_choices, switch, text_area,
 };
 pub use marks::{
     avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, scroll_keys,

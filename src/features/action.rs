@@ -111,6 +111,7 @@ pub enum ViewAction {
     PullRepo(String),
     Configure(Section),
     ShowSpecs,
+    ShowChanges,
     EditFile(PathBuf),
     /// Releer los repos del workspace.
     Refresh,

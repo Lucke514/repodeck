@@ -1,16 +1,18 @@
 //! Un workspace abierto y lo que se ve de él.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 
 use super::broken_commits::Worked;
 use super::checks::{Declared, Verification};
 use super::new_agent::Form;
+use super::review::ChangesView;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
 use crate::core::provider::Provider;
+use crate::core::review;
 use crate::core::rules::history::Cut;
 use crate::core::sdd;
 use crate::core::workspace::{Repo, Workspace};
@@ -26,6 +28,9 @@ use crate::services::task::Task;
 use crate::services::terminal::Status;
 use crate::services::tools::Tools;
 
+/// Lo que se espera a git para contar los archivos de un repo.
+const COUNT_LIMIT: Duration = Duration::from_secs(20);
+
 /// Lo que se ve a la derecha de la barra lateral.
 pub enum View {
     /// Empezar un agente o retomar una conversación.
@@ -34,6 +39,8 @@ pub enum View {
     Repo(String),
     Panel(Box<Panel>),
     Specs(Box<SpecsView>),
+    /// Los cambios sin commit de todos los repos.
+    Changes,
 }
 
 impl View {
@@ -49,6 +56,7 @@ impl View {
 /// Lo que se lee del disco en otro hilo.
 struct Reading {
     states: HashMap<String, RepoState>,
+    uncommitted: usize,
     specs_in_progress: usize,
     rules_changed: bool,
     checks: Declared,
@@ -60,6 +68,10 @@ pub struct Desk {
     /// Lo que se está escribiendo en la pantalla para empezar.
     pub form: Form,
     pub states: HashMap<String, RepoState>,
+    /// Cuántos archivos sin commit hay entre todos los repos.
+    pub uncommitted: usize,
+    /// La pantalla de esos cambios y sus comentarios. Se conserva al ver otra cosa.
+    pub changes: ChangesView,
     /// La vista de cada repo que se ha abierto. Se conserva para que lo que está en marcha siga.
     pub repos: HashMap<String, RepoView>,
     /// El repo de la barra lateral que recibe el teclado la próxima vez que se dibuje.
@@ -97,6 +109,8 @@ impl Desk {
             workspace,
             form: Form::default(),
             states: HashMap::new(),
+            uncommitted: 0,
+            changes: ChangesView::default(),
             repos: HashMap::new(),
             focus_repo: None,
             published: WorkspaceState::default(),
@@ -144,16 +158,29 @@ impl Desk {
         let root = self.workspace.root.clone();
         let accepted = self.accepted.clone();
         let checks = self.checks.accepted().clone();
-        self.refreshing = Task::spawn(ctx, move || Reading {
-            states: repos
+        self.refreshing = Task::spawn(ctx, move || {
+            let mut uncommitted = 0;
+            let states = repos
                 .into_iter()
-                .map(|(name, path)| (name, git::read(&path)))
-                .collect(),
-            specs_in_progress: sdd::in_progress(&root),
-            rules_changed: accepted
-                .read(&root)
-                .is_ok_and(|reading| reading.state.awaits_acceptance()),
-            checks: checks.read(&root),
+                .map(|(name, path)| {
+                    let state = git::read(&path);
+                    // `git status` cuenta una carpeta nueva como un solo cambio: se cuentan sus
+                    // archivos.
+                    if matches!(&state, RepoState::Ready(status) if status.changes > 0) {
+                        uncommitted += review::count(&path, COUNT_LIMIT).unwrap_or(0);
+                    }
+                    (name, state)
+                })
+                .collect();
+            Reading {
+                states,
+                uncommitted,
+                specs_in_progress: sdd::in_progress(&root),
+                rules_changed: accepted
+                    .read(&root)
+                    .is_ok_and(|reading| reading.state.awaits_acceptance()),
+                checks: checks.read(&root),
+            }
         });
     }
 
@@ -208,12 +235,14 @@ impl Desk {
         }
         if let Some(reading) = self.refreshing.poll() {
             self.states = reading.states;
+            self.uncommitted = reading.uncommitted;
             self.specs_in_progress = reading.specs_in_progress;
             self.rules_changed = reading.rules_changed;
             self.checks.declare(reading.checks);
             self.checks.follow(&self.workspace);
         }
         self.checks.poll(ctx, tools);
+        self.changes.poll();
         let mut pulled = false;
         for view in self.repos.values_mut() {
             pulled |= view.poll();
@@ -224,6 +253,14 @@ impl Desk {
             self.refresh(ctx);
         }
         tool_failed
+    }
+
+    /// Los archivos sin commit del workspace. Con su pantalla a la vista manda lo que ella
+    /// muestra, que se relee más seguido.
+    pub fn uncommitted_files(&self) -> usize {
+        let shown = matches!(self.view, View::Changes);
+        let listed = shown.then(|| self.changes.total(&self.workspace.repos));
+        listed.flatten().unwrap_or(self.uncommitted)
     }
 
     pub fn waiting(&self) -> usize {

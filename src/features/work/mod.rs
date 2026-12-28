@@ -13,6 +13,7 @@ pub mod new_agent;
 pub mod overview;
 pub mod profile_card;
 pub mod repo;
+mod review;
 pub mod screen;
 mod screen_state;
 mod seen;

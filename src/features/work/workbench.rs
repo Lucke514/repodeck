@@ -309,7 +309,8 @@ impl Workbench {
                 ViewAction::ShowRepo(_)
                 | ViewAction::PullRepo(_)
                 | ViewAction::Configure(_)
-                | ViewAction::ShowSpecs,
+                | ViewAction::ShowSpecs
+                | ViewAction::ShowChanges,
             ) => self.front(),
             _ => return Some(action),
         };
@@ -659,6 +660,11 @@ impl Workbench {
                 if let Some(desk) = self.desk() {
                     let specs = SpecsView::open(&desk.workspace.root);
                     desk.view = View::Specs(Box::new(specs));
+                }
+            }
+            ViewAction::ShowChanges => {
+                if let Some(desk) = self.desk() {
+                    desk.view = View::Changes;
                 }
             }
             ViewAction::EditFile(path) => {
