@@ -9,6 +9,7 @@ use egui_kittest::kittest::Queryable;
 use repodeck::core::scripts::Reviewed;
 use repodeck::core::workspace::Workspace;
 use repodeck::features::panel::{Host, Panel, Request, Section};
+use repodeck::services::guard::Guard;
 use repodeck::services::tools::Tools;
 use tempfile::TempDir;
 
@@ -16,6 +17,7 @@ struct State {
     panel: Panel,
     request: Option<Request>,
     tools: Tools,
+    guard: Guard,
     reviewed: Reviewed,
 }
 
@@ -34,6 +36,7 @@ fn open(dir: &TempDir, section: Section) -> Screen {
         panel: Panel::open(&dir.path().join("mi-workspace"), section),
         request: None,
         tools: Tools::default(),
+        guard: Guard::new("repodeck", dir.path().join("datos"), None),
         reviewed: Reviewed::new(),
     };
     let mut harness = Harness::builder()
@@ -46,6 +49,7 @@ fn open(dir: &TempDir, section: Section) -> Screen {
                     .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
                 let mut host = Host {
                     tools: &state.tools,
+                    guard: &state.guard,
                     repos: &["api".to_owned()],
                     reviewed: &mut state.reviewed,
                 };

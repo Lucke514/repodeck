@@ -17,6 +17,7 @@ use repodeck::core::provider::Provider;
 use repodeck::core::transcript::{Block, Kind};
 use repodeck::services::agent::{self, ClaudeLaunch as Launch, Response};
 use repodeck::services::draft::{Content, Draft, Goal};
+use repodeck::services::guard::Guard;
 use repodeck::services::terminal::{self, Terminal};
 use repodeck::services::tools::Tools;
 use serde_json::{Value, json};
@@ -369,8 +370,17 @@ fn a_session_is_followed_and_answered_from_the_conversation() {
         ..agent::Options::default()
     };
     let start = agent::Start::Draft("un pedido viejo\nen dos líneas".into());
-    let mut session =
-        agent::Session::open(&ctx, &tools, Provider::Claude, place, options, start).unwrap();
+    let guard = Guard::new("repodeck", home.join("datos"), None);
+    let mut session = agent::Session::open(
+        &ctx,
+        &tools,
+        &guard,
+        Provider::Claude,
+        place,
+        options,
+        start,
+    )
+    .unwrap();
     let ready = |session: &agent::Session| session.terminal.text().contains("en dos líneas");
     until(&mut session, "el pedido escrito", ready);
 

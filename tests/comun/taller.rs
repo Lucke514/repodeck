@@ -18,6 +18,7 @@ const FAKE: &str = r#"
 here=$(basename "$PWD")
 printf '%s\n' "$@" > ROOT/args-$here.tmp; echo "clave=${REPODECK_KEY:+si}" >> ROOT/args-$here.tmp
 mv ROOT/args-$here.tmp ROOT/args-$here
+env > ROOT/env-$here
 echo "$here" >> ROOT/opened
 line=$(printf '%s\n' "$@" | sed -n "s/.*\"command\":\"cat > '\([^']*\)'\".*/\1/p")
 url=$(printf '%s\n' "$@" | sed -n 's/.*"url":"\(http[^"]*\)".*/\1/p' | head -1)
@@ -43,6 +44,7 @@ while :; do
             mv ROOT/respuesta-$here.tmp ROOT/respuesta-$here; } & ;;
         escucha) read -r heard; printf '%s' "$heard" > ROOT/oido-$here ;;
         sale) exit $rest ;;
+        corre) { eval "$rest" > ROOT/salida-$here.tmp 2>&1; mv ROOT/salida-$here.tmp ROOT/salida-$here; } ;;
         esac
     fi
     sleep 0.03

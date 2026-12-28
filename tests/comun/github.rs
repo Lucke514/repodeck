@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use repodeck::app::Environment;
+use repodeck::services::guard::Guard;
 use repodeck::services::tools::Tools;
 
 use super::origin;
@@ -87,7 +88,7 @@ impl Computer {
     }
 
     /// El shell de la persona, que hace `greeting` antes de lo que le pidan.
-    fn shell(&self, greeting: &str) {
+    pub fn shell(&self, greeting: &str) {
         let bin = self.path("bin").display().to_string();
         let text = format!(
             "PATH={bin}:/usr/bin:/bin; export PATH; {greeting}shift 2; exec /bin/sh \"$@\""
@@ -171,6 +172,7 @@ impl Computer {
         let picks = self.picks.clone();
         Environment {
             tools: self.tools(),
+            guard: Guard::new(env!("CARGO_BIN_EXE_repodeck"), self.path("datos"), None),
             pick_folder: Box::new(move |_, _, _| {
                 let mut picks = picks.lock().unwrap();
                 (!picks.is_empty()).then(|| picks.remove(0))
