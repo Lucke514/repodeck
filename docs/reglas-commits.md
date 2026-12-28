@@ -82,7 +82,8 @@ No se hacen commits en ellas, no se sube a ellas y no se borran en el remoto. Pu
 - **Otra rama**: por su nombre exacto. Vale para los repos, no para el repo del workspace.
 
 El primer commit de un repo se permite en cualquier rama, y también subir una rama protegida que el remoto aún no
-tiene.
+tiene. Solo cuenta como primero el de un repo sin ningún commit. El de una rama huérfana (`git switch --orphan`) en un
+repo con historia sí se revisa, también con el máximo de archivos.
 
 En el repo del workspace se aplican la firma, el formato y el máximo. Su rama principal solo se protege si la
 marcas.
@@ -167,9 +168,9 @@ Las reglas se revisan antes que los hooks propios del repo.
 
 ## Subidas
 
-Al hacer `git push` se revisan las ramas de destino y los commits que todavía no están en ningún remoto que tu copia
-conozca. Así se detiene
-también lo que entró con `--no-verify`, `cherry-pick`, `rebase` o `revert`. Si algo no cumple, no se sube nada.
+Al hacer `git push` se revisan las ramas de destino y, en las ramas y etiquetas que subes, los commits que todavía no
+están en ningún remoto que tu copia conozca. Así se detiene también lo que entró con `--no-verify`, `cherry-pick`,
+`rebase` o `revert`. Si algo no cumple, no se sube nada. Las notas de Git (`git notes`) no se revisan.
 
 ```text
 RepoDeck no subió nada: no se cumplen las reglas.
@@ -193,12 +194,17 @@ En **Las reglas cambiaron fuera de Configurar** ves qué cambió. Elige:
 - **Rechazar**: el archivo vuelve a las últimas que aceptaste.
 
 Cambiar solo comentarios, espacios u orden no pide nada. La primera vez que abres un workspace en un computador,
-sus reglas rigen de inmediato. Cada computador guarda lo que aceptó en los datos de la app.
+sus reglas rigen de inmediato, salvo que el archivo esté [mal escrito](#archivo-mal-escrito). Cada computador guarda
+lo que aceptó en los datos de la app.
 
 ### Archivo mal escrito
 
-**Reglas** muestra **No pudimos leer las reglas**, con la línea del error, y no guarda nada encima. Siguen las
-últimas que aceptaste. Si nunca aceptaste ninguna, no se pueden hacer commits ni subidas hasta corregirlo.
+**Reglas** muestra **No pudimos leer las reglas**, con la línea del error, y no guarda nada encima. Un archivo que no
+es UTF-8 también cuenta como mal escrito. Siguen las últimas que aceptaste.
+
+Si nunca aceptaste ninguna, no se pueden hacer commits ni subidas hasta corregirlo. Si además ya estaba mal escrito la
+primera vez que abriste el workspace, después de corregirlo hay que aceptarlo en **Configurar** → **Reglas**, y hasta
+entonces siguen bloqueados. Ahí no hay **Rechazar**, porque no hay nada anterior.
 
 ## Commits que no cumplen
 
@@ -222,23 +228,26 @@ cambios quedan listos para un commit nuevo.
 
 Solo se ofrece para los últimos de una rama abierta. No se ofrece si el commit:
 
-- ya se subió;
+- ya se subió, o no se sabe si se subió;
 - tiene encima otro que se queda;
 - une dos ramas;
-- es el primero del repo;
+- no tiene un commit anterior (el primero del repo o de una rama huérfana);
 - está en más de una rama;
 - está en una rama que no está abierta (cámbiate a ella).
 
 Tampoco se deshace nada en un repo si la rama cambió desde que se mostró, si hay un merge, rebase, cherry-pick o
-revert sin terminar, o si un agente está trabajando ahí.
+revert sin terminar, si hay conflictos sin resolver o si un agente está trabajando ahí.
 
 ## Git 2.54
 
 Con reglas activas necesitas Git 2.54 o más nuevo. Los anteriores ignoran estos controles sin avisar. Sin reglas
 no cambia nada.
 
-Con un Git anterior, o si no se puede leer su versión, no se abren agentes ni scripts en ese workspace. El aviso
-(**Actualiza Git para abrir un agente**, por ejemplo) muestra tu versión y la que hace falta.
+Con un Git anterior, o si no se puede leer su versión, no se abren agentes, terminales ni scripts en ese workspace.
+El aviso (**Actualiza Git para abrir un agente**, por ejemplo) muestra tu versión y la que hace falta.
+
+El aviso también sale al activar, guardar o aceptar las primeras reglas, aunque ya tengas agentes o terminales
+abiertos. Con ese Git, ahí no se revisan.
 
 Para actualizar:
 
@@ -264,7 +273,8 @@ cerrar el aviso, también con **Abrir una terminal**, se pierde el pedido que ha
 - **Varios remotos.** Un commit que ya está en un remoto no se revisa al subirlo a otro. Así puedes traer a tu copia
   de GitHub (fork) lo que otros hicieron en el repo original.
 - **Clones de una sola rama.** Con `git clone --single-branch` o `--depth`, tu copia no sabe qué hay en las demás
-  ramas del remoto. Al subir puede revisar commits de otra persona que ya estaban ahí.
+  ramas del remoto. Al subir puede revisar commits de otra persona que ya estaban ahí. Y en una rama que no trae del
+  remoto no se sabe si un commit ya se subió, así que no se ofrece deshacerlo.
 - **Commits sueltos.** Los que no están en ninguna rama no aparecen en la fila del agente.
 - **Antigravity.** Su coautoría se reconoce solo por el nombre.
 - **Lo que publica RepoDeck.** El commit y la subida de [publicar el workspace](workspace-en-github.md) no se
@@ -277,6 +287,7 @@ RepoDeck agrega cuatro hooks de Git (`pre-commit`, `pre-merge-commit`, `commit-m
 entorno, solo en las terminales del workspace. Cada uno llama a `repodeck hook <evento>`.
 
 Los hooks propios del repo siguen corriendo, y no se cambia ningún archivo ni ajuste de Git del repo. Si la app ya
-no está donde estaba, el commit se rechaza y hay que reabrir la terminal desde RepoDeck.
+no está donde estaba, el commit se rechaza y hay que reabrir la terminal desde RepoDeck. Pasa si el workspace tiene
+archivo de reglas, o si se borró y había reglas aceptadas.
 
 Más en [Arquitectura](arquitectura.md#las-reglas-de-commits).
