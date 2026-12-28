@@ -90,7 +90,7 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - **E1** — When el commit une dos ramas, the system no revisa el formato ni la cantidad de archivos, pero sí la rama protegida y la firma.
 - **E2** — When el repo todavía no tiene commits, the system permite el primero en cualquier rama y con cualquier cantidad de archivos, y permite subir una rama protegida si todavía no existe en el remoto.
 - **E3** — When el mensaje es el que Git escribe para `revert`, the system lo acepta como válido.
-- **E4** — When el mensaje empieza con `fixup!` o `squash!`, the system acepta el commit y detiene la subida mientras siga ahí.
+- **E4** — When el mensaje empieza con `fixup!`, `squash!` o `amend!`, the system acepta el commit y detiene la subida mientras siga ahí.
 - **E5** — When el commit es del repo del workspace y no de uno de sus repos, the system aplica el formato, el máximo y la firma, y solo protege su rama principal si alguien lo activa.
 - **E6** — When al quitar la firma el mensaje queda vacío, the system rechaza el commit y pide un mensaje.
 - **E7** — When dos agentes trabajaron a la vez en el mismo repo, the system muestra el commit que no cumple en los dos y lo dice.
@@ -109,6 +109,9 @@ El equipo escribe una vez sus reglas para los commits y RepoDeck las hace cumpli
 - 2026-12-28 Las reglas son del workspace, con excepciones por repo (respuesta del usuario).
 - 2026-12-28 Los controles se agregan por variables de entorno, con los hooks por configuración de Git 2.54 — because se comprobó con esa versión que se suman a los del repo, corren antes y no estorban a lefthook, pre-commit, husky ni Git LFS. La alternativa, reemplazar `core.hooksPath`, falló: lefthook borró el control de RepoDeck y pre-commit no quiso instalarse.
 - 2026-12-28 El usuario aprobó la spec ajustada, el plan, las tareas y las 11 pantallas («Aprobar y programar»).
+- 2026-12-28 «La primera vez» (R12) es la primera vez que se abre el workspace en un computador, tenga reglas o no — because unas reglas que llegan después con un pull también son un cambio externo. Borrar el archivo también lo es: si no, un agente podría apagarlas así.
+- 2026-12-28 E4 vale con la regla de formato activa — because sin ella ningún mensaje se revisa. Las ramas adicionales protegidas no valen para el repo del workspace, por E5.
+- 2026-12-28 La firma de Antigravity se reconoce solo por su nombre — because no se conoce un correo suyo. Se confirma en la etapa de ese agente.
 - 2026-12-28 Con un Git anterior, correr un script y abrir una terminal muestran el mismo aviso que abrir un agente, cada uno con su título, y solo las instrucciones de ese sistema (aprobado con las pantallas).
 - 2026-12-28 «Activar reglas» guarda la propuesta de inmediato — because ya muestra completo lo que activa. Los cambios posteriores usan «Guardar».
 - 2026-12-28 La firma en los commits es un solo control: quitarla, la de Claude Code o una propia — because «Ninguna» y «quitarla» harían lo mismo. Con las otras dos opciones, la regla R4 queda apagada para todos los agentes.
