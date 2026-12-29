@@ -1291,7 +1291,19 @@
     "title_in": "%{title} in %{name}",
     "detail": "If you close, they stop. Their conversations stay saved and you can resume them.",
     "close": "Stop and close",
-    "keep": "Keep working"
+    "keep": "Keep working",
+    "comments": {
+      "one": "%{count} unsent comment",
+      "other": "%{count} unsent comments"
+    },
+    "lost": {
+      "one": "If you close, it's lost.",
+      "other": "If you close, they're lost."
+    },
+    "lose": {
+      "one": "Close and lose it",
+      "other": "Close and lose them"
+    }
   },
   "new_agent": {
     "title": "What are we working on?",
@@ -1528,6 +1540,29 @@
       "removed_line": "Line %{line} (removed):",
       "changed": "the line changed after the comment; below is how it was.",
       "cut": "(only its first %{count} characters)"
+    },
+    "show_repo": "View %{repo}",
+    "edit": "Edit",
+    "remove": "Remove",
+    "edit_at": "Edit: %{place}",
+    "remove_at": "Remove: %{place}",
+    "changed": "The line changed",
+    "send": {
+      "to": "Send to",
+      "pick": "Pick an agent",
+      "button": {
+        "one": "Send %{count} comment",
+        "other": "Send %{count} comments"
+      },
+      "permission": "Needs permission. Answer it and you can send.",
+      "question": "Asked you a question. Answer it and you can send.",
+      "waiting": "Waiting for you. Answer it and you can send.",
+      "working": "It's working. You can send when it's done.",
+      "typed": "Something is typed in its terminal. Send it or clear it and you can send.",
+      "unknown": "It doesn't report its state, so we can't tell if it's free.",
+      "gone": "That agent was closed. Pick another.",
+      "sending": "Sent. Waiting for it to arrive.",
+      "unconfirmed": "We couldn't confirm it arrived. Your comments are still here."
     }
   }
 }

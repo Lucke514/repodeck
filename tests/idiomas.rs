@@ -216,6 +216,24 @@ fn the_uncommitted_changes_screen_is_translated() {
     expect(&mut harness, "a. +1 −0. 1 comment");
     expect(&mut harness, "beta/a:1. fix");
     assert_no_spanish(&harness);
+
+    // El pie, la lista de destinos y la pregunta al cerrar.
+    expect(&mut harness, "Send to");
+    click(&mut harness, "Send to: New agent");
+    expect(&mut harness, "New agent, Send to");
+    assert_no_spanish(&harness);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    click(&mut harness, "Edit: beta/a:1");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    click(&mut harness, "Cancel");
+    expect(&mut harness, "Remove: beta/a:1");
+    click(&mut harness, "Close ws");
+    expect(&mut harness, "1 unsent comment in ws");
+    expect(&mut harness, "If you close, it's lost.");
+    expect(&mut harness, "Close and lose it");
+    assert_no_spanish(&harness);
 }
 
 /// Las pantallas de GitHub: en inglés no queda nada en español, y en la ventana más chica no se

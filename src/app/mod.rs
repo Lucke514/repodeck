@@ -289,7 +289,7 @@ impl eframe::App for App {
         let is_free = self.bench.dialog.is_none()
             && !self.is_in_settings()
             && !self.bench.has_unsaved()
-            && closing::interrupted(&self.bench.desks, Closing::Update).is_empty();
+            && !closing::asks(&self.bench.desks, Closing::Update);
         if self.updater.poll() && is_free {
             // Nada que cortar: el mismo clic que la pidió la deja abierta.
             self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)));
@@ -313,11 +313,11 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             let close = Action::Nav(NavAction::Close(Closing::App));
             let may_leave = self.bench.may_leave(close).is_some();
-            let busy = !closing::interrupted(&self.bench.desks, Closing::App).is_empty();
-            if !may_leave || busy {
+            let asks = closing::asks(&self.bench.desks, Closing::App);
+            if !may_leave || asks {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            if may_leave && busy {
+            if may_leave && asks {
                 self.bench.dialog = Some(Dialog::Closing(Closing::App));
             }
         }

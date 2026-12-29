@@ -1,16 +1,22 @@
 //! «Cambios sin commit»: los archivos de todos los repos por repo, el código del elegido con sus
 //! comentarios y, al pie, la lista de los agregados.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Align, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Rect, Response, RichText,
-    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Align, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Rect, RichText, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, text::LayoutJob,
+    vec2,
 };
 use rust_i18n::t;
 
-use super::Desk;
+mod send;
+
+pub use send::Parcel;
+use send::{Footer, Sending};
+
+use super::{Desk, Seen};
 use crate::core::comments::{self, Comment, Comments, Line, Side, Spot};
 use crate::core::git::Failure;
 use crate::core::i18n;
@@ -20,11 +26,14 @@ use crate::features::action::{Action, ViewAction};
 use crate::features::repo::detail::changes::{self, FileRow, LINE_HEIGHT};
 use crate::features::repo::detail::shown_path;
 use crate::services::changes_reader::{ChangesReader, EVERY, Read, Tally};
+use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 const LIST_WIDTH: f32 = 250.0;
 const GROUP_HEIGHT: f32 = 32.0;
+const FAILED_HEIGHT: f32 = 42.0;
+const CONFLICTS_HEIGHT: f32 = 86.0;
 const FILE_HEIGHT: f32 = 52.0;
 /// El aire sobre la primera línea del código y bajo la última.
 const PADDING: f32 = 6.0;
@@ -37,9 +46,14 @@ const WHY_HEIGHT: f32 = 120.0;
 /// Entre cuántas líneas a la vista se busca una que sirva para no perder lo que se lee.
 const ANCHORS: usize = 30;
 /// La lista del pie: el alto de una fila, cuántas se ven sin desplazar y el ancho del lugar.
-const SAID_HEIGHT: f32 = 30.0;
-const SAID_ROWS: usize = 4;
+const SAID_HEIGHT: f32 = 32.0;
+/// Con lugar y en la ventana chica.
+const SAID_ROWS: [usize; 2] = [4, 2];
 const PLACE_WIDTH: f32 = 270.0;
+/// Con menos ancho que esto para la pantalla, se compacta.
+const NARROW: f32 = 640.0;
+/// El lado de «Cambiar» y «Quitar».
+const ACTION: f32 = 26.0;
 
 /// El archivo de un repo.
 type File = (String, PathBuf);
@@ -82,6 +96,7 @@ struct Placed {
 pub struct ChangesView {
     reader: ChangesReader,
     marks: Marks,
+    send: Sending,
 }
 
 /// Lo que la persona puso y dejó en la pantalla.
@@ -96,6 +111,8 @@ struct Marks {
     reveal: Option<(File, Line)>,
     /// El teclado va al código o, sin él, a la fila del archivo.
     focus_code: bool,
+    /// La fila del pie que toma el teclado.
+    focus_said: Option<u64>,
     anchor: Option<Anchor>,
     held: Option<Held>,
     placed: Option<Placed>,
@@ -144,6 +161,12 @@ impl ChangesView {
                 tally.keep(&repo, Some(files), at);
             }
         }
+    }
+
+    /// Dónde está cada comentario que se perdería al cerrar, como «api/src/a.ts:26».
+    pub fn unsent(&self) -> Vec<String> {
+        let unsent = self.marks.comments.unsent().into_iter();
+        unsent.map(whole_place).collect()
     }
 
     fn files(&self, repo: &str) -> Option<&Files> {
@@ -195,7 +218,7 @@ impl ChangesView {
     }
 }
 
-pub fn show(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
+pub fn show(ui: &mut Ui, desk: &mut Desk, seen: &[Seen], actions: &mut Vec<Action>) {
     let repos: Vec<_> = desk
         .workspace
         .repos
@@ -213,23 +236,29 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     view.marks.focus_code &= selected.is_some();
     view.ask(ui, &repos, selected.as_ref());
 
-    let frame = Frame::new().inner_margin(Margin::symmetric(20, 16));
-    frame.show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 12.0;
-        title(ui, view, &repos);
-        let said = view.marks.comments.added().len().min(SAID_ROWS);
-        let footer = if said == 0 {
-            0.0
-        } else {
-            said as f32 * SAID_HEIGHT + 2.0 + 10.0
-        };
-        let size = ui.available_size() - vec2(0.0, footer);
+    let is_narrow = ui.available_width() < NARROW;
+    let (margin, gap) = if is_narrow {
+        (Margin::symmetric(16, 12), 8.0)
+    } else {
+        (Margin::symmetric(20, 16), 12.0)
+    };
+    Frame::new().inner_margin(margin).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = gap;
+        title(ui, &desk.changes, &repos, is_narrow);
+        let said = desk.changes.marks.comments.added().len();
+        let said = said.min(SAID_ROWS[usize::from(is_narrow)]);
+        let footer = Footer::new(ui, &mut desk.changes, &desk.sessions, seen, is_narrow);
+        let below = footer.as_ref().map_or(0.0, |footer| {
+            said as f32 * SAID_HEIGHT + 2.0 + footer.height() + 2.0 * gap
+        });
+        let size = ui.available_size() - vec2(0.0, below);
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         boxed(ui, rect);
-        body(ui, rect, view, &repos, selected.as_ref(), actions);
-        if said > 0 {
-            ui.add_space(-2.0);
-            comment_list(ui, view);
+        body(ui, rect, desk, &repos, selected.as_ref(), actions);
+        if let Some(footer) = footer {
+            let view = &mut desk.changes;
+            comment_list(ui, view, said, is_narrow);
+            footer.show(ui, view, &desk.sessions, actions);
         }
     });
 }
@@ -240,31 +269,50 @@ fn boxed(ui: &Ui, rect: Rect) {
         .rect(rect, 10.0, colors().card, line, StrokeKind::Inside);
 }
 
-fn title(ui: &mut Ui, view: &ChangesView, repos: &[(String, PathBuf)]) {
+fn title(ui: &mut Ui, view: &ChangesView, repos: &[(String, PathBuf)], is_narrow: bool) {
     let changed: Vec<_> = repos
         .iter()
         .filter_map(|(name, _)| view.files(name))
         .filter(|files| !files.review.files.is_empty())
         .collect();
+    let totals = (!changed.is_empty()).then(|| {
+        let files = changed.iter().map(|it| it.review.files.len()).sum();
+        let summary = t!(
+            "review.summary",
+            files = i18n::count("repo.files", files),
+            repos = i18n::count("home.repos", changed.len())
+        );
+        let added = changed.iter().map(|it| it.review.added()).sum();
+        let removed = changed.iter().map(|it| it.review.removed()).sum();
+        (added, removed, summary)
+    });
+    let heading = |ui: &mut Ui| {
+        let title = RichText::new(t!("repo.uncommitted")).size(26.0);
+        ui.label(title.color(colors().strong));
+    };
+    // En la ventana chica, los totales van bajo el título.
+    if is_narrow {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            heading(ui);
+            if let Some((added, removed, summary)) = totals {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    changes::totals(ui, added, removed);
+                    ui.label(summary);
+                });
+            }
+        });
+        return;
+    }
     style::trailing(ui, |ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        if !changed.is_empty() {
-            let files = changed.iter().map(|it| it.review.files.len()).sum();
-            let summary = t!(
-                "review.summary",
-                files = i18n::count("repo.files", files),
-                repos = i18n::count("home.repos", changed.len())
-            );
+        if let Some((added, removed, summary)) = totals {
             // De derecha a izquierda.
             ui.label(summary);
-            let added = changed.iter().map(|it| it.review.added()).sum();
-            let removed = changed.iter().map(|it| it.review.removed()).sum();
             changes::totals(ui, added, removed);
         }
-        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            let title = RichText::new(t!("repo.uncommitted")).size(26.0);
-            ui.label(title.color(colors().strong));
-        });
+        ui.with_layout(Layout::left_to_right(Align::Center), heading);
     });
 }
 
@@ -272,11 +320,17 @@ fn title(ui: &mut Ui, view: &ChangesView, repos: &[(String, PathBuf)]) {
 fn body(
     ui: &mut Ui,
     rect: Rect,
-    view: &mut ChangesView,
+    desk: &mut Desk,
     repos: &[(String, PathBuf)],
     selected: Option<&File>,
     actions: &mut Vec<Action>,
 ) {
+    // Un repo sin leer su código todavía tiene su rama en el estado del workspace.
+    let branches: HashMap<_, _> = repos
+        .iter()
+        .filter_map(|(name, _)| Some((name.clone(), desk.branch(name)?.to_owned())))
+        .collect();
+    let view = &mut desk.changes;
     if entries(view, repos).is_empty() {
         if repos
             .iter()
@@ -289,13 +343,13 @@ fn body(
         return;
     }
     let inside = rect.shrink(1.0);
-    let list_width = LIST_WIDTH.min(inside.width() * 0.45);
+    let list_width = LIST_WIDTH.min(inside.width() * 0.4);
     let (list, code) = inside.split_left_right_at_x(inside.left() + list_width);
     let mut chosen = None;
     let list_ui = UiBuilder::new().id_salt("lista de cambios").max_rect(list);
     ui.scope_builder(list_ui, |ui| {
         ui.set_clip_rect(list);
-        file_list(ui, view, repos, selected, &mut chosen, actions);
+        file_list(ui, view, (repos, &branches), selected, &mut chosen, actions);
     });
     let line = Stroke::new(1.0, colors().line);
     ui.painter().vline(list.right(), rect.y_range(), line);
@@ -316,7 +370,7 @@ fn body(
 enum Entry<'a> {
     Group(&'a str, Option<&'a Files>),
     Failed(&'a str, String),
-    Conflicts(&'a str, usize),
+    Conflicts(&'a str),
     File(&'a str, &'a Path, String),
 }
 
@@ -324,6 +378,8 @@ impl Entry<'_> {
     fn height(&self) -> f32 {
         match self {
             Self::Group(..) => GROUP_HEIGHT,
+            Self::Failed(..) => FAILED_HEIGHT,
+            Self::Conflicts(_) => CONFLICTS_HEIGHT,
             _ => FILE_HEIGHT,
         }
     }
@@ -358,7 +414,7 @@ fn entries<'a>(view: &'a ChangesView, repos: &'a [(String, PathBuf)]) -> Vec<Ent
             entries.push(Entry::Failed(name, why));
         }
         if unmerged > 0 {
-            entries.push(Entry::Conflicts(name, unmerged));
+            entries.push(Entry::Conflicts(name));
         }
         entries.extend(listed.iter().map(|file| {
             let note = match file.kind {
@@ -387,7 +443,7 @@ fn file_row_id(repo: &str, path: &Path) -> Id {
 fn file_list(
     ui: &mut Ui,
     view: &ChangesView,
-    repos: &[(String, PathBuf)],
+    (repos, branches): (&[(String, PathBuf)], &HashMap<String, String>),
     selected: Option<&File>,
     chosen: &mut Option<File>,
     actions: &mut Vec<Action>,
@@ -414,17 +470,13 @@ fn file_list(
                     continue;
                 }
                 match entry {
-                    Entry::Group(name, files) => group_row(ui, rect, name, *files),
-                    Entry::Failed(name, why) => {
-                        let title = t!("repo.error");
-                        let id = Id::unique(("falla", name));
-                        notice_row(ui, rect, id, &title, why, Sense::hover());
+                    Entry::Group(name, files) => {
+                        let branch = branches.get(*name).map(String::as_str);
+                        group_row(ui, rect, name, *files, branch);
                     }
-                    Entry::Conflicts(name, count) => {
-                        let title = t!("repo.to_resolve");
-                        let detail = i18n::count("repo.files", *count);
-                        let id = Id::unique(("choques", name));
-                        if notice_row(ui, rect, id, &title, &detail, Sense::click()).clicked() {
+                    Entry::Failed(name, why) => failed_row(ui, rect, name, why),
+                    Entry::Conflicts(name) => {
+                        if conflicts_row(ui, rect, name) {
                             let name = (*name).to_owned();
                             actions.push(Action::View(ViewAction::ShowRepo(name)));
                         }
@@ -448,14 +500,17 @@ fn file_list(
 }
 
 /// El nombre de un repo, su rama y sus líneas.
-fn group_row(ui: &mut Ui, rect: Rect, name: &str, files: Option<&Files>) {
+fn group_row(ui: &mut Ui, rect: Rect, name: &str, files: Option<&Files>, known: Option<&str>) {
     let response = ui.interact(rect, Id::unique(("grupo", name)), Sense::hover());
     let branch = files.map(|files| {
         let branch = files.review.branch.clone();
         branch.unwrap_or_else(|| t!("repo.detached").into_owned())
     });
+    let branch = branch.or_else(|| known.map(str::to_owned));
     let branch = branch.unwrap_or_default();
-    let lines = files.map(|files| (files.review.added(), files.review.removed()));
+    // Sin archivos en la lista no hay líneas que sumar.
+    let summed = files.filter(|files| !listed(files).is_empty());
+    let lines = summed.map(|files| (files.review.added(), files.review.removed()));
     response.widget_info(|| {
         let counts = lines.map_or_else(String::new, |(a, r)| changes::counts(a, r));
         let label = if lines.is_some() {
@@ -501,40 +556,52 @@ fn group_row(ui: &mut Ui, rect: Rect, name: &str, files: Option<&Files>) {
     }
 }
 
-/// Lo que se dice de un repo en lugar de sus archivos.
-fn notice_row(
-    ui: &mut Ui,
-    rect: Rect,
-    id: Id,
-    title: &str,
-    detail: &str,
-    sense: Sense,
-) -> Response {
-    let response = ui.interact(rect, id, sense);
-    let is_button = sense.senses_click();
-    response.widget_info(|| {
-        let role = if is_button { Role::Button } else { Role::Label };
-        WidgetInfo::labeled(role, true, format!("{title}. {detail}"))
-    });
-    if is_button && response.hovered() {
-        ui.painter().rect_filled(rect, 0.0, colors().button);
-    }
+/// La línea bajo lo que se dice de un repo en lugar de sus archivos.
+fn under(ui: &Ui, rect: Rect) {
     let line = Stroke::new(1.0, colors().line);
     ui.painter()
         .hline(rect.x_range(), rect.bottom() - 0.5, line);
-    style::focus_ring(ui, rect, &response);
-    let width = rect.width() - 24.0;
-    // Sobre el fondo de un botón, el color de aviso no se lee bien en todos los temas.
-    let color = match (is_button, response.hovered()) {
-        (true, true) => colors().strong,
-        (true, false) => colors().warn,
-        (false, _) => colors().error,
-    };
-    for (top, text, color) in [(9.0, title, color), (28.0, detail, colors().text)] {
-        let text = style::line(ui, text, FontId::proportional(14.0), color, width);
-        ui.painter().galley(rect.min + vec2(12.0, top), text, color);
-    }
-    response.on_hover_text(detail)
+}
+
+/// Por qué no se pudo leer un repo.
+fn failed_row(ui: &mut Ui, rect: Rect, name: &str, why: &str) {
+    let response = ui.interact(rect, Id::unique(("falla", name)), Sense::hover());
+    let label = format!("{}. {why}", t!("repo.error"));
+    response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*label));
+    under(ui, rect);
+    let width = rect.width() - 46.0;
+    let color = colors().error;
+    let font = FontId::proportional(14.0);
+    let mut job = LayoutJob::simple(why.to_owned(), font, color, width);
+    job.wrap.max_rows = 2;
+    let text = ui.painter().layout_job(job);
+    let mark = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), Vec2::splat(16.0));
+    Icon::Alert.paint_state(ui.painter(), mark);
+    let at = pos2(rect.left() + 36.0, rect.center().y - text.size().y / 2.0);
+    ui.painter().galley(at, text, color);
+    response.on_hover_text(why);
+}
+
+/// Un repo con archivos por resolver, que se ven en su vista. Responde si se pidió ir.
+fn conflicts_row(ui: &mut Ui, rect: Rect, name: &str) -> bool {
+    under(ui, rect);
+    let builder = UiBuilder::new()
+        .id_salt(("choques", name))
+        .max_rect(rect.shrink(12.0));
+    let mut pressed = false;
+    ui.scope_builder(builder, |ui| {
+        ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+        ui.spacing_mut().interact_size.y = 20.0;
+        ui.horizontal(|ui| {
+            style::warning_icon(ui);
+            let text = style::strong(t!("repo.unmerged"));
+            ui.add(egui::Label::new(text).truncate());
+        });
+        ui.spacing_mut().interact_size.y = 34.0;
+        let text = t!("review.show_repo", repo = name);
+        pressed = style::secondary(ui, text).clicked();
+    });
+    pressed
 }
 
 fn shown(
@@ -547,7 +614,7 @@ fn shown(
     let (repo, path) = file;
     let name = format!("{repo}/{}", shown_path(path));
     let body = changes::code_bar(ui, ui.max_rect(), &name);
-    let ChangesView { reader, marks } = view;
+    let ChangesView { reader, marks, .. } = view;
     let read = reader.read(repo);
     let files = files_of(read);
     let content = files.and_then(|files| files.contents.get(path));
@@ -750,6 +817,11 @@ fn place_comments(ui: &Ui, marks: &mut Marks, file: &File, rows: &[Row], version
     for (it, is_draft) in added.chain(drafts).filter(|(it, _)| it.is_on(repo, path)) {
         let own = row_of(rows, it.line()).filter(|_| !it.is_changed);
         commented.extend(own);
+        // Mientras se cambia, en su lugar va el cuadro.
+        let mut drafts = marks.comments.drafts().iter();
+        if !is_draft && drafts.any(|draft| draft.replaces == Some(it.id)) {
+            continue;
+        }
         // Un cuadro a medias no desaparece porque su línea cambie.
         let row = own.or_else(|| nearest(rows, it.line()).filter(|_| is_draft));
         blocks.extend(row.map(|row| (it.id, row, is_draft)));
@@ -1136,14 +1208,51 @@ fn place(ui: &Ui, comment: &Comment, width: f32) -> String {
     }
 }
 
-/// Los comentarios agregados. Al pulsar uno se muestran su archivo y su línea.
-fn comment_list(ui: &mut Ui, view: &mut ChangesView) {
-    let size = ui.available_size();
+/// El lugar completo de un comentario, como «api/src/pedidos/pedidos.service.ts:26».
+fn whole_place(comment: &Comment) -> String {
+    let path = shown_path(&comment.path);
+    format!("{}/{path}:{}", comment.repo, comment.line().number)
+}
+
+/// El lugar en la ventana chica: el final del nombre del archivo y la línea.
+fn short_place(ui: &Ui, comment: &Comment, width: f32) -> String {
+    let name = comment
+        .path
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy();
+    let mut name: &str = &name;
+    let line = comment.line().number;
+    let mut place = format!("{name}:{line}");
+    let font = FontId::monospace(13.0);
+    let fits = |place: &str| {
+        let text = style::line(ui, place, font.clone(), colors().text, f32::INFINITY);
+        text.size().x <= width
+    };
+    let mut chars = name.chars();
+    while !fits(&place) && chars.next().is_some() {
+        name = chars.as_str();
+        place = format!("…{name}:{line}");
+    }
+    place
+}
+
+/// Lo que se pide desde una fila del pie.
+enum Asked {
+    Show,
+    Edit,
+    Remove,
+}
+
+/// Los comentarios agregados, `rows` a la vista. Al pulsar uno se muestran su archivo y su línea.
+fn comment_list(ui: &mut Ui, view: &mut ChangesView, rows: usize, is_narrow: bool) {
+    let size = vec2(ui.available_width(), rows as f32 * SAID_HEIGHT + 2.0);
     let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
     boxed(ui, rect);
     let inside = rect.shrink(1.0);
     let sorted = view.marks.comments.sorted();
-    let mut chosen = None;
+    let focus = view.marks.focus_said.take();
+    let mut asked = None;
     let builder = UiBuilder::new().id_salt("comentarios").max_rect(inside);
     ui.scope_builder(builder, |ui| {
         ui.set_clip_rect(inside);
@@ -1157,67 +1266,148 @@ fn comment_list(ui: &mut Ui, view: &mut ChangesView) {
                 ui.set_height(sorted.len() as f32 * SAID_HEIGHT);
                 for (at, comment) in sorted.iter().enumerate() {
                     let top = at as f32 * SAID_HEIGHT;
+                    let has_focus = focus == Some(comment.id);
                     // Con una más a cada lado, Tab llega a las que no se ven.
-                    if top + 2.0 * SAID_HEIGHT < viewport.min.y
-                        || top - SAID_HEIGHT > viewport.max.y
+                    if !has_focus
+                        && (top + 2.0 * SAID_HEIGHT < viewport.min.y
+                            || top - SAID_HEIGHT > viewport.max.y)
                     {
                         continue;
                     }
                     let corner = origin + vec2(0.0, top);
                     let rect = Rect::from_min_size(corner, vec2(width, SAID_HEIGHT));
-                    if said_row(ui, rect, comment).clicked() {
-                        chosen = Some((*comment).clone());
+                    if let Some(it) = said_row(ui, rect, comment, is_narrow, has_focus) {
+                        asked = Some((it, at, (*comment).clone()));
                     }
                 }
             });
     });
-    if let Some(comment) = chosen {
-        let line = comment.line().clone();
-        let file = (comment.repo, comment.path);
-        view.marks.selected = Some(file.clone());
-        view.marks.reveal = Some((file, line));
-        ui.ctx().request_repaint();
+    let Some((asked, at, comment)) = asked else {
+        return;
+    };
+    ui.ctx().request_repaint();
+    let marks = &mut view.marks;
+    if let Asked::Remove = asked {
+        marks.comments.remove(comment.id);
+        // El teclado pasa al que queda en su lugar o, sin ninguno, al código.
+        let left = marks.comments.sorted();
+        marks.focus_said = left.get(at).or(left.last()).map(|it| it.id);
+        marks.focus_code = marks.focus_said.is_none();
+        return;
     }
+    if let Asked::Edit = asked {
+        marks.focus_box = marks.comments.revise(comment.id);
+    }
+    let line = comment.line().clone();
+    let file = (comment.repo, comment.path);
+    marks.selected = Some(file.clone());
+    marks.reveal = Some((file, line));
 }
 
-fn said_row(ui: &mut Ui, rect: Rect, comment: &Comment) -> Response {
+fn said_row(
+    ui: &mut Ui,
+    rect: Rect,
+    comment: &Comment,
+    is_narrow: bool,
+    has_focus: bool,
+) -> Option<Asked> {
     let response = ui.interact(rect, Id::unique(("pie", comment.id)), Sense::click());
-    let place_width = PLACE_WIDTH.min(rect.width() * 0.45);
-    let place = place(ui, comment, place_width);
+    if has_focus {
+        response.request_focus();
+    }
+    let widest = PLACE_WIDTH.min(rect.width() * 0.45);
+    let place = if is_narrow {
+        short_place(ui, comment, rect.width() * 0.3)
+    } else {
+        place(ui, comment, widest)
+    };
+    let changed = comment.is_changed.then(|| t!("review.changed"));
     response.widget_info(|| {
-        let label = format!("{place}. {}", comment.text);
+        let mut label = format!("{place}. {}", comment.text);
+        if let Some(changed) = &changed {
+            label = format!("{label}. {changed}");
+        }
         WidgetInfo::labeled(Role::Button, true, label)
     });
-    if response.hovered() {
+    let hovered = ui.rect_contains_pointer(rect);
+    if hovered {
         ui.painter().rect_filled(rect, 0.0, colors().button);
     }
     let line = Stroke::new(1.0, colors().line);
     ui.painter()
         .hline(rect.x_range(), rect.bottom() - 0.5, line);
     style::focus_ring(ui, rect, &response);
-    let left = rect.left() + 14.0;
-    let first = comment.text.lines().next().unwrap_or_default();
-    let width = rect.right() - 14.0 - left - place_width - 12.0;
-    for (x, text, font, color, width) in [
+
+    let mut asked = response.clicked().then_some(Asked::Show);
+    // En el orden en que los recorre Tab, con su distancia al borde derecho.
+    let mut right = rect.right() - 6.0 - 2.0 * ACTION - 2.0;
+    for (from, icon, key, name, it) in [
         (
-            left,
-            &*place,
-            FontId::monospace(13.0),
-            colors().text,
-            place_width,
+            0.0,
+            Icon::Edit,
+            "review.edit",
+            "review.edit_at",
+            Asked::Edit,
         ),
         (
-            left + place_width + 12.0,
-            first,
-            FontId::proportional(14.0),
-            colors().strong,
-            width,
+            ACTION + 2.0,
+            Icon::Trash,
+            "review.remove",
+            "review.remove_at",
+            Asked::Remove,
         ),
     ] {
-        let text = style::line(ui, text, font, color, width);
-        let at = pos2(x, rect.center().y - text.size().y / 2.0);
-        ui.painter().galley(at, text, color);
+        let at = pos2(right + from, rect.center().y - ACTION / 2.0);
+        let place_of = Rect::from_min_size(at, Vec2::splat(ACTION));
+        let builder = UiBuilder::new()
+            .id_salt((key, comment.id))
+            .max_rect(place_of);
+        ui.scope_builder(builder, |ui| {
+            let button = icon.sized_button(ui, &t!(key), ACTION);
+            button.widget_info(|| {
+                let label = t!(name, place = place);
+                WidgetInfo::labeled(Role::Button, true, label)
+            });
+            if button.clicked() {
+                asked = Some(it);
+            }
+        });
     }
-    let full = format!("{}:{}", shown_path(&comment.path), comment.line().number);
-    response.on_hover_text(format!("{}/{full}\n{}", comment.repo, comment.text))
+    if let Some(changed) = &changed {
+        let font = FontId::proportional(14.0);
+        // Sobre el fondo de la fila marcada, el color de aviso no se lee bien en todos los temas.
+        let color = colors().warning_on(colors().warn, hovered);
+        let text = style::line(ui, changed, font, color, rect.width() * 0.3);
+        right -= 6.0 + text.size().x;
+        let at = pos2(right, rect.center().y - text.size().y / 2.0);
+        ui.painter().galley(at, text, color);
+        right -= 22.0;
+        let mark = pos2(right + 8.0, rect.center().y);
+        let mark = Rect::from_center_size(mark, Vec2::splat(16.0));
+        style::warning(ui.painter(), mark);
+    }
+
+    let left = rect.left() + 14.0;
+    let first = comment.text.lines().next().unwrap_or_default();
+    let mono = FontId::monospace(13.0);
+    let limit = if is_narrow {
+        rect.width() * 0.4
+    } else {
+        widest
+    };
+    let place = style::line(ui, &place, mono, colors().text, limit);
+    // Con lugar, los comentarios quedan en columna.
+    let column = if is_narrow { place.size().x } else { widest };
+    let y = |height: f32| rect.center().y - height / 2.0;
+    ui.painter()
+        .galley(pos2(left, y(place.size().y)), place, colors().text);
+    let from = left + column + 12.0;
+    let font = FontId::proportional(14.0);
+    let width = right - 12.0 - from;
+    let text = style::line(ui, first, font, colors().strong, width);
+    ui.painter()
+        .galley(pos2(from, y(text.size().y)), text, colors().strong);
+    let full = whole_place(comment);
+    response.on_hover_text(format!("{full}\n{}", comment.text));
+    asked
 }
