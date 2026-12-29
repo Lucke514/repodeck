@@ -16,6 +16,7 @@
 - Enviar desde la conversación ya no borra lo que tengas a medio escribir en la terminal del agente: te avisa y deja tu mensaje en el cuadro.
 - En una ventana angosta, los controles del agente ya no se enciman ni quedan cortados.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
+- Paleta de comandos, con ⌘K en macOS y Ctrl+Shift+K en Linux: llega a un agente, repo o workspace abierto y hace acciones comunes.
 
 ## 0.1.0
 

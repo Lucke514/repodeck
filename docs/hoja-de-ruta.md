@@ -51,7 +51,8 @@ Las reglas del equipo van en un archivo compartido del workspace.
 Cada cambio se dibuja y se aprueba antes de programarlo.
 
 - Aspecto: espacios, tipografía, estados vacíos e iconos.
-- Paleta de comandos para ir a un agente, repo o workspace y hacer acciones comunes.
+- Programada, todavía sin publicar: la [paleta de comandos](paleta.md), para ir a un agente, repo o workspace y
+  hacer acciones comunes.
 - Revisar los cambios sin commit de todos los repos y comentarlos al agente.
 - Programado, todavía sin publicar: los [avisos](avisos.md), con notificaciones del sistema y una bandeja con los
   agentes que te esperan. Falta probarlos en un Mac.
