@@ -4,7 +4,7 @@
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
 > Status: approved
-> Last updated: 2026-12-28
+> Last updated: 2026-12-29
 
 ## T1 — Leer y guardar las verificaciones
 
@@ -203,7 +203,7 @@
 - **Owner**: —
 - **Component**: C5, C7 · **Implements**: R3, R4, E3, E4
 - **Files**: `specs/in-progress/verificaciones-agente/spec.md`, `src/features/work/checks.rs`, `src/features/work/check_results.rs`, `locales/es.json`, `locales/en.json`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
-- **Do**: El usuario decide si se corre una vez más y qué vale si vuelve a pasar. Enmendar la spec y ajustar código, textos y guía.
+- **Do**: Cumplir R3 y E4 como quedaron el 2026-12-29 (decisión del usuario): el resultado se muestra y se verifica otra vez al terminar ese agente. Quitar la segunda vez única y el resultado en duda.
 - **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; la fila no calla un fallo; los avisos de la pantalla no se contradicen.
 - **Verify**: `cargo test --test verificaciones`
 - **Notes**: —
