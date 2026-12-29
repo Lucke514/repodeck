@@ -6,7 +6,7 @@
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
-> Last updated: 2026-12-28
+> Last updated: 2026-12-29
 
 ## Objective
 
@@ -39,6 +39,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
   - Given un agente que cambió `api` y no `web`, when termina, then corren las de `api` y no las de `web`.
   - Given un agente que solo respondió una pregunta, when termina, then no corre nada.
   - Given un repo cuyo contenido es igual al de la última verificación, when un agente termina, then no corre otra vez y vale ese resultado.
+  - Given un repo que cambió durante su verificación, when termina un agente de otro repo que trabajó en ese lapso y el repo cambió durante su turno, then corre otra vez, a lo más una por cada turno que termina.
   - Cuentan los commits nuevos, los cambios sin commit y los archivos nuevos que Git no ignora.
 - **R4** — La fila del agente dice si sus verificaciones están corriendo, pasaron o fallaron.
   - Given verificaciones en curso, then dice «Verificando» con un indicador que se mueve.
@@ -77,7 +78,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - **E1** — When un comando no existe o no se puede ejecutar, the system lo cuenta como fallo y muestra lo que dijo la terminal.
 - **E2** — When una verificación pasa de 10 minutos, the system la detiene con todos sus procesos, la cuenta como fallo y dice que se acabó el tiempo.
 - **E3** — When el contenido del repo cambia durante la verificación y había un agente trabajando ahí, the system no da el resultado por bueno y verifica de nuevo cuando ese agente termina.
-- **E4** — When el propio comando cambia archivos del repo y ningún agente trabajaba ahí, the system vale el resultado, dice que el comando cambió archivos y no vuelve a correr solo.
+- **E4** — When el propio comando cambia archivos del repo y ningún agente trabajaba ahí, the system vale el resultado, dice que cambiaron archivos y no vuelve a correr solo, salvo lo que dice R3 si trabajaba un agente de otro repo. Si ese agente se corta, el resultado sigue valiendo.
 - **E5** — When la salida es muy larga, the system conserva el final, dice que se cortó y sigue respondiendo. Al agente le envía como máximo las últimas 200 líneas o 16 KB, lo que sea menos.
 - **E6** — When el agente está trabajando o espera una respuesta, the system no permite «Enviar al agente» y dice por qué. When se cerró, el envío retoma su conversación.
 - **E7** — When dos agentes cambiaron el mismo repo, the system lo verifica una sola vez y muestra el resultado en los dos.
@@ -102,6 +103,7 @@ Cada repo declara cómo se comprueba su trabajo, por ejemplo con `npm test`, y R
 - 2026-12-28 El usuario aprobó `tempfile` como dependencia directa — because la app ya la incluía a través del actualizador.
 - 2026-12-28 Se vuelve a pedir aceptación si un comando cambia, se quita o cambia de lugar, y no si solo cambia su nombre — because el nombre no ejecuta nada.
 - 2026-12-28 Guardar en Configurar no acepta un repo que tiene otro comando sin aceptar: se vuelve a preguntar (respuesta del usuario) — because guardar aprobaría de paso un comando que quizás no miró.
+- 2026-12-29 Si el repo cambia mientras se verifica y trabaja un agente de otro repo, el resultado se muestra y se verifica otra vez cuando ese agente termina (respuesta del usuario) — because RepoDeck no puede saber quién hizo el cambio, y «Verificado» tiene que ser confiable.
 
 ## Open questions
 
