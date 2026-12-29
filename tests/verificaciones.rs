@@ -1090,6 +1090,12 @@ impl Agents {
 
     /// El agente deja de trabajar como diga `order`. Al volver ya se sabe qué cambió.
     fn end(&mut self, folder: &str, title: &str, order: &str) {
+        self.stop(folder, title, order);
+        self.until("lo que cambió", |it| !it.is_looking());
+    }
+
+    /// Como `end`, sin esperar a que se compare lo que cambió.
+    fn stop(&mut self, folder: &str, title: &str, order: &str) {
         self.setup.order(folder, order);
         // Se espera la fila nueva: que falte la de antes no dice que haya cambiado. Después del
         // estado va dónde trabaja o, si hay algo que contar, eso.
@@ -1107,7 +1113,6 @@ impl Agents {
             })
         });
         assert!(stopped, "{title} sigue trabajando");
-        self.until("lo que cambió", |it| !it.is_looking());
     }
 
     /// Lo que se dice del agente cuando ya no hay nada en camino.
@@ -1625,6 +1630,42 @@ fn agente_de_otro_repo_que_cambia_el_que_se_verifica_lo_verifica_al_terminar() {
     assert_eq!(ws.ran(), ["api"]);
 
     ws.end("web", "Web", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_de_otro_repo_que_sigue_enseguida_no_retrasa_la_otra_corrida() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    // Mirar el repo tarda mientras exista `freno`.
+    let filter = "while [ -e ../freno ]; do sleep 0.05; done; cat";
+    ws.write("api/.gitattributes", "*.lento filter=lento\n");
+    git(
+        &ws.root.join("api"),
+        &["config", "filter.lento.clean", filter],
+    );
+    ws.work("api", "Moneda");
+    ws.write("api/z.lento", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(1);
+    ws.work("web", "Web");
+    ws.write("api/z.lento", "2\n");
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    // Termina y sigue con otro pedido antes de que se compare lo que cambió.
+    ws.write("freno", "");
+    ws.stop("web", "Web", "termina");
+    ws.setup.order("web", "trabaja");
+    ws.row("Web", "Trabajando", "web");
+    fs::remove_file(ws.root.join("freno")).unwrap();
+    ws.until_ran(2);
+    ws.until("la segunda", |it| it.summary(0) == Summary::Passed);
+    // Que se corte después no quita lo que ya se verificó.
+    ws.end("web", "Web", "falla TGltaXRl");
     assert_eq!(ws.settled(0), Summary::Passed);
     assert_eq!(ws.ran(), ["api", "api"]);
 }

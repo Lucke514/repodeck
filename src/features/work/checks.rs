@@ -495,13 +495,18 @@ impl Verification {
                 .as_ref()
                 .is_some_and(|last| checks.is_some_and(|state| last.covers(print, state.checks())));
         }
-        // Cortado o cerrado no se verifica solo. Si ya sigue en otra cosa, será al terminarla.
-        if finished && !agent.is_working() {
-            for name in &agent.touched {
-                let is_pending = |it: &Tracked| it.unverified || it.forced;
-                if self.repos.get(name).is_some_and(is_pending) {
-                    enqueue(&mut self.queue, name);
-                }
+        // Cortado o cerrado no se verifica solo. Si ya sigue en otra cosa, lo que él impide verificar
+        // será al terminarla.
+        if !finished {
+            return;
+        }
+        let is_working = agent.is_working();
+        for name in agent.touched.clone() {
+            let is_pending = |it: &Tracked| it.unverified || it.forced;
+            if self.repos.get(&name).is_some_and(is_pending)
+                && !(is_working && self.blocks(turn.agent, &name))
+            {
+                enqueue(&mut self.queue, &name);
             }
         }
     }
