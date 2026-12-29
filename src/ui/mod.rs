@@ -1,5 +1,6 @@
 //! Lo que se dibuja y comparten las pantallas.
 
+pub mod brand;
 pub(crate) mod icons;
 pub(crate) mod markdown;
 pub(crate) mod photo;
