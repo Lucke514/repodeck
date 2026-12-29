@@ -4,7 +4,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{Color32, FontId, Galley, Response, RichText, Ui};
+use eframe::egui::{Color32, FontId, Galley, Response, RichText, Stroke, Ui};
 
 use super::font_of;
 use crate::ui::theme::colors;
@@ -49,7 +49,8 @@ pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Ar
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
-/// Como `line`, con los tramos de `marks`, en bytes y en orden, destacados con el acento.
+/// Como `line`, con los tramos de `marks`, en bytes y en orden, destacados con el acento. Sobre una
+/// fila elegida el acento no se lee: van subrayados.
 pub fn marked(
     ui: &Ui,
     text: &str,
@@ -57,22 +58,27 @@ pub fn marked(
     font: FontId,
     color: Color32,
     width: f32,
+    on_selected: bool,
 ) -> Arc<Galley> {
     let mut job = LayoutJob {
         break_on_newline: false,
         wrap: TextWrapping::truncate_at_width(width.max(0.0)),
         ..LayoutJob::default()
     };
-    let mut put = |part: &str, color| {
-        job.append(part, 0.0, TextFormat::simple(font.clone(), color));
-    };
+    let plain = TextFormat::simple(font.clone(), color);
+    let mut marked = TextFormat::simple(font, colors().accent);
+    if on_selected {
+        marked.color = colors().strong;
+        marked.underline = Stroke::new(1.0, colors().strong);
+    }
+    let mut put = |part: &str, format: &TextFormat| job.append(part, 0.0, format.clone());
     let mut done = 0;
     for mark in marks {
-        put(&text[done..mark.start], color);
-        put(&text[mark.clone()], colors().accent);
+        put(&text[done..mark.start], &plain);
+        put(&text[mark.clone()], &marked);
         done = mark.end;
     }
-    put(&text[done..], color);
+    put(&text[done..], &plain);
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
