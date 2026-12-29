@@ -82,6 +82,7 @@ organizaciones. Se piden a GitHub cada vez que la abres y no se guardan. Desde e
 
 | macOS | Linux | |
 |---|---|---|
+| ⌘K | Ctrl+Shift+K | Abrir o cerrar la [paleta de comandos](paleta.md) |
 | ⌘T | Ctrl+Shift+T | Nuevo agente |
 | ⌘Enter | Ctrl+Enter | Empezar el agente que estás escribiendo |
 | ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
