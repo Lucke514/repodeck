@@ -824,14 +824,19 @@ impl Verification {
         verified.zip(known).is_some_and(|(was, (_, is))| was != is)
     }
 
+    /// Terminó un turno del agente y todavía se mira qué cambió.
+    pub(super) fn is_comparing(&self, id: u64) -> bool {
+        let mut turns = self.turns.iter();
+        turns.any(|turn| turn.agent == id && turn.after.is_some())
+    }
+
     /// Lo que se dice de un agente, por los repos que cambió.
     pub fn summary(&self, id: u64) -> Summary {
         let Ok(declared) = &self.declared else {
             return Summary::None;
         };
         // Lo anterior no dice nada del turno que se está comparando.
-        let is_comparing = |turn: &Turn| turn.agent == id && turn.after.is_some();
-        if self.turns.iter().any(is_comparing) {
+        if self.is_comparing(id) {
             return Summary::None;
         }
         let repos: Vec<_> = self

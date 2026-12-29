@@ -21,11 +21,15 @@ historial; el workspace los ignora en git.
   [Reglas de commits](docs/reglas-commits.md).
 - Corre las pruebas u otros comandos de cada repo cuando un agente termina, después de que los aceptas. Más en
   [Verificaciones de cada repo](docs/verificaciones-agente.md).
+- Avisa con una notificación del sistema cuando un agente te espera o termina y estás en otra app. Más en
+  [Avisos](docs/avisos.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
 - Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
   dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
+- Junta los cambios sin commit de todos los repos para comentarlos por línea y enviarlos a un agente. Más en
+  [Cambios sin commit](docs/revision-cambios.md).
 - Con un atajo, lleva a un agente, repo o workspace y hace acciones comunes. Más en
   [Paleta de comandos](docs/paleta.md).
 - Se usa en español o en inglés.
@@ -69,7 +73,8 @@ sh dev.sh [workspace]           # levanta la app y la recarga al guardar
 cargo run --release             # versión optimizada
 cargo test
 cargo clippy --workspace --all-targets
-cargo test --test claude_real -- --ignored   # con Claude Code instalado; no usa tu cuenta
+cargo test --test claude_real -- --ignored --skip three_comments   # con Claude Code instalado; no usa tu cuenta
+cargo test --test claude_real three_comments -- --ignored --nocapture   # con tu sesión de Claude Code; gasta de tu plan
 cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee tu cuenta
 ```
 

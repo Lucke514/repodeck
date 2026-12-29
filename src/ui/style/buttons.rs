@@ -19,14 +19,20 @@ const COMPACT: f32 = 26.0;
 pub const MORE: f32 = HEIGHT + 8.0;
 
 /// Dibuja un botón que solo muestra borde con el puntero encima o con el foco, y de qué color.
-fn borderless(ui: &mut Ui, enabled: bool, line: Color32, button: Button<'_>) -> Response {
+fn borderless(
+    ui: &mut Ui,
+    enabled: bool,
+    line: Color32,
+    height: f32,
+    button: Button<'_>,
+) -> Response {
     let before = ui.visuals().widgets.clone();
     let widgets = &mut ui.visuals_mut().widgets;
     widgets.inactive.bg_stroke = Stroke::NONE;
     for state in [&mut widgets.hovered, &mut widgets.active] {
         state.bg_stroke = Stroke::new(1.5, line);
     }
-    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, HEIGHT));
+    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, height));
     let response = ui.add_enabled(enabled, button);
     ui.visuals_mut().widgets = before;
     response
@@ -34,10 +40,14 @@ fn borderless(ui: &mut Ui, enabled: bool, line: Color32, button: Button<'_>) -> 
 
 /// La acción principal de una pantalla. Hay una sola.
 pub fn primary(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> Response {
+    primary_of(ui, enabled, text.into(), HEIGHT)
+}
+
+fn primary_of(ui: &mut Ui, enabled: bool, text: String, height: f32) -> Response {
     if enabled {
         let text = RichText::new(text).color(colors().on_accent);
         let button = Button::new(text).fill(colors().accent);
-        return borderless(ui, true, colors().strong, button);
+        return borderless(ui, true, colors().strong, height, button);
     }
     ui.add_enabled(
         false,
@@ -45,13 +55,28 @@ pub fn primary(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> Response 
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0, colors().control_line))
             .corner_radius(RADIUS)
-            .min_size(vec2(0.0, HEIGHT)),
+            .min_size(vec2(0.0, height)),
     )
 }
 
 pub fn secondary(ui: &mut Ui, text: impl Into<String>) -> Response {
+    secondary_of(ui, text.into(), HEIGHT)
+}
+
+fn secondary_of(ui: &mut Ui, text: String, height: f32) -> Response {
     let button = Button::new(strong(text)).fill(colors().button);
-    borderless(ui, true, colors().accent, button)
+    borderless(ui, true, colors().accent, height, button)
+}
+
+/// El alto de los botones que van dentro de un texto, como los de un comentario.
+pub const INLINE: f32 = 30.0;
+
+/// Un botón principal y uno secundario de alto `INLINE`, en una fila que se llena desde la derecha.
+/// Responde cuál se pulsó: el principal, el secundario o ninguno.
+pub fn inline_pair(ui: &mut Ui, enabled: bool, main: String, other: String) -> (bool, bool) {
+    ui.spacing_mut().interact_size.y = INLINE;
+    let main = primary_of(ui, enabled, main, INLINE).clicked();
+    (main, secondary_of(ui, other, INLINE).clicked())
 }
 
 /// Un botón secundario para agregar algo, con su signo.
@@ -88,7 +113,7 @@ pub fn add(ui: &mut Ui, text: impl Into<String>) -> Response {
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
     let text = RichText::new(text).color(colors().error);
     let button = Button::new(text).fill(colors().button);
-    borderless(ui, true, colors().accent, button)
+    borderless(ui, true, colors().accent, HEIGHT, button)
 }
 
 /// Un botón chico con borde y sin fondo, para algo al lado de un texto.
