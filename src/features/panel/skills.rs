@@ -508,13 +508,12 @@ fn pick(
     let modal = style::modal(ctx, "elegir skills", 560.0, |ui| {
         style::title(ui, t!("panel.which_skills"));
         ui.label(t!("panel.comes_from", origin = origin));
-        egui::ScrollArea::vertical()
-            .max_height(320.0)
-            .show(ui, |ui| {
-                for (name, _, on) in &mut found {
-                    ui.checkbox(on, style::strong(&*name));
-                }
-            });
+        let area = egui::ScrollArea::vertical().max_height(320.0);
+        style::scroll_in_modal(ui, area, |ui| {
+            for (name, _, on) in &mut found {
+                style::own_fills(ui, |ui| ui.checkbox(on, style::strong(&*name)));
+            }
+        });
         ui.horizontal(|ui| {
             close = style::secondary(ui, t!("confirm.cancel")).clicked();
             let ready = found.iter().any(|(_, _, on)| *on);

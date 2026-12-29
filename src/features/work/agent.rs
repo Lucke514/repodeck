@@ -367,7 +367,7 @@ fn context(ui: &mut Ui, used: u8) {
         .desired_width(BAR)
         .desired_height(6.0)
         .fill(colors().busy);
-    ui.add(bar);
+    style::own_fills(ui, |ui| ui.add(bar));
     let (text, hint) = (format!("{used}%"), t!("agent.context_hint"));
     ui.label(text).on_hover_text(hint);
 }
