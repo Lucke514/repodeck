@@ -50,7 +50,7 @@ while :; do
             mv ROOT/respuesta-$here.tmp ROOT/respuesta-$here; } & ;;
         escucha) read -r heard; printf '%s' "$heard" > ROOT/oido-$here ;;
         traga) stty raw -echo; : > ROOT/listo-$here
-            { head -c 1; stty min 0 time 10; cat; } > ROOT/todo-$here.tmp
+            { dd bs=1 count=1 2>/dev/null; stty min 0 time 10; cat; } > ROOT/todo-$here.tmp
             stty sane; mv ROOT/todo-$here.tmp ROOT/todo-$here ;;
         sale) exit $rest ;;
         corre) { eval "$rest" > ROOT/salida-$here.tmp 2>&1; mv ROOT/salida-$here.tmp ROOT/salida-$here; } ;;
