@@ -200,3 +200,32 @@ fn settings_agents() {
     click(&mut screen, "Iniciar sesión: Antigravity");
     shot(&mut screen, "AgentesAjustesEstados", "Volver a Ajustes");
 }
+
+/// Los tres agentes instalados, y la actualización de uno a mitad de camino.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn settings_agent_update() {
+    let _theme = usual();
+    let computer = Computer::signed_in();
+    computer.program(
+        "claude",
+        "case \"$*\" in --version) echo '2.1.358 (Claude Code)' ;; 'auth status') ;; esac",
+    );
+    computer.program(
+        "codex",
+        "case \"$*\" in --version) echo 'codex-cli 0.158.0' ;; 'login status') ;; \
+         update) echo 'Updating Codex via npm install -g @openai/codex...'; exec sleep 60 ;; esac",
+    );
+    computer.program(
+        "agy",
+        "case \"$*\" in --version) echo 1.6.5 ;; 'login --status') exit 1 ;; esac",
+    );
+    let saved = saved_with(&recents());
+    let mut screen = open(&saved, None, computer.environment());
+    click(&mut screen, "Ajustes de Ana Rojas");
+    expect(&mut screen, "Sin sesión");
+    expect(&mut screen, "2.1.358");
+    shot(&mut screen, "ActualizarAgentes", "@ana en GitHub");
+    click(&mut screen, "Actualizar: Codex");
+    shot(&mut screen, "ActualizarAgentesEstados", "Detener");
+}
