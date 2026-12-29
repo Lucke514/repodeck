@@ -13,6 +13,7 @@
 | Sección | Qué se hace |
 |---|---|
 | Reglas | [Reglas de commits](reglas-commits.md) del workspace, y la firma en commits, pull requests y enlace a la sesión |
+| Verificaciones | Los comandos que comprueban cada repo. Ver [Verificaciones de cada repo](verificaciones-agente.md) |
 | Modelo y permisos | Modelo, idioma de las respuestas, modo al empezar y reglas de permisos, para el equipo o solo para ti |
 | Instrucciones | El `CLAUDE.md` del workspace |
 | Skills | Cargarlas desde una carpeta, un repo de Git o tus skills personales; revisarlas, apagarlas y quitarlas |

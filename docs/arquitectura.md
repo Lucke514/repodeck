@@ -5,9 +5,9 @@
 | Carpeta | Qué hay |
 | --- | --- |
 | `src/core/` | La lógica: workspace, git, skills, subagentes, specs y ajustes. Sin egui ni pantallas. |
-| `src/services/` | Lo que habla con afuera: GitHub, los agentes de programación, el proceso de la terminal, actualizaciones, programas y lo que la app guarda. |
+| `src/services/` | Lo que habla con afuera: GitHub, los agentes de programación, el proceso de la terminal, actualizaciones, programas, las notificaciones del sistema y lo que la app guarda. |
 | `src/ui/` | Lo que comparten las pantallas: tema, controles (`style/`), íconos, Markdown y la vista de la terminal. |
-| `src/features/` | Las pantallas, cada una con lo que hace: `home`, `welcome`, `work`, `panel`, `repo`, `publish`, `settings` y `specs`. |
+| `src/features/` | Las pantallas, cada una con lo que hace: `home`, `welcome`, `work`, `panel`, `repo`, `publish`, `settings`, `specs` y `palette`. |
 | `src/app/` | La ventana: arma las piezas, las mantiene al día y reparte las acciones. |
 
 ## Qué puede usar cada una
@@ -62,6 +62,23 @@ Qué hacen está en [Reglas de commits](reglas-commits.md). El mismo programa ti
 Las terminales de un workspace se abren solo con `Guard::spawn`, que les pone las variables de los hooks, haya
 reglas o no. `tests/arquitectura.rs` falla si otro archivo usa `Terminal::spawn`; la excepción es
 `ui/signin.rs`, la de iniciar sesión en GitHub.
+
+## Las verificaciones
+
+Qué hacen está en [Verificaciones de cada repo](verificaciones-agente.md). Cada comando corre sin terminal, en su
+propio grupo de procesos, con un vigilante que lo corta si RepoDeck muere sin cerrarlo. Para saber si un repo cambió se calcula una huella de su contenido con un índice y unos
+objetos de Git en una carpeta temporal.
+
+| Pieza | Dónde |
+| --- | --- |
+| Leer y guardar `.repodeck/checks.json` y el mensaje para el agente | `core/checks.rs` |
+| Lo común con el archivo de reglas | `core/shared_file.rs` |
+| Los comandos aceptados en este computador | `services/accepted_checks.rs` |
+| La huella del contenido | `services/fingerprint.rs` |
+| Correr y detener un comando | `services/check_run.rs` |
+| Cuándo se verifica, la cola y los resultados | `features/work/checks.rs` |
+| La fila, la pantalla de resultados y el envío | `features/work/check_results.rs` |
+| La sección «Verificaciones» y la pregunta para aceptar | `features/panel/checks.rs` |
 
 ## Dónde va un agente nuevo
 

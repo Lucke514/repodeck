@@ -7,8 +7,17 @@
 - Un cambio de las reglas hecho fuera de Configurar no rige hasta que lo aceptas.
 - La fila de un agente avisa los commits que no cumplen, y puedes deshacer los últimos sin subir sin perder sus cambios.
 - Con reglas activas se necesita Git 2.54 o más nuevo para abrir agentes, terminales y scripts en ese workspace.
+- Verificaciones de cada repo, como sus pruebas: corren cuando un agente termina y cambió el repo, y su fila dice si pasaron. Se configuran en Configurar, en «Verificaciones».
+- Los comandos de las verificaciones no corren hasta que los aceptas en tu computador. Aceptados, corren con tus permisos, también sobre el código que escribió el agente.
+- Puedes ver la salida de cada verificación y enviarle los fallos al agente.
+- Notificaciones del sistema cuando un agente te espera, termina o se corta y RepoDeck está en segundo plano. Se apagan o se eligen en Ajustes.
+- Si alguien te espera, «Todos los agentes» abre una bandeja con quienes esperan en todos los workspaces.
 - El ícono de «Trabajando» gira, y las esperas que solo tenían texto, como «Trayendo cambios…», lo muestran.
+- Enviar desde la conversación ya no borra lo que tengas a medio escribir en la terminal del agente: te avisa y deja tu mensaje en el cuadro.
+- En una ventana angosta, los controles del agente ya no se enciman ni quedan cortados.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
+- Paleta de comandos, con ⌘K en macOS y Ctrl+Shift+K en Linux: llega a un agente, repo o workspace abierto y hace acciones comunes.
+- «Cambios», en la barra lateral: los archivos sin commit de todos los repos del workspace, para comentarlos por línea y enviar los comentarios juntos a un agente de Claude Code. Los comentarios sin enviar no se guardan en disco, y se pregunta antes de perderlos.
 
 ## 0.1.0
 

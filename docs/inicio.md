@@ -50,6 +50,8 @@ nombre, el idioma, la carpeta para los workspaces nuevos y el tema, muestra la c
 nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes. Al cerrar, el teclado vuelve al
 botón de tu foto o de tu perfil.
 
+Ahí también eliges los [avisos del sistema](avisos.md#elegir-qué-se-avisa).
+
 ## Temas
 
 Darcula (de partida), Dracula, Nord, Catppuccin Mocha, Tokyo Night y Catppuccin Latte. El tema rige en la app, en
@@ -60,7 +62,8 @@ Sus licencias y los tonos ajustados están en [`packaging/temas.txt`](../packagi
 
 Quedan solo en este computador, en `~/Library/Application Support/repodeck` (macOS) o
 `~/.local/share/repodeck` (Linux): nombre, usuario y foto de GitHub, idioma, tema, carpeta para los workspaces, los
-workspaces recientes con su fecha, las conversaciones para retomar y qué scripts revisaste.
+workspaces recientes con su fecha, las conversaciones para retomar, qué scripts revisaste y qué comandos de
+[verificaciones](verificaciones-agente.md) aceptaste.
 
 **Borrar mis datos de este computador**, en Ajustes, borra todo eso y vuelve a la bienvenida. No toca tus
 workspaces ni sus repos, las conversaciones que guarda Claude Code ni la sesión de `gh`. Si hay agentes trabajando,

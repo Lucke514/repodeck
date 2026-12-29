@@ -7,7 +7,7 @@ use super::closing::{self, Restart};
 use super::git_gate::{self, Gate};
 use super::new_agent::{self, Form};
 use super::profile_card::Card;
-use super::{Workbench, settings};
+use super::{Desk, Workbench, settings};
 use crate::features::action::{Action, AgentAction, Closing, ViewAction};
 use crate::features::panel::Section;
 use crate::services::agent::Options;
@@ -26,11 +26,23 @@ pub enum Dialog {
         id: u64,
         over: bool,
     },
-    Closing(Closing),
+    Closing {
+        target: Closing,
+        /// Lo que se pregunta incluye comentarios sin enviar.
+        has_unsent: bool,
+    },
     SignIn(SignIn),
     /// El Git que hay no hace cumplir las reglas del workspace.
     Git(Box<Gate>),
     Undo(Undo),
+}
+
+impl Dialog {
+    /// La pregunta antes de ese cierre.
+    pub fn closing(desks: &[Desk], target: Closing) -> Self {
+        let has_unsent = !closing::unsent(desks, target).is_empty();
+        Self::Closing { target, has_unsent }
+    }
 }
 
 /// Dibuja la ventana que esté abierta. Devuelve lo que la persona confirmó cerrar.
@@ -59,9 +71,7 @@ pub fn show(
                 }
                 Some(settings::Answer::Cancel) => false,
                 Some(settings::Answer::Workspace) => {
-                    let mut desks = bench.desks.iter();
-                    let front = desks.position(|desk| desk.session(id).is_some());
-                    bench.screen.set_front(front);
+                    bench.screen.set_front(bench.desk_of(id));
                     actions.push(Action::View(ViewAction::Configure(Section::Permissions)));
                     false
                 }
@@ -105,22 +115,28 @@ pub fn show(
             None => true,
         },
         Dialog::Undo(undo) => bench.session(undo.id).is_some() && undo.dialog(ctx, actions),
-        Dialog::Closing(target) => {
+        Dialog::Closing { target, has_unsent } => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);
+            let unsent = closing::unsent(&bench.desks, target);
             let name = match target {
                 Closing::Workspace(index) => {
                     bench.desks.get(index).map(|desk| desk.workspace.name())
                 }
                 _ => None,
             };
-            // Si mientras tanto terminaron, ya no hay nada que preguntar.
-            let answer = if busy.is_empty() {
+            let is_over = !closing::asks(&bench.desks, target);
+            // Si lo que se preguntaba dejó de existir, sin comentarios se cierra: los agentes
+            // terminaron. Con ellos se retira la pregunta y no se cierra nada.
+            let had_unsent = std::mem::replace(has_unsent, !unsent.is_empty());
+            let answer = if is_over && had_unsent {
+                Some(closing::Answer::Keep)
+            } else if is_over {
                 Some(closing::Answer::Close)
-            } else if target == Closing::Update {
-                closing::update(ctx, &bench.desks)
+            } else if target == Closing::Update && !busy.is_empty() {
+                closing::update(ctx, &bench.desks, &unsent)
             } else {
-                closing::dialog(ctx, &busy, name.as_deref())
+                closing::dialog(ctx, &busy, &unsent, name.as_deref())
             };
             if answer == Some(closing::Answer::Close) {
                 confirmed = Some(target);

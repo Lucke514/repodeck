@@ -14,6 +14,7 @@ use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{self, Term};
 use alacritty_terminal::tty::{self, Shell};
 use alacritty_terminal::vte::ansi::Rgb;
@@ -311,6 +312,30 @@ impl Terminal {
         let term = self.term.lock();
         let end = Point::new(term.bottommost_line(), term.last_column());
         term.bounds_to_string(Point::new(Line(0), Column(0)), end)
+    }
+
+    /// La pantalla sin lo que va en gris, como el texto de ejemplo de un campo vacío. El cursor
+    /// dibujado sobre ese texto tampoco está.
+    pub fn solid_text(&self) -> String {
+        let term = self.term.lock();
+        let lines = 0..=term.bottommost_line().0;
+        let lines = lines.map(|line| {
+            let row = &term.grid()[Line(line)];
+            let is_gray = |column: usize| {
+                column <= term.last_column().0 && row[Column(column)].flags.contains(Flags::DIM)
+            };
+            let cells = (0..=term.last_column().0).map(|column| {
+                let cell = &row[Column(column)];
+                let is_cursor = cell.flags.contains(Flags::INVERSE) && is_gray(column + 1);
+                if is_gray(column) || is_cursor {
+                    ' '
+                } else {
+                    cell.c
+                }
+            });
+            cells.collect::<String>()
+        });
+        lines.collect::<Vec<_>>().join("\n")
     }
 
     /// Escribe en el proceso como si lo tecleara el usuario.

@@ -19,6 +19,18 @@ pub enum Work {
     Script(String, Terminal),
 }
 
+/// Por qué su estado no deja enviarle algo a un agente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Espera una respuesta de la persona.
+    Waiting,
+    Working,
+    /// Está abierta y no informa su estado.
+    Unknown,
+    /// Ya no tiene su conversación.
+    Forgotten,
+}
+
 /// Algo que corre en un workspace.
 pub struct Session {
     pub id: u64,
@@ -81,12 +93,16 @@ impl Session {
         }
     }
 
-    /// `visible` si la persona lo está mirando.
-    pub fn poll(&mut self, ctx: &Context, visible: bool) {
-        match &mut self.work {
+    /// `visible` si la persona lo está mirando. Entrega lo que hacía un agente que se reabrió
+    /// para aplicar un cambio.
+    pub fn poll(&mut self, ctx: &Context, visible: bool) -> Option<Activity> {
+        let before_change = match &mut self.work {
             Work::Agent(session) => session.poll(ctx),
-            Work::Shell(terminal) | Work::Script(_, terminal) => terminal.poll(),
-        }
+            Work::Shell(terminal) | Work::Script(_, terminal) => {
+                terminal.poll();
+                None
+            }
+        };
         let activity = match &self.work {
             Work::Agent(session) => session.activity(),
             Work::Shell(terminal) | Work::Script(_, terminal) => match terminal.status() {
@@ -107,6 +123,12 @@ impl Session {
         if visible {
             self.unread = false;
         }
+        before_change
+    }
+
+    /// Lo que informa, visto o no.
+    pub fn reported(&self) -> Activity {
+        self.activity
     }
 
     /// Lo que se le muestra a la persona. Lo terminado que ya vio queda sin actividad.
@@ -115,6 +137,40 @@ impl Session {
             return Activity::Idle;
         }
         self.activity
+    }
+
+    /// Trabaja o espera: lo que ya hizo todavía no dice nada de él.
+    pub fn is_working(&self) -> bool {
+        let reopening = self.agent().is_some_and(AgentSession::is_reopening);
+        matches!(self.activity, Activity::Working | Activity::Waiting(_)) || reopening
+    }
+
+    /// Nada, si no es un agente o si su estado permite enviarle algo. Cerrado, se retoma.
+    pub fn hold(&self) -> Option<Hold> {
+        let agent = self.agent()?;
+        let is_asking = agent.ask().is_some() || agent.demand().is_some();
+        if self.waits() || is_asking {
+            Some(Hold::Waiting)
+        } else if self.is_working() {
+            Some(Hold::Working)
+        } else if agent.terminal.is_running() && self.activity == Activity::Open {
+            Some(Hold::Unknown)
+        } else if agent.is_forgotten() {
+            Some(Hold::Forgotten)
+        } else {
+            None
+        }
+    }
+
+    /// Si escribirle borraría algo que tiene en su terminal.
+    pub fn would_erase(&self) -> bool {
+        let agent = self.agent();
+        agent.is_some_and(|agent| agent.terminal.is_running() && !agent.is_input_empty())
+    }
+
+    /// Cuántos segundos lleva así.
+    pub fn seconds(&self) -> u64 {
+        self.since.elapsed().as_secs()
     }
 
     pub fn waits(&self) -> bool {

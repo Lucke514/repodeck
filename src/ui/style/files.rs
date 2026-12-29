@@ -3,11 +3,28 @@
 use std::collections::BTreeSet;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, FontId, Frame, Margin, RichText, Stroke, Ui};
+use eframe::egui::{self, Color32, FontId, Frame, Margin, RichText, Stroke, Ui};
 
 use super::RADIUS;
+use crate::core::checks;
 use crate::core::diff::{Change, Line};
 use crate::ui::theme::colors;
+
+/// Un comando en letra de ancho fijo, entero y con lo que no se ve a la vista, en otro color.
+pub fn command(text: &str, color: Color32) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    for (piece, is_mark) in checks::drawn(text, true) {
+        let font = FontId::monospace(13.0);
+        let mut format = TextFormat::simple(font, color);
+        if is_mark {
+            format.color = colors().warn;
+            // Con su fondo: se lee igual sobre una línea teñida.
+            format.background = colors().card;
+        }
+        job.append(&piece, 0.0, format);
+    }
+    job
+}
 
 /// El fondo de lo que va en letra de ancho fijo: un archivo, un comando, un cambio.
 pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
@@ -83,7 +100,7 @@ pub fn diff_lines(ui: &mut Ui, lines: &[Line]) {
             Change::Removed => ("-", colors().error),
         };
         let fill = match line.change {
-            Change::Same => egui::Color32::TRANSPARENT,
+            Change::Same => Color32::TRANSPARENT,
             _ => colors().card.lerp_to_gamma(color, 0.18),
         };
         Frame::new().fill(fill).show(ui, |ui| {
@@ -218,8 +235,6 @@ fn import(text: &str) -> Option<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use eframe::egui::Color32;
-
     use super::*;
 
     fn colored(text: &str, color: Color32) -> Vec<String> {

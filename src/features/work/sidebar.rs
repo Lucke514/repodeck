@@ -2,16 +2,18 @@
 
 use eframe::egui::{
     self, Align, Color32, FontId, Frame, Layout, Margin, Painter, Rect, Response, RichText, Sense,
-    TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Stroke, StrokeKind, TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
-use super::{Desk, Session, View, Work, broken_commits};
+use super::checks::Verification;
+use super::{Desk, Session, View, Work, broken_commits, check_results};
 use crate::core::git::{self, RepoState};
 use crate::core::i18n;
 use crate::core::workspace::Repo;
 use crate::features::action::{Action, AgentAction, Closing, CommitsAction, NavAction, ViewAction};
 use crate::features::panel::Section;
+use crate::services::accepted_checks::State;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -62,12 +64,47 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
     if menu_row(ui, document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
     }
+    let on = matches!(desk.view, View::Changes);
+    let count = desk.uncommitted_files();
+    let note = match count {
+        0 => String::new(),
+        count => i18n::count("repo.files", count),
+    };
+    let title = t!("review.nav");
+    let mark = |painter: &Painter, rect| Icon::Changes.paint_state(painter, rect);
+    let changes = menu_row(ui, mark, &title, colors().strong, &note, on);
+    if on {
+        let line = Stroke::new(1.0, colors().accent);
+        ui.painter()
+            .rect_stroke(changes.rect, 6.0, line, StrokeKind::Inside);
+    }
+    if changes.clicked() {
+        actions.push(Action::View(ViewAction::ShowChanges));
+    }
     if desk.rules_changed {
         let title = t!("sidebar.rules_changed");
         let review = t!("panel.review");
         let row = menu_row(ui, style::warning, &title, colors().strong, &review, false);
         if row.clicked() {
             actions.push(Action::View(ViewAction::Configure(Section::Rules)));
+        }
+    }
+    let is_pending = |repo: &Repo| {
+        let state = desk.checks.declared(&repo.name);
+        matches!(state, Some(State::Pending { .. }))
+    };
+    // Sin poder leer lo declarado o lo aceptado, nada corre; si se puede, puede faltar aceptar.
+    let checks_notice = if desk.checks.unknown().is_some() {
+        Some(t!("sidebar.checks_stopped"))
+    } else {
+        let pending = desk.workspace.repos.iter().any(is_pending);
+        pending.then(|| t!("sidebar.to_accept"))
+    };
+    if let Some(title) = checks_notice {
+        let review = t!("panel.review");
+        let row = menu_row(ui, style::warning, &title, colors().strong, &review, false);
+        if row.clicked() {
+            actions.push(Action::View(ViewAction::Configure(Section::Checks)));
         }
     }
     if let Some(error) = &desk.error {
@@ -94,7 +131,8 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
                     });
             }
             for session in &desk.sessions {
-                agent_row(ui, session, desk.view.is_session(session.id), actions);
+                let on = desk.view.is_session(session.id);
+                agent_row(ui, &desk.checks, session, on, actions);
             }
             ui.add_space(8.0);
             repos(ui, desk, actions);
@@ -110,11 +148,18 @@ fn section(ui: &mut Ui, title: &str, buttons: impl FnOnce(&mut Ui)) {
     });
 }
 
-fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>) {
+fn agent_row(
+    ui: &mut Ui,
+    checks: &Verification,
+    session: &Session,
+    on: bool,
+    actions: &mut Vec<Action>,
+) {
+    let commits = broken_commits::summary(session, false);
     let title = session.title();
     let is_quiet = matches!(session.work, Work::Shell(_)) && session.terminal().is_running();
-    // Lo que no cumple va en lugar de dónde trabaja.
-    let warning = broken_commits::summary(session, false);
+    // Lo que dice la verificación o no cumple va en lugar de dónde trabaja.
+    let warning = check_results::row_note(checks, session, false);
     let detail = if warning.is_some() {
         session.state()
     } else if is_quiet {
@@ -123,10 +168,10 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
         format!("{}, {}", session.state(), session.place())
     };
     let row = Row {
-        icon: Some(session.icon()),
+        icon: Some(check_results::icon(checks, session)),
         title: &title,
         detail: &detail,
-        warning: warning.as_deref(),
+        warning: warning.as_ref().map(|(text, color)| (&**text, *color)),
         on,
         height: AGENT_HEIGHT,
     };
@@ -134,7 +179,7 @@ fn agent_row(ui: &mut Ui, session: &Session, on: bool, actions: &mut Vec<Action>
     if response.clicked() {
         let id = session.id;
         // La lista se abre sola una vez: con todo visto, el clic va al agente.
-        actions.push(if warning.is_some() && session.audit.has_news() {
+        actions.push(if commits.is_some() && session.audit.has_news() {
             Action::Commits(CommitsAction::Show { id, from_row: true })
         } else {
             Action::Nav(NavAction::Select(id))
@@ -157,8 +202,8 @@ pub struct Row<'a> {
     pub icon: Option<Icon>,
     pub title: &'a str,
     pub detail: &'a str,
-    /// Lo que pide atención, al final del detalle.
-    pub warning: Option<&'a str>,
+    /// Lo que pide atención, al final del detalle, y su color.
+    pub warning: Option<(&'a str, Color32)>,
     pub on: bool,
     pub height: f32,
 }
@@ -173,7 +218,7 @@ impl Row<'_> {
         let response = ui.interact(rect, ui.scope_id().with(id), Sense::click());
         response.widget_info(|| {
             let mut label = format!("{}. {}", self.title, self.detail);
-            if let Some(warning) = self.warning {
+            if let Some((warning, _)) = self.warning {
                 label = format!("{label} · {warning}");
             }
             WidgetInfo::selected(Role::Button, true, self.on, label)
@@ -198,8 +243,8 @@ impl Row<'_> {
             width,
         );
         let (detail, is_cut) = match self.warning {
-            Some(warning) => {
-                let warning = (warning, colors().warning_on(self.on));
+            Some((warning, color)) => {
+                let warning = (warning, colors().warning_on(color, self.on));
                 style::warned(ui, self.detail, warning, width)
             }
             None => {
@@ -216,7 +261,7 @@ impl Row<'_> {
             .galley(pos2(left, top + title.size().y), detail, colors().text);
         if title.elided || is_cut {
             let mut full = format!("{}\n{}", self.title, self.detail);
-            if let Some(warning) = self.warning {
+            if let Some((warning, _)) = self.warning {
                 full = format!("{full} · {warning}");
             }
             return response.on_hover_text(full);
@@ -292,7 +337,7 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
 }
 
 /// Una fila que lleva a otra parte, con una nota a la derecha si hay algo que contar.
-fn menu_row(
+pub(super) fn menu_row(
     ui: &mut Ui,
     mark: impl FnOnce(&Painter, Rect),
     text: &str,
@@ -333,7 +378,7 @@ fn menu_row(
 }
 
 /// En qué está un repo, en palabras, y con qué color.
-fn state_of(state: Option<&RepoState>) -> (String, Color32) {
+pub fn state_of(state: Option<&RepoState>) -> (String, Color32) {
     let (text, color) = match state {
         None => (t!("repo.reading"), colors().text),
         Some(RepoState::Missing) => (t!("repo.missing"), colors().text),

@@ -77,6 +77,19 @@ pub fn span(seconds: u64) -> String {
     t!(key, count = count).into_owned()
 }
 
+/// Cuánto tardó algo: «42 s», «1 min 4 s».
+pub fn duration(seconds: u64) -> String {
+    match seconds {
+        0..60 => t!("dates.seconds", count = seconds),
+        _ => t!(
+            "dates.minutes_seconds",
+            minutes = seconds / 60,
+            seconds = seconds % 60
+        ),
+    }
+    .into_owned()
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Moment {
     year: i32,

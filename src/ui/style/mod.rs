@@ -13,20 +13,26 @@ use eframe::egui::{self, Context, CornerRadius, FontId, Ui, vec2};
 use crate::ui::theme::{self, Theme};
 
 pub use buttons::{
-    MORE, back, buttons, check_button, checkbox, chip, compact, danger, github, icon_button, more,
-    primary, quiet, secondary, selector, small, tab, way, wide, width_of,
+    INLINE, MORE, add, back, buttons, check_button, checkbox, chip, compact, danger, github,
+    icon_button, inline_pair, more, primary, quiet, secondary, selector, selector_widths, small,
+    tab, way, wide, width_of,
 };
-pub use containers::{Row, beside, blank, card, entry, modal, notice, rule, rule_across, trailing};
-pub use files::{code_block, diff_lines, diff_view, draft_view, file_view, markdown, marked_file};
+pub use containers::{
+    Row, beside, blank, card, entry, floating, modal, notice, rule, rule_across, top_modal,
+    trailing, warning_box,
+};
+pub use files::{
+    code_block, command, diff_lines, diff_view, draft_view, file_view, markdown, marked_file,
+};
 pub use inputs::{
-    Closed, choice_card, choices, field, labeled_field, list, option, segmented, select,
-    small_choices, switch,
+    Closed, choice_card, choices, code_field, field, labeled_field, list, option, segmented,
+    segmented_width, select, small_choices, switch, text_area,
 };
 pub use marks::{
-    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, waiting,
-    warning, warning_icon, working_icon,
+    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, scroll_keys,
+    waiting, warning, warning_icon, working_icon,
 };
-pub use text::{brief, code, heading, line, message, strong, title, warned};
+pub use text::{brief, code, heading, line, marked, message, strong, text_width, title, warned};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
 const ICON: f32 = 16.0;

@@ -1,9 +1,10 @@
 //! Títulos, textos y avisos.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
-use eframe::egui::{Color32, FontId, Galley, Response, RichText, Ui};
+use eframe::egui::{Color32, FontId, Galley, Response, RichText, Stroke, Ui};
 
 use super::font_of;
 use crate::ui::theme::colors;
@@ -46,6 +47,45 @@ pub fn line(ui: &Ui, text: &str, font: FontId, color: Color32, width: f32) -> Ar
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, color);
     job.wrap = TextWrapping::truncate_at_width(width.max(0.0));
     ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Como `line`, con los tramos de `marks`, en bytes y en orden, destacados con el acento. Sobre una
+/// fila elegida el acento no se lee: van subrayados.
+pub fn marked(
+    ui: &Ui,
+    text: &str,
+    marks: &[Range<usize>],
+    font: FontId,
+    color: Color32,
+    width: f32,
+    on_selected: bool,
+) -> Arc<Galley> {
+    let mut job = LayoutJob {
+        break_on_newline: false,
+        wrap: TextWrapping::truncate_at_width(width.max(0.0)),
+        ..LayoutJob::default()
+    };
+    let plain = TextFormat::simple(font.clone(), color);
+    let mut marked = TextFormat::simple(font, colors().accent);
+    if on_selected {
+        marked.color = colors().strong;
+        marked.underline = Stroke::new(1.0, colors().strong);
+    }
+    let mut put = |part: &str, format: &TextFormat| job.append(part, 0.0, format.clone());
+    let mut done = 0;
+    for mark in marks {
+        put(&text[done..mark.start], &plain);
+        put(&text[mark.clone()], &marked);
+        done = mark.end;
+    }
+    put(&text[done..], &plain);
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// Lo que ocupa un texto en una sola línea.
+pub fn text_width(ui: &Ui, text: &str) -> f32 {
+    let text = line(ui, text, font_of(ui), colors().text, f32::INFINITY);
+    text.size().x
 }
 
 /// Una sola línea con lo que pide atención al final, después de un punto medio. Si no cabe todo, se

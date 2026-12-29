@@ -1,24 +1,48 @@
 //! Campos, listas, interruptores y opciones para elegir.
 
+use std::fmt::Debug;
+use std::hash::Hash;
+
 use eframe::egui::{
-    Align, Align2, Button, Color32, ComboBox, Frame, Id, Layout, Margin, PopupCloseBehavior,
-    Response, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Align2, Button, Color32, ComboBox, FontId, Frame, Id, Layout, Margin,
+    PopupCloseBehavior, Response, Sense, Stroke, StrokeKind, TextEdit, Ui, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 
 use super::{RADIUS, focus_ring, font_of, line, strong};
 use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
 
-pub fn field(ui: &mut Ui, id: &'static str, text: &mut String, hint: &str) -> Response {
-    ui.add(
-        TextEdit::singleline(text)
-            .id(Id::unique(id))
-            .hint_text(hint)
-            .text_color(colors().strong)
-            .margin(Margin::symmetric(12, 11))
-            .align(Align2::LEFT_CENTER)
-            .desired_width(f32::INFINITY),
-    )
+pub fn field(ui: &mut Ui, id: impl Hash + Debug, text: &mut String, hint: &str) -> Response {
+    ui.add(single_line(id, text, hint))
+}
+
+/// Un campo para un comando, en letra de ancho fijo.
+pub fn code_field(ui: &mut Ui, id: impl Hash + Debug, text: &mut String, hint: &str) -> Response {
+    ui.add(single_line(id, text, hint).font(FontId::monospace(13.0)))
+}
+
+fn single_line<'a>(id: impl Hash + Debug, text: &'a mut String, hint: &str) -> TextEdit<'a> {
+    TextEdit::singleline(text)
+        .id(Id::unique(id))
+        .hint_text(hint.to_owned())
+        .text_color(colors().strong)
+        .margin(Margin::symmetric(12, 11))
+        .align(Align2::LEFT_CENTER)
+        .desired_width(f32::INFINITY)
+}
+
+/// Un campo de varias líneas, de al menos `height`, que crece con lo escrito. Tab sale de él.
+pub fn text_area(ui: &mut Ui, id: Id, text: &mut String, height: f32) -> Response {
+    let edit = TextEdit::multiline(text)
+        .id(id)
+        .text_color(colors().strong)
+        .margin(Margin::symmetric(12, 8))
+        .desired_rows(1)
+        .min_size(vec2(0.0, height))
+        .lock_focus(false)
+        .desired_width(f32::INFINITY);
+    ui.add(edit)
 }
 
 /// Un campo con su nombre arriba.
@@ -82,15 +106,11 @@ fn choices_of(ui: &mut Ui, options: &[&str], current: Option<usize>, height: f32
     chosen
 }
 
-/// Pocas opciones dentro de un mismo borde, con una marcada. Devuelve la que la persona elige.
-pub fn segmented(
-    ui: &mut Ui,
-    options: &[&str],
-    current: Option<usize>,
-    height: f32,
-) -> Option<usize> {
-    const PADDING: f32 = 12.0;
-    let mut chosen = None;
+/// El espacio a cada lado del texto de una de las opciones de `segmented`.
+const SEGMENT_PADDING: f32 = 12.0;
+
+/// Lo que ocupan las opciones de `segmented`, sin su borde.
+fn segments_width(ui: &Ui, options: &[&str]) -> f32 {
     let font = font_of(ui);
     let width = |text: &&str| {
         line(ui, text, font.clone(), colors().strong, f32::INFINITY)
@@ -99,7 +119,24 @@ pub fn segmented(
     };
     let texts: f32 = options.iter().map(width).map(f32::ceil).sum();
     let gaps = 2.0 * options.len().saturating_sub(1) as f32;
-    let size = vec2(texts + gaps + 2.0 * PADDING * options.len() as f32, height);
+    texts + gaps + 2.0 * SEGMENT_PADDING * options.len() as f32
+}
+
+/// Lo que ocupa `segmented` con estas opciones.
+pub fn segmented_width(ui: &Ui, options: &[&str]) -> f32 {
+    // El borde y su margen, a cada lado.
+    segments_width(ui, options) + 6.0
+}
+
+/// Pocas opciones dentro de un mismo borde, con una marcada. Devuelve la que la persona elige.
+pub fn segmented(
+    ui: &mut Ui,
+    options: &[&str],
+    current: Option<usize>,
+    height: f32,
+) -> Option<usize> {
+    let mut chosen = None;
+    let size = vec2(segments_width(ui, options), height);
     Frame::new()
         .stroke(Stroke::new(1.0, colors().control_line))
         .corner_radius(8)
@@ -110,7 +147,7 @@ pub fn segmented(
             ui.allocate_ui_with_layout(size, row, |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 ui.spacing_mut().interact_size.y = 0.0;
-                ui.spacing_mut().button_padding = vec2(PADDING, 0.0);
+                ui.spacing_mut().button_padding = vec2(SEGMENT_PADDING, 0.0);
                 for (index, text) in options.iter().enumerate() {
                     let on = current == Some(index);
                     let button = Button::selectable(on, strong(*text));

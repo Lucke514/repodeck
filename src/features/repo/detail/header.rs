@@ -181,6 +181,8 @@ fn buttons(
 
 /// «Pull» y, pegado, el que abre las ramas.
 fn pull_buttons(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>) {
+    // Lo pedido desde fuera espera a saber en qué está el repo.
+    let asked = view.review.is_some() && std::mem::take(&mut view.pull_asked);
     let review = view.found();
     let idle = review.is_some() && !view.running.is_running();
     let reason = no_pull(review);
@@ -215,7 +217,7 @@ fn pull_buttons(ui: &mut Ui, view: &mut RepoView, host: &Host<'_>) {
                 let label = format!("{}. {reason}", t!("sidebar.pull"));
                 style::name(&pull, Role::Button, &label);
                 pull.on_disabled_hover_text(reason);
-            } else if pull.clicked() {
+            } else if pull.clicked() || (asked && can_pull) {
                 view.ask(ui.ctx(), host, Operation::Pull);
             }
             let chevron = chevron(ui, can_choose, chevron_size);

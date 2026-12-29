@@ -10,6 +10,7 @@ use repodeck::app::Environment;
 use repodeck::services::guard::Guard;
 use repodeck::services::tools::Tools;
 
+use super::avisos::Recorder;
 use super::origin;
 
 /// Lo que `gh` guarda y RepoDeck no debe ver nunca.
@@ -23,6 +24,8 @@ pub struct Computer {
     pub silence: Duration,
     /// Las carpetas que elige la persona, en orden. Vacía: cancela.
     pub picks: Arc<Mutex<Vec<PathBuf>>>,
+    /// Los avisos que pidió la app.
+    pub notices: Recorder,
 }
 
 /// Aísla a las pruebas de lo de quien las corre: su configuración de git y su carpeta personal,
@@ -64,6 +67,7 @@ impl Computer {
             dir: tempfile::tempdir().unwrap(),
             silence: Duration::from_secs(20),
             picks: Arc::default(),
+            notices: Recorder::default(),
         };
         let root = computer.path("").display().to_string();
         let root = root.trim_end_matches('/');
@@ -180,6 +184,7 @@ impl Computer {
             pick_file: Box::new(|_, _| None),
             open_file: Box::new(|_| Ok(())),
             data_file: None,
+            notices: Box::new(self.notices.clone()),
         }
     }
 

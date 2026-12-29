@@ -55,9 +55,15 @@ pub struct Terminal {
 }
 
 impl Colors {
-    /// El color de un aviso. En la fila elegida, `warn` no se lee bien en todos los temas.
-    pub fn warning_on(&self, selected: bool) -> Color32 {
-        if selected { self.strong } else { self.warn }
+    /// El color de un aviso en una fila. En la elegida, los de aviso no se leen bien en todos los
+    /// temas.
+    pub fn warning_on(&self, color: Color32, selected: bool) -> Color32 {
+        if selected { self.strong } else { color }
+    }
+
+    /// El fondo de una línea que lleva un signo de ese color.
+    pub fn tinted(&self, sign: Color32) -> Color32 {
+        self.card.lerp_to_gamma(sign, 0.18)
     }
 }
 
@@ -157,17 +163,27 @@ mod tests {
             let mut pairs = vec![
                 ("texto sobre el acento", c.on_accent, c.accent, 4.5),
                 ("botón", c.strong, c.button, 4.5),
+                // También todo lo que dice la fila elegida de la paleta.
                 ("elegido", c.strong, c.selected, 4.5),
                 ("campo", c.strong, c.field, 4.5),
                 ("terminal", c.terminal.text, c.terminal.background, 4.5),
                 ("borde de un campo", c.control_line, c.card, 3.0),
                 (
                     "aviso en la fila elegida",
-                    c.warning_on(true),
+                    c.warning_on(c.warn, true),
                     c.selected,
                     4.5,
                 ),
             ];
+            // Las líneas de un comando en la pregunta, sobre el fondo de su signo. Lo escondido
+            // va en color de aviso sobre el de la tarjeta, que se mide abajo.
+            for sign in [c.ok, c.error] {
+                let back = c.tinted(sign);
+                pairs.extend([
+                    ("comando sobre su fondo", c.strong, back, 4.5),
+                    ("signo sobre su fondo", sign, back, 3.0),
+                ]);
+            }
             for back in [c.panel, c.card] {
                 pairs.extend([
                     ("texto", c.text, back, 4.5),

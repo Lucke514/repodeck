@@ -3,11 +3,13 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process;
 
 use eframe::egui::Context;
 use rust_i18n::t;
 
 use crate::core::rules::file;
+use crate::services::accepted_checks::AcceptedChecks;
 use crate::services::accepted_rules::{self, AcceptedRules};
 use crate::services::storage;
 use crate::services::terminal::{Command, Terminal};
@@ -59,6 +61,10 @@ impl Guard {
         AcceptedRules::new(&self.data)
     }
 
+    pub fn accepted_checks(&self) -> AcceptedChecks {
+        AcceptedChecks::new(&self.data)
+    }
+
     /// Si el workspace tiene reglas que cumplir. Si no se puede saber, se toma que sí.
     pub fn has_rules(&self, root: &Path) -> bool {
         let reading = self.accepted().read(root);
@@ -105,7 +111,7 @@ pub fn variables(
     for event in EVENTS {
         let command = command(program, root, data, event);
         for (key, value) in [("event", event), ("command", &command)] {
-            let name = format!("hook.repodeck-{event}.{key}");
+            let name = format!("{HOOK}{event}.{key}");
             variables.push((format!("GIT_CONFIG_KEY_{count}"), name));
             variables.push((format!("GIT_CONFIG_VALUE_{count}"), value.to_owned()));
             count = count.saturating_add(1);
@@ -116,6 +122,40 @@ pub fn variables(
     variables.push((ROOT_VAR.into(), path(root)));
     variables.push((DATA_VAR.into(), path(data)));
     variables
+}
+
+/// Cómo parte el nombre de cada hook que agregan las variables.
+const HOOK: &str = "hook.repodeck-";
+
+/// Deja a `command` sin lo que `variables` puso en el entorno de este proceso, como cuando
+/// RepoDeck se abre desde una de sus terminales. Lo que la persona tenía se conserva.
+pub(crate) fn unhook(command: &mut process::Command) {
+    command.env_remove(ROOT_VAR).env_remove(DATA_VAR);
+    let var = |name: String| std::env::var_os(name);
+    let count: u32 = var("GIT_CONFIG_COUNT".into())
+        .and_then(|count| count.to_str()?.parse().ok())
+        .unwrap_or(0);
+    let pairs: Vec<_> = (0..count)
+        .map_while(|n| {
+            let key = var(format!("GIT_CONFIG_KEY_{n}"))?;
+            Some((key, var(format!("GIT_CONFIG_VALUE_{n}"))?))
+        })
+        .collect();
+    let ours = |key: &std::ffi::OsStr| key.to_string_lossy().starts_with(HOOK);
+    if !pairs.iter().any(|(key, _)| ours(key)) {
+        return;
+    }
+    for n in 0..pairs.len() {
+        command.env_remove(format!("GIT_CONFIG_KEY_{n}"));
+        command.env_remove(format!("GIT_CONFIG_VALUE_{n}"));
+    }
+    command.env_remove("GIT_CONFIG_COUNT");
+    let kept = pairs.iter().filter(|(key, _)| !ours(key));
+    for (n, (key, value)) in kept.enumerate() {
+        command.env(format!("GIT_CONFIG_KEY_{n}"), key);
+        command.env(format!("GIT_CONFIG_VALUE_{n}"), value);
+        command.env("GIT_CONFIG_COUNT", (n + 1).to_string());
+    }
 }
 
 /// Lo que corre el shell; Git le agrega los argumentos al final, y por eso es una función. Sin el

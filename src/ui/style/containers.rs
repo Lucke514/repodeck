@@ -1,12 +1,13 @@
 //! Ventanas, tarjetas y filas.
 
 use eframe::egui::{
-    Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect,
-    Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse,
+    Rect, Response, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 
 use super::buttons::HEIGHT;
-use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong};
+use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong, warning_icon};
 use crate::ui::theme::colors;
 
 /// Una ventana sobre la app, del ancho pedido o lo que quepa.
@@ -28,6 +29,41 @@ pub fn modal<T>(
             apply(ui);
             ui.set_width(width.min(ctx.content_rect().width() - 72.0));
             content(ui)
+        })
+}
+
+/// Una ventana sobre la app que cuelga a `top` del borde de arriba y crece hacia abajo. El
+/// contenido llega hasta sus bordes.
+pub fn top_modal<T>(
+    ctx: &Context,
+    id: &'static str,
+    width: f32,
+    top: f32,
+    content: impl FnOnce(&mut Ui) -> T,
+) -> ModalResponse<T> {
+    let id = Id::unique(id);
+    Modal::new(id)
+        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
+        .frame(floating())
+        .backdrop_color(Color32::from_black_alpha(128))
+        .show(ctx, |ui| {
+            apply(ui);
+            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
+            content(ui)
+        })
+}
+
+/// El marco de lo que flota sobre la pantalla, con su sombra.
+pub fn floating() -> Frame {
+    Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, colors().control_line))
+        .corner_radius(10)
+        .shadow(Shadow {
+            offset: [6, 10],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(128),
         })
 }
 
@@ -62,17 +98,18 @@ pub fn notice(
     detail: impl Into<String>,
     buttons: &[&str],
 ) -> Option<usize> {
-    Frame::new()
-        .fill(colors().card)
-        .stroke(Stroke::new(1.0, color))
-        .corner_radius(RADIUS)
-        .inner_margin(Margin::symmetric(14, 10))
+    notice_frame(color)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(strong(title));
             let detail = detail.into();
             if !detail.is_empty() {
-                ui.label(detail);
+                // Uno muy largo se desplaza, sin sacar los botones de la ventana.
+                let room = ui.ctx().content_rect().height() * 0.3;
+                egui::ScrollArea::vertical()
+                    .id_salt("detalle del aviso")
+                    .max_height(room)
+                    .show(ui, |ui| ui.label(detail));
             }
             let mut pressed = None;
             if !buttons.is_empty() {
@@ -87,6 +124,30 @@ pub fn notice(
             pressed
         })
         .inner
+}
+
+/// El aviso de algo que anda mal, con su ícono y sin botones.
+pub fn warning_box(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>) {
+    notice_frame(colors().warn).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            warning_icon(ui);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(strong(title));
+                ui.label(detail.into());
+            });
+        });
+    });
+}
+
+fn notice_frame(color: Color32) -> Frame {
+    Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(14, 10))
 }
 
 /// Una fila que se llena desde la derecha, como los botones al pie de una ventana.
