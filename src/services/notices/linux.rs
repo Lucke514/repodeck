@@ -22,10 +22,14 @@ const PATH: &str = "/org/freedesktop/Notifications";
 const DEFAULT: &str = "default";
 /// Cuánto se espera una respuesta del escritorio.
 const LIMIT: Duration = Duration::from_secs(10);
+/// Cuánto se espera, al cerrar la app, a que salgan los pedidos de retirar.
+const FAREWELL: Duration = Duration::from_millis(500);
 
 enum Order {
     Show(Notice),
     Withdraw(u64),
+    /// Todas, y avisa cuando salieron los pedidos.
+    WithdrawAll(Sender<()>),
 }
 
 /// Una notificación que el escritorio todavía no da por cerrada.
@@ -80,6 +84,14 @@ impl Notifications for Desktop {
         let _ = self.orders.send(Order::Withdraw(agent));
     }
 
+    fn withdraw_all(&mut self) {
+        let (done, sent) = channel();
+        if self.orders.send(Order::WithdrawAll(done)).is_ok() {
+            // Con un escritorio que no responde, la app se cierra igual.
+            let _ = sent.recv_timeout(FAREWELL);
+        }
+    }
+
     fn clicked(&mut self) -> Option<Click> {
         self.inbox.take()
     }
@@ -126,7 +138,11 @@ fn run(address: Option<&str>, orders: &Receiver<Order>, inbox: &Inbox) {
         match order {
             // Se vuelve a preguntar: el servicio pudo partir o cambiar después que la app.
             Order::Show(notice) => show(&proxy, &shown, &notice, capabilities(&proxy, inbox)),
-            Order::Withdraw(agent) => withdraw(&proxy, &shown, agent),
+            Order::Withdraw(agent) => withdraw(&proxy, &shown, Some(agent)),
+            Order::WithdrawAll(done) => {
+                withdraw(&proxy, &shown, None);
+                let _ = done.send(());
+            }
         }
     }
 }
@@ -164,19 +180,20 @@ fn show(proxy: &Proxy<'_>, shown: &All, notice: &Notice, capabilities: Option<Ve
     }
 }
 
-/// Se recuerda hasta que el escritorio la cierre: un clic que ya venía en camino aún vale.
-fn withdraw(proxy: &Proxy<'_>, shown: &All, agent: u64) {
+/// Las de un agente o, sin uno, todas. Cada una se recuerda hasta que el escritorio la cierre: un
+/// clic que ya venía en camino aún vale.
+fn withdraw(proxy: &Proxy<'_>, shown: &All, agent: Option<u64>) {
     let found: Vec<u32> = lock(shown)
         .iter_mut()
-        .filter(|(_, it)| it.agent == agent && !it.withdrawn)
+        .filter(|(_, it)| agent.is_none_or(|agent| it.agent == agent) && !it.withdrawn)
         .map(|(id, it)| {
             it.withdrawn = true;
             *id
         })
         .collect();
     for id in found {
-        // Si ya no está, no hay nada que retirar.
-        let _ = proxy.call::<_, _, ()>("CloseNotification", &(id,));
+        // No hay respuesta que usar: si ya no está, no hay nada que retirar.
+        let _ = proxy.call_noreply("CloseNotification", &(id,));
     }
 }
 

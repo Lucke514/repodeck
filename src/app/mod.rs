@@ -233,6 +233,11 @@ impl App {
         }
     }
 
+    /// Hay una ventana, un diálogo o una pregunta encima de la pantalla.
+    fn is_covered(&self) -> bool {
+        self.bench.dialog.is_some() || self.overlay.is_some() || self.creation.is_asking()
+    }
+
     /// Todos los agentes a la vez.
     fn show_overview(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let frame = egui::Frame::new().fill(colors().panel);
@@ -349,8 +354,7 @@ impl eframe::App for App {
         if self.welcome.is_some() {
             self.show_welcome(ui);
         } else {
-            let interactive =
-                self.bench.dialog.is_none() && self.overlay.is_none() && !self.creation.is_asking();
+            let interactive = !self.is_covered();
             if interactive {
                 self.bench.shortcuts(&ctx, &mut actions);
             }
@@ -382,6 +386,12 @@ impl eframe::App for App {
             self.apply(&ctx, action);
             ctx.request_repaint();
         }
+        // La ventana que hacía esperar pudo cerrarse en este cuadro.
+        self.go_to_awaited(&ctx);
+    }
+
+    fn on_exit(&mut self) {
+        self.environment.notices.withdraw_all();
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

@@ -83,6 +83,7 @@ RepoDeck avisa con una notificación del sistema cuando un agente espera a la pe
 - 2026-12-28 Los avisos parten activados, y macOS pide el permiso al abrir el primer agente (respuesta del usuario; cambia R7).
 - 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
 - 2026-12-28 El usuario aprobó las dependencias `zbus` (Linux) y `objc2-user-notifications` 0.3.2 (macOS) («Aprobar las dos»).
+- 2026-12-29 Con una ventana abierta, pulsar un aviso trae la app al frente y muestra el agente al cerrarla: cambiar de workspace por debajo haría que lo confirmado cayera en otro (R4).
 
 ## Open questions
 

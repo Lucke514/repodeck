@@ -63,6 +63,10 @@ impl Notifications for Recorder {
         self.record().up.remove(&agent);
     }
 
+    fn withdraw_all(&mut self) {
+        self.record().up.clear();
+    }
+
     fn ask_permission(&mut self) {
         self.record().asked += 1;
     }

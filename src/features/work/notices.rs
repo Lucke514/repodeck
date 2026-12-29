@@ -34,8 +34,8 @@ pub struct Observed {
     pub activity: Activity,
     /// Alguna vez dijo cómo está.
     pub informs: bool,
-    /// Se está cerrando para volver a abrirse.
-    pub reopening: bool,
+    /// Si se está cerrando para volver a abrirse, lo que hacía antes.
+    pub reopening: Option<Activity>,
     pub checks: Checks,
 }
 
@@ -194,13 +194,20 @@ impl Watcher {
         });
         for agent in agents {
             let track = self.agents.entry(agent.id).or_insert_with(Track::new);
-            let activity = if !agent.reopening {
-                agent.activity
-            } else if matches!(track.activity, Activity::Working | Activity::Waiting(_)) {
-                // Un cambio de ajustes lo reabre apenas termina.
-                Activity::Done
-            } else {
-                continue;
+            let activity = match agent.reopening {
+                None => agent.activity,
+                Some(before)
+                    if matches!(track.activity, Activity::Working | Activity::Waiting(_)) =>
+                {
+                    match before {
+                        // Solo se reabre así si la persona lo reinicia: es como cerrarlo.
+                        Activity::Working | Activity::Waiting(_) => Activity::Closed,
+                        Activity::Cut => Activity::Cut,
+                        // Un cambio de ajustes lo reabre apenas termina.
+                        _ => Activity::Done,
+                    }
+                }
+                Some(_) => continue,
             };
             let mut is_stale = track.change(now, activity);
             let news = agent.informs.then(|| track.due(now, &agent.checks));
@@ -245,7 +252,7 @@ fn observed(desk: &Desk, session: &Session, agent: &Agent) -> Observed {
         id: session.id,
         activity: session.reported(),
         informs: agent.terminal.report().is_some(),
-        reopening: agent.is_reopening(),
+        reopening: agent.reopening(),
         checks: checks_of(&desk.checks, session.id),
     }
 }
@@ -278,11 +285,12 @@ fn notice(desks: &[Desk], id: u64, news: &News) -> Option<Notice> {
     })
 }
 
-/// Mira los agentes de `bench` y le pide al sistema lo que toque.
+/// Mira los agentes de `bench` y le pide al sistema lo que toque. Con algo encima, no se da a
+/// ninguno por visto.
 pub fn update(
     watcher: &mut Watcher,
     bench: &Workbench,
-    (focused, wanted): (bool, Wanted),
+    (focused, is_covered, wanted): (bool, bool, Wanted),
     system: &mut dyn Notifications,
 ) {
     let agents: Vec<_> = bench
@@ -293,7 +301,11 @@ pub fn update(
             sessions.filter_map(move |session| Some(observed(desk, session, session.agent()?)))
         })
         .collect();
-    let seen = bench.seen_now();
+    let seen = if is_covered {
+        Vec::new()
+    } else {
+        bench.seen_now()
+    };
     for order in watcher.step(Instant::now(), focused, wanted, &seen, &agents) {
         match order {
             Order::AskPermission => system.ask_permission(),

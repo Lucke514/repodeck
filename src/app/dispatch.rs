@@ -14,6 +14,8 @@ use crate::ui::update_view::Press;
 impl App {
     pub(super) fn apply(&mut self, ctx: &Context, action: Action) {
         let Some(action) = self.bench.may_leave(action) else {
+            // La persona tiene que responder antes: ya no se la lleva a otra parte.
+            self.bench.awaited = None;
             return;
         };
         // Cualquier cambio de pantalla, también con un atajo, deja atrás la bandeja.

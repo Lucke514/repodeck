@@ -112,6 +112,7 @@ pub struct Session {
 }
 
 struct Reopening {
+    before: Activity,
     stopping: Stopping,
     since: Instant,
     start: Start,
@@ -458,6 +459,11 @@ impl Session {
         self.reopening.is_some()
     }
 
+    /// Si se está reabriendo, lo que hacía cuando se pidió.
+    pub fn reopening(&self) -> Option<Activity> {
+        self.reopening.as_ref().map(|reopening| reopening.before)
+    }
+
     /// Cambia los ajustes solo de esta sesión, cuando el agente termine lo que está haciendo.
     pub fn change(&mut self, options: Options) {
         self.pending = Some(options);
@@ -499,7 +505,10 @@ impl Session {
 
     fn reopen(&mut self, options: Options, start: Start) {
         self.options = options;
+        // Antes de detenerlo: después ya no se puede saber.
+        let before = self.activity();
         self.reopening = Some(Reopening {
+            before,
             stopping: self.terminal.stop(),
             since: Instant::now(),
             start,

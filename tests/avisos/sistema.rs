@@ -5,8 +5,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use eframe::egui::{Key, RawInput, ViewportCommand, ViewportId};
+use eframe::egui::{Key, RawInput, ViewportCommand, ViewportId, accesskit::Role};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::checks::{self, Check, Checks};
 use repodeck::services::accepted_checks::AcceptedChecks;
@@ -155,19 +156,75 @@ fn one_notice_says_how_the_checks_went() {
 #[test]
 fn what_the_person_stops_or_closes_leaves_no_notice() {
     let setup = Setup::new();
-    let mut harness = away(&setup);
+    let root = setup.workspace("ws", &["api", "web"]);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "Moneda", Some("api"));
+    start_agent(&mut harness, "Pagos", Some("web"));
+    expect(&mut harness, "Pagos. Sin actividad, web");
+    focus(&mut harness, false);
     setup.order("api", "permiso");
     up(&mut harness, &setup, &["Pide permiso, api en ws"]);
-    // Va a la lista de todos, donde no lo está viendo, vuelve y lo detiene.
+    setup.order("web", "trabaja");
+    expect(&mut harness, "Pagos. Trabajando, web");
+    // Va a la lista de todos, donde no los está viendo. Todo sin volver al primer plano.
     click(&mut harness, &button(1));
     click(&mut harness, "Ver todos los agentes");
-    focus(&mut harness, true);
     assert_eq!(setup.computer.notices.up().len(), 1);
     click(&mut harness, "Detener, Moneda");
-    focus(&mut harness, false);
     up(&mut harness, &setup, &[]);
+    click(&mut harness, "Ir, Pagos");
+    expect(&mut harness, "Pagos. Trabajando, web");
+    harness.key_press_modifiers(mods(), Key::W);
+    harness.run_steps(4);
+    click(&mut harness, "Detener y cerrar");
     harness.run_steps(6);
+    assert!(!has(&harness, "Pagos. Trabajando, web"));
     assert_eq!(setup.computer.notices.shown().len(), 1);
+}
+
+/// Cambia el modelo del agente que está a la vista; se aplica cuando termine.
+fn change_model(harness: &mut Harness<'_, App>) {
+    click(harness, "Modelo de siempre");
+    click(harness, "Sonnet. Tareas más livianas y acotadas");
+    click(harness, "Aplicar");
+    expect(harness, "El cambio se aplica cuando Claude termine.");
+}
+
+#[test]
+fn one_cut_with_a_change_of_settings_pending_is_said_to_be_cut() {
+    let setup = Setup::new();
+    let mut harness = away(&setup);
+    setup.order("api", "trabaja");
+    expect(&mut harness, "Moneda. Trabajando, api");
+    change_model(&mut harness);
+    setup.order("api", "falla se rompió");
+    setup.arguments(&mut harness, "api", 2);
+    harness.run_steps(6);
+    let shown = setup.computer.notices.shown();
+    assert_eq!(said(&shown), [("Moneda", "Se cortó, api en ws")]);
+}
+
+#[test]
+fn restarting_a_working_agent_says_nothing() {
+    let setup = Setup::new();
+    let mut harness = away(&setup);
+    setup.order("api", "trabaja");
+    expect(&mut harness, "Moneda. Trabajando, api");
+    click(&mut harness, "Reiniciar");
+    harness
+        .get_all_by_label("Reiniciar")
+        .last()
+        .unwrap()
+        .click();
+    setup.arguments(&mut harness, "api", 2);
+    expect(&mut harness, "Moneda. Sin actividad, api");
+    thread::sleep(Duration::from_millis(2500));
+    harness.run_steps(6);
+    assert!(
+        setup.computer.notices.shown().is_empty(),
+        "{:?}",
+        setup.computer.notices.shown()
+    );
 }
 
 #[test]
@@ -299,4 +356,140 @@ fn with_the_notices_off_the_tray_and_the_counters_stay() {
     click(&mut harness, &button(1));
     expect(&mut harness, "Ver todos los agentes");
     assert!(has(&harness, "Ir, Moneda"), "{:#?}", on_screen(&harness));
+}
+
+#[test]
+fn under_a_window_the_agent_is_not_seen() {
+    let setup = Setup::new();
+    let mut harness = away(&setup);
+    setup.order("api", "permiso");
+    up(&mut harness, &setup, &["Pide permiso, api en ws"]);
+    click(&mut harness, "Nuevo agente");
+    expect(&mut harness, "¿Qué quieres que haga?");
+    focus(&mut harness, true);
+    harness.run_steps(4);
+    assert_eq!(setup.computer.notices.up().len(), 1);
+    click(&mut harness, "Cancelar");
+    up(&mut harness, &setup, &[]);
+}
+
+/// Como si se pulsara el aviso, y lo que la app hace con eso.
+fn press_notice(harness: &mut Harness<'_, App>, setup: &Setup, agent: u64) {
+    setup.computer.notices.click(Click::Agent(agent));
+    harness.step();
+    assert!(commands(harness).contains(&ViewportCommand::Focus));
+    harness.run_steps(4);
+}
+
+#[test]
+fn a_notice_waits_for_the_window_on_top_to_close() {
+    let setup = Setup::new();
+    let mut harness = two_waiting(&setup);
+    click(&mut harness, "Nuevo agente");
+    expect(&mut harness, "¿Qué quieres que haga?");
+    harness.run_steps(3);
+    harness
+        .get_all_by_role(Role::MultilineTextInput)
+        .last()
+        .unwrap()
+        .type_text("algo a medias");
+    harness.run_steps(2);
+    press_notice(&mut harness, &setup, 0);
+    // Ni se cambia lo de abajo ni se pierde lo escrito.
+    assert!(
+        has(&harness, "web, rama main"),
+        "{:#?}",
+        on_screen(&harness)
+    );
+    let mut fields = harness.get_all_by_role(Role::MultilineTextInput);
+    let field = fields.next_back().unwrap();
+    assert_eq!(field.value().as_deref(), Some("algo a medias"));
+    drop(fields);
+    click(&mut harness, "Cancelar");
+    expect(&mut harness, "api, rama main");
+}
+
+#[test]
+fn the_last_notice_pressed_is_the_one_that_counts() {
+    let setup = Setup::new();
+    let mut harness = two_waiting(&setup);
+    // El último, del que ya está a la vista o de uno cerrado, deja lo que se ve.
+    for last in [1, 99] {
+        click(&mut harness, "Nuevo agente");
+        expect(&mut harness, "¿Qué quieres que haga?");
+        press_notice(&mut harness, &setup, 0);
+        press_notice(&mut harness, &setup, last);
+        click(&mut harness, "Cancelar");
+        harness.run_steps(4);
+        assert!(
+            has(&harness, "web, rama main"),
+            "{:#?}",
+            on_screen(&harness)
+        );
+    }
+}
+
+#[test]
+fn a_window_that_takes_the_person_elsewhere_drops_the_notice() {
+    let setup = Setup::new();
+    let mut harness = two_waiting(&setup);
+    click(&mut harness, "Nuevo agente");
+    expect(&mut harness, "¿Qué quieres que haga?");
+    press_notice(&mut harness, &setup, 0);
+    harness.get_all_by_label("Empezar").last().unwrap().click();
+    harness.run_steps(8);
+    assert!(has(&harness, "Todos los agentes, 2 agentes te esperan"));
+    assert!(
+        !has(&harness, "api, rama main"),
+        "{:#?}",
+        on_screen(&harness)
+    );
+    assert!(!has(&harness, "¿Qué quieres que haga?"));
+}
+
+#[test]
+fn closing_the_app_withdraws_its_notices() {
+    let setup = Setup::new();
+    let mut harness = away(&setup);
+    setup.order("api", "permiso");
+    up(&mut harness, &setup, &["Pide permiso, api en ws"]);
+    eframe::App::on_exit(harness.state_mut());
+    assert!(setup.computer.notices.up().is_empty());
+}
+
+#[test]
+fn a_question_about_unsaved_changes_drops_the_notice() {
+    let setup = Setup::new();
+    let mut harness = two_waiting(&setup);
+    click(&mut harness, "Configurar");
+    click(&mut harness, "Instrucciones");
+    let found = wait(|| {
+        harness.step();
+        let mut fields = harness.query_all_by_role(Role::MultilineTextInput);
+        fields.next().is_some()
+    });
+    assert!(found, "{:#?}", on_screen(&harness));
+    let mut fields = harness.query_all_by_role(Role::MultilineTextInput);
+    fields.next().unwrap().focus();
+    drop(fields);
+    harness.run_steps(3);
+    harness.event(eframe::egui::Event::Text("Algo nuevo".into()));
+    expect(&mut harness, "Instrucciones •");
+
+    // Lo confirmado en la ventana tiene que preguntar antes: la persona se queda a responder.
+    harness.key_press_modifiers(mods(), Key::T);
+    expect(&mut harness, "¿Qué quieres que haga?");
+    press_notice(&mut harness, &setup, 0);
+    harness.get_all_by_label("Empezar").last().unwrap().click();
+    harness.run_steps(8);
+    assert!(
+        has(&harness, "Cerrar sin guardar"),
+        "{:#?}",
+        on_screen(&harness)
+    );
+    assert!(
+        !has(&harness, "api, rama main"),
+        "{:#?}",
+        on_screen(&harness)
+    );
 }

@@ -17,7 +17,7 @@ fn agent(id: u64, activity: Activity) -> Observed {
         id,
         activity,
         informs: true,
-        reopening: false,
+        reopening: None,
         checks: Checks::Nothing,
     }
 }
@@ -254,7 +254,7 @@ fn a_change_of_settings_that_reopens_the_agent_still_says_it_finished() {
     let mut clock = Clock::new();
     clock.one(0, Activity::Working);
     let mut reopening = agent(1, Activity::Closed);
-    reopening.reopening = true;
+    reopening.reopening = Some(Activity::Done);
     assert_eq!(clock.at(10, &[reopening.clone()]), show(News::Done));
     assert!(clock.at(20, &[reopening]).is_empty());
     assert!(clock.one(30, Activity::Idle).is_empty());
