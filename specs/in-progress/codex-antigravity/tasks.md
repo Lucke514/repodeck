@@ -180,7 +180,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Do**: Escribir la página de la función con sus límites y versiones mínimas, actualizar lo que hoy dice que solo hay Claude Code, sumar las capturas y pasar los tableros aprobados a «App hoy».
 - **Acceptance**: La documentación describe lo que la app hace, cada ejemplo funciona y cada tablero coincide con su captura.
 - **Verify**: correr cada ejemplo y `cargo test --test capturas -- --ignored`
-- **Notes**: —
+- **Notes**: Escrita la documentación y sumadas las capturas `AgentesNuevo`, `AgentesInicio`, `AgentesAjustes` y `AgentesAjustesEstados`. Falta pasar los tableros a «App hoy»: se hace cuando la rama llegue a `main`, como con los de las verificaciones.
 
 ---
 
