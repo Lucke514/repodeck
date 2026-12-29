@@ -2,6 +2,7 @@
 
 pub(crate) mod action;
 pub(crate) mod home;
+pub(crate) mod palette;
 pub mod panel;
 pub mod publish;
 pub mod repo;
