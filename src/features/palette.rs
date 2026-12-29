@@ -566,17 +566,19 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> Response {
         Icon::Down => row.icon.paint(ui.painter(), icon, colors().strong),
         _ => row.icon.paint_state(ui.painter(), icon),
     }
+    // En la elegida, el texto corriente no se lee sobre su fondo.
+    let plain = if on { colors().strong } else { colors().text };
     let mut right = rect.right() - 10.0;
     if let Some(keys) = &row.shortcut {
         let font = FontId::monospace(13.0);
         let at = pos2(right, middle);
         let align = Align2::RIGHT_CENTER;
-        let drawn = ui.painter().text(at, align, keys, font, colors().text);
+        let drawn = ui.painter().text(at, align, keys, font, plain);
         right = drawn.left() - 12.0;
     }
     let font = FontId::proportional(14.0);
     let put = |ui: &Ui, left: f32, text: &str, marks: &[_], color| {
-        let galley = style::marked(ui, text, marks, font.clone(), color, right - left);
+        let galley = style::marked(ui, text, marks, font.clone(), color, right - left, on);
         let end = left + galley.size().x;
         let at = pos2(left, middle - galley.size().y / 2.0);
         ui.painter().galley(at, galley, color);
@@ -587,7 +589,7 @@ fn show_row(ui: &mut Ui, row: &Row, on: bool) -> Response {
     let left = rect.left() + 38.0;
     let end = put(ui, left, &row.name, name, colors().strong) + 12.0;
     if right - end > 20.0 {
-        put(ui, end, &row.detail, &detail_marks(row), colors().text);
+        put(ui, end, &row.detail, &detail_marks(row), plain);
     }
     response
 }
