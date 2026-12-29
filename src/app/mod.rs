@@ -352,7 +352,7 @@ impl eframe::App for App {
         self.at_home = at_home;
         // La persona pudo instalar o iniciar sesión fuera de RepoDeck.
         let needs_claude = matches!(self.bench.dialog, Some(Dialog::NeedsClaude { .. }));
-        if returned && (self.is_in_settings() || needs_claude) {
+        if returned && (self.is_in_settings() || needs_claude || self.bench.shows_start()) {
             self.bench.readiness.check(&ctx, &self.environment.tools);
         }
         self.return_focus(&ctx);

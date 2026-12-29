@@ -82,6 +82,14 @@ impl Guard {
         variables(&self.program, root, &self.data, count)
     }
 
+    /// Los nombres de la configuración que la app heredó por `GIT_CONFIG_COUNT`. El filtro de Codex
+    /// quita las variables con `KEY`, así que hay que dárselos. Los valores le llegan solos y no se
+    /// incluyen: pueden traer secretos, y los argumentos de un programa los ve todo el computador.
+    pub(super) fn inherited(&self) -> Vec<(String, String)> {
+        let var = |name: &str| std::env::var(name).ok();
+        inherited(self.config_count.as_deref(), var)
+    }
+
     /// Abre en `cwd` una terminal del workspace `root`. Las variables van siempre, haya reglas o
     /// no: así, activarlas rige también en lo que ya está abierto.
     pub fn spawn(
@@ -138,6 +146,17 @@ pub fn variables(
     variables.push((ROOT_VAR.into(), path(root)));
     variables.push((DATA_VAR.into(), path(data)));
     variables
+}
+
+fn inherited(
+    config_count: Option<&str>,
+    var: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let count: u32 = config_count.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let named = |name: String| var(&name).map(|value| (name, value));
+    (0..count)
+        .map_while(|n| named(format!("GIT_CONFIG_KEY_{n}")))
+        .collect()
 }
 
 /// Cómo parte el nombre de cada hook que agregan las variables.
@@ -240,5 +259,19 @@ mod tests {
             let count = get(&variables(invalid), "GIT_CONFIG_COUNT");
             assert_eq!(count.as_deref(), Some("8"), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn the_inherited_names_go_without_their_values() {
+        let var = |name: &str| (!name.ends_with('2')).then(|| format!("de {name}"));
+        let names = |count| {
+            let pairs = inherited(count, var).into_iter();
+            pairs.map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Some("1")), ["GIT_CONFIG_KEY_0"]);
+        // Sin el que falta, no se sigue.
+        assert_eq!(names(Some("9")), ["GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1"]);
+        assert!(names(None).is_empty());
+        assert!(names(Some("no")).is_empty());
     }
 }

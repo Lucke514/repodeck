@@ -41,7 +41,10 @@ impl Link {
             Start::Resume { id, .. } => Some(id.clone()),
             Start::New(_) | Start::Draft(_) => None,
         };
-        let argv = argv(place, options, &guard.variables(&place.root), start);
+        // Su filtro puede quitar también las que la app heredó, y sin ellas todo Git falla.
+        let mut variables = guard.inherited();
+        variables.extend(guard.variables(&place.root));
+        let argv = argv(place, options, &variables, start);
         let argv: Vec<_> = argv.iter().map(String::as_str).collect();
         let command = tools.command(&argv).drawn_for(theme::current());
         let terminal = guard.spawn(ctx, command, &place.root, &place.cwd)?;

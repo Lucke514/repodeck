@@ -282,15 +282,28 @@ impl Tools {
             thread::spawn(move || tools.run(&probe(tool, cfg!(target_os = "macos"))))
         });
         let mut absent = Vec::new();
+        let mut failed = None;
+        let mut any_agent = false;
         for (tool, check) in Tool::ALL.into_iter().zip(checks) {
             let output = check
                 .join()
-                .unwrap_or_else(|_| Err(Failure::Shell(String::new())))?;
-            if !output.ok() {
-                absent.push(tool);
+                .unwrap_or_else(|_| Err(Failure::Shell(String::new())));
+            let is_agent = matches!(tool, Tool::Agent(_));
+            match output {
+                Ok(output) if output.ok() => any_agent |= is_agent,
+                Ok(_) => absent.push(tool),
+                // Un agente que no responde cuenta como ausente: con otro se puede trabajar.
+                Err(failure) if is_agent => {
+                    failed = Some(failure);
+                    absent.push(tool);
+                }
+                Err(failure) => return Err(failure),
             }
         }
-        Ok(absent)
+        match failed {
+            Some(failure) if !any_agent => Err(failure),
+            _ => Ok(absent),
+        }
     }
 
     /// Lo que falta para poder usar la app.
@@ -542,6 +555,27 @@ pub(crate) mod tests {
         script(&dir.path().join("bin/codex"), "echo 2");
         assert!(tools.missing().unwrap().is_empty());
         assert_eq!(tools.absent().unwrap(), [agents[0], agents[2]]);
+    }
+
+    #[test]
+    fn an_agent_that_does_not_answer_counts_as_absent_if_another_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools(dir.path())
+        };
+        let program = |name: &str, text: &str| script(&dir.path().join("bin").join(name), text);
+        program("git", "echo git version 2");
+        program("gh", "echo gh version 2");
+        program("codex", "sleep 60");
+        // Ninguno responde bien y uno falla: no se sabe qué falta.
+        assert!(matches!(tools.absent(), Err(Failure::Silent)));
+        program("claude", "echo 2");
+        let [_, codex, antigravity] = Provider::ALL.map(Tool::Agent);
+        assert_eq!(tools.absent().unwrap(), [codex, antigravity]);
+        // De Git o GitHub CLI, en cambio, sí se avisa.
+        program("gh", "sleep 60");
+        assert!(matches!(tools.absent(), Err(Failure::Silent)));
     }
 
     #[test]

@@ -4,6 +4,7 @@ use eframe::egui::{self, Context, Ui};
 use rust_i18n::t;
 
 use super::App;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, Closing, NavAction};
 use crate::features::publish::creation::{Answer, Pending};
 use crate::features::publish::dialog::{self as publish_dialog, Publish};
@@ -185,6 +186,11 @@ impl App {
         match request {
             Some(welcome::Request::Start) => {
                 self.welcome = None;
+                // Durante la bienvenida la persona pudo instalar un agente.
+                for provider in Provider::ALL {
+                    let tools = &self.environment.tools;
+                    self.bench.readiness.recheck(ui.ctx(), tools, provider);
+                }
                 ui.ctx().request_repaint();
             }
             Some(welcome::Request::PickFolder) => {

@@ -328,7 +328,15 @@ impl Form {
     /// el inicio (`named`) la frase lo nombra.
     fn explain(&self, ui: &mut Ui, readiness: &Statuses, pick: Pick, named: bool) {
         let Some(agent) = pick.agent else {
-            warn(ui, t!("new_agent.none_ready"));
+            let mut agents = Provider::ALL.into_iter();
+            let none = agents.all(|agent| readiness.of(agent) == Some(Readiness::Missing));
+            warn(
+                ui,
+                match none {
+                    true => t!("new_agent.none_installed"),
+                    false => t!("new_agent.none_ready"),
+                },
+            );
             return;
         };
         let name = agent.name();

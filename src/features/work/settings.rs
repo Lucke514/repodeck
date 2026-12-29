@@ -4,7 +4,7 @@ use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
 use crate::core::provider::Provider;
-use crate::services::agent::{Catalog, Effort, Mode, Options, is_model, modes};
+use crate::services::agent::{Activity, Catalog, Effort, Mode, Options, is_model, modes};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -113,14 +113,14 @@ pub enum Answer {
     Workspace,
 }
 
-/// Los ajustes de un solo agente. `busy` si el agente está trabajando ahora, y `blank` si al
+/// Los ajustes de un solo agente. `activity` es lo que hace ahora, y `blank` si al
 /// reabrirlo no vuelve con lo conversado.
 pub fn dialog(
     ctx: &Context,
     provider: Provider,
     catalog: &Catalog,
     options: &mut Options,
-    busy: bool,
+    activity: Activity,
     blank: bool,
 ) -> Option<Answer> {
     let modal = style::modal(ctx, "ajustes", 520.0, |ui| {
@@ -135,11 +135,18 @@ pub fn dialog(
         ui.add_space(4.0);
         ui.separator();
         let agent = provider.short_name();
-        ui.label(match (busy, blank) {
-            (true, false) => t!("settings.when_done", agent = agent),
-            (true, true) => t!("settings.when_done_new", agent = agent),
-            (false, false) => t!("settings.reopens"),
-            (false, true) => t!("settings.reopens_new"),
+        ui.label(match (activity, blank) {
+            // Sin saber qué hace no se puede esperar a que termine: el cambio rige de inmediato.
+            (Activity::Open, false) => t!("settings.reopens_now"),
+            (Activity::Open, true) => t!("settings.reopens_now_new"),
+            (Activity::Working | Activity::Waiting(_), false) => {
+                t!("settings.when_done", agent = agent)
+            }
+            (Activity::Working | Activity::Waiting(_), true) => {
+                t!("settings.when_done_new", agent = agent)
+            }
+            (_, false) => t!("settings.reopens"),
+            (_, true) => t!("settings.reopens_new"),
         });
         style::trailing(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 8.0;

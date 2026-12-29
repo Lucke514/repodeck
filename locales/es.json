@@ -1322,6 +1322,8 @@
     "reopens": "La sesión se cierra y se vuelve a abrir con la misma conversación. Los permisos que diste para esta sesión se piden de nuevo.",
     "when_done_new": "Se aplica cuando %{agent} termine lo que está haciendo. La sesión se cierra y se abre una conversación nueva. Los permisos que diste para esta sesión se piden de nuevo.",
     "reopens_new": "La sesión se cierra y se abre una conversación nueva. Los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens_now": "La sesión se cierra ahora y se vuelve a abrir con la misma conversación. Se corta lo que esté haciendo. Los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens_now_new": "La sesión se cierra ahora y se abre una conversación nueva. Se corta lo que esté haciendo. Los permisos que diste para esta sesión se piden de nuevo.",
     "apply": "Aplicar",
     "for_workspace": "Cambiar para todo el workspace"
   },
@@ -1329,6 +1331,7 @@
     "title": "Reiniciar «%{name}»",
     "same": "Seguir la misma conversación",
     "same_detail": "%{agent} vuelve con todo lo conversado, el mismo modelo y los mismos permisos.",
+    "same_detail_chosen": "%{agent} vuelve con todo lo conversado, y con el modelo y los permisos que elegiste al abrirlo.",
     "new": "Empezar de cero",
     "new_detail": "Abre una conversación nueva. La anterior queda guardada y la puedes retomar.",
     "same_keeps": "lo conversado y los archivos que ya cambió.",
@@ -1381,6 +1384,7 @@
     },
     "chosen": "Elegiste %{agent}. Si cambias de repo, lo mantenemos.",
     "none_ready": "Ningún agente está listo. Inicia sesión en uno para empezar.",
+    "none_installed": "Ningún agente está instalado. Instala uno para empezar.",
     "unchecked": "%{agent} no respondió. Puedes abrirlo igual: si falta la sesión, te la pedirá en su terminal.",
     "install": {
       "one": "Instala %{names} para usarlo.",

@@ -105,6 +105,12 @@ impl Workbench {
         self.session(id)?.agent_mut()
     }
 
+    /// Si se ve el inicio de un workspace.
+    pub fn shows_start(&self) -> bool {
+        let desk = self.front().and_then(|front| self.desks.get(front));
+        !self.screen.is_overview() && desk.is_some_and(|desk| matches!(desk.view, View::Start))
+    }
+
     /// Muestra un workspace en su pestaña, o va a la que ya tiene.
     pub fn show_workspace(&mut self, ctx: &Context, workspace: Workspace, guard: &Guard) {
         let is_open = |desk: &Desk| desk.workspace.root == workspace.root;
@@ -511,6 +517,8 @@ impl Workbench {
         if self.lacks_claude(&action) {
             let assistant = matches!(action, AgentAction::Assistant);
             self.dialog = Some(Dialog::NeedsClaude { assistant });
+            // Pudo instalarse desde la última vez: la ventana se cierra sola.
+            self.readiness.check(ctx, &environment.tools);
             return;
         }
         if let Some((root, cwd)) = self.opens(&action)
@@ -584,6 +592,7 @@ impl Workbench {
                 let first = (!self.desks.is_empty()).then_some(0);
                 self.screen.set_front(self.front().or(first));
                 self.readiness.check(ctx, tools);
+                self.catalogs.retry();
                 if let Some(desk) = self.desk() {
                     let form = Form::new(desk, repo);
                     self.dialog = Some(Dialog::New(form));
@@ -618,6 +627,7 @@ impl Workbench {
                 if let Some(agent) = self.agent_mut(id) {
                     let options = agent.pending().cloned().unwrap_or(agent.current());
                     let provider = agent.provider();
+                    self.catalogs.retry();
                     self.catalogs.load(ctx, tools, provider);
                     self.dialog = Some(Dialog::Settings { id, options });
                 }
@@ -790,7 +800,12 @@ impl Workbench {
                 let Some(id) = agent.id().filter(|_| agent.can_resume()) else {
                     continue;
                 };
-                let seen = (id.to_owned(), agent.title().to_owned());
+                let title = match (agent.title(), agent.provider()) {
+                    // Sin pedido pueden no dar título nunca: se guardan con el nombre del agente.
+                    ("", provider @ (Provider::Codex | Provider::Antigravity)) => provider.name(),
+                    (title, _) => title,
+                };
+                let seen = (id.to_owned(), title.to_owned());
                 if seen.1.is_empty() || session.noted.as_ref() == Some(&seen) {
                     continue;
                 }
