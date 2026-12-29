@@ -15,19 +15,22 @@ use comun::taller::Setup;
 use comun::{
     Saved, app_with, click, contents, expect, has, median_and_p95, on_screen, start_agent, wait,
 };
-use eframe::egui::Key;
 use eframe::egui::accesskit::Role;
+use eframe::egui::{Context, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::config_file::SaveError;
+use repodeck::core::provider::Provider;
 use repodeck::core::rules::Rules;
 use repodeck::core::rules::file::{self, Mistake};
 use repodeck::core::rules::history::{self, Fate};
 use repodeck::core::workspace::Workspace;
 use repodeck::services::accepted_rules::{AcceptedRules, State, Unknown};
+use repodeck::services::agent::{Options, Place, Session, Start};
 use repodeck::services::guard::{self, Guard};
 use repodeck::services::publish;
+use repodeck::services::tools::Tools;
 use repodeck::services::undo_commits::{self, Stopped};
 
 /// Los dos, en el orden en que tienen que correr.
@@ -1648,4 +1651,116 @@ fn tiempo_que_suman_las_reglas_a_un_commit() {
     println!("subida de 50 commits: Git solo {alone:?}, con RepoDeck {guarded:?}");
 
     assert!(added < ADDED_AT_MOST, "las reglas suman {added:?}");
+}
+
+/// Un agente que corre un comando de Git como el de verdad: con las variables de su terminal, sin
+/// las que quite el filtro de la persona, y con las que le definen para los comandos, como se hace
+/// con Codex. Lo que Git dijo queda en `dicho`.
+const RUNNER: &str = r#"#!/usr/bin/env python3
+import json, os, re, subprocess, sys
+env = dict(os.environ)
+if os.path.exists("ROOT/filtra"):
+    env = {k: v for k, v in env.items() if not re.search("KEY|SECRET|TOKEN", k)}
+for argument in sys.argv[1:]:
+    name, _, value = argument.partition("=")
+    if name.startswith("shell_environment_policy.set."):
+        env[name.rsplit(".", 1)[1]] = json.loads(value)
+said = subprocess.run(json.load(open("ROOT/comando")), env=env, capture_output=True, text=True)
+with open("ROOT/dicho.tmp", "w") as out:
+    out.write(f"{said.returncode}\n{said.stderr}")
+os.rename("ROOT/dicho.tmp", "ROOT/dicho")
+"#;
+
+/// Deja en `bin` el agente de mentira con el nombre de su programa, y el shell que lo encuentra.
+fn agent_in(bin: &Path, program: &str) {
+    let shell = "#!/bin/sh\nPATH=ROOT:$PATH; export PATH; shift 2; exec /bin/sh \"$@\"\n";
+    for (name, text) in [(program, RUNNER), ("bash", shell)] {
+        let path = bin.join(name);
+        fs::write(&path, text.replace("ROOT", &bin.display().to_string())).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// Le pide a `provider` que corra Git en `api`. Entrega si salió bien, y lo que Git dijo.
+fn agent_runs(
+    ws: &Guarded,
+    bin: &Path,
+    provider: Provider,
+    filters: bool,
+    args: &[&str],
+) -> (bool, String) {
+    let command: Vec<_> = ["git"].iter().chain(args).collect();
+    fs::write(
+        bin.join("comando"),
+        serde_json::to_string(&command).unwrap(),
+    )
+    .unwrap();
+    let _ = fs::remove_file(bin.join("dicho"));
+    let _ = fs::remove_file(bin.join("filtra"));
+    if filters {
+        fs::write(bin.join("filtra"), "").unwrap();
+    }
+    let shell = bin.join("bash").display().to_string();
+    let tools = Tools::new(shell, Duration::from_secs(20));
+    let place = Place {
+        root: ws.root.clone(),
+        cwd: ws.api.clone(),
+    };
+    let mut session = Session::open(
+        &Context::default(),
+        &tools,
+        &Guard::new(&ws.program, &ws.data, None),
+        provider,
+        place,
+        Options::default(),
+        Start::New("hazlo".into()),
+    )
+    .unwrap();
+    let ready = wait(|| {
+        session.poll(&Context::default());
+        bin.join("dicho").exists()
+    });
+    assert!(ready, "{}", session.terminal.text());
+    let said = fs::read_to_string(bin.join("dicho")).unwrap();
+    let (code, said) = said.split_once('\n').unwrap();
+    (code == "0", said.to_owned())
+}
+
+/// Un commit sin forma se rechaza con su motivo, y de uno bueno se quita la firma del agente y se
+/// conserva la coautoría de una persona.
+fn rules_apply(ws: &Guarded, bin: &Path, provider: Provider, filters: bool, signature: &str) {
+    let runs = |args: &[&str]| agent_runs(ws, bin, provider, filters, args);
+    let (ok, said) = runs(&["status"]);
+    assert!(ok, "{filters}: {said}");
+
+    let name = format!("archivo-{filters}");
+    ws.stage(&ws.api, &[&name]);
+    let (ok, said) = runs(&["commit", "-qm", "sin forma"]);
+    assert!(!ok && said.contains("RepoDeck"), "{filters}: {said}");
+
+    let person = "Co-authored-by: Ana <ana@example.com>";
+    let signed = format!("feat: algo\n\n{person}\n{signature}");
+    let (ok, said) = runs(&["commit", "-qm", &signed]);
+    assert!(ok, "{filters}: {said}");
+    assert_eq!(last_message(&ws.api), format!("feat: algo\n\n{person}"));
+}
+
+#[test]
+fn agentes_las_reglas_rigen_en_codex_aunque_la_persona_filtre_variables() {
+    let ws = Guarded::new(Some(RULES));
+    let bin = tempfile::tempdir().unwrap();
+    agent_in(bin.path(), "codex");
+    for filters in [false, true] {
+        let signature = "Co-authored-by: Codex <noreply@openai.com>";
+        rules_apply(&ws, bin.path(), Provider::Codex, filters, signature);
+    }
+}
+
+#[test]
+fn agentes_las_reglas_rigen_en_antigravity() {
+    let ws = Guarded::new(Some(RULES));
+    let bin = tempfile::tempdir().unwrap();
+    agent_in(bin.path(), "agy");
+    let signature = "Co-authored-by: Antigravity <noreply@google.com>";
+    rules_apply(&ws, bin.path(), Provider::Antigravity, false, signature);
 }

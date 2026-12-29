@@ -168,6 +168,12 @@ impl Session {
         agent.is_some_and(|agent| agent.terminal.is_running() && !agent.is_input_empty())
     }
 
+    /// Está abierto y no se sabe qué hay escrito en su terminal: no se le puede enviar nada.
+    pub fn is_unwritable(&self) -> bool {
+        let agent = self.agent();
+        agent.is_some_and(|agent| agent.terminal.is_running() && !agent.has_conversation())
+    }
+
     /// Cuántos segundos lleva así.
     pub fn seconds(&self) -> u64 {
         self.since.elapsed().as_secs()
@@ -191,7 +197,9 @@ impl Session {
 
     pub fn title(&self) -> String {
         match &self.work {
-            Work::Agent(session) if session.title().is_empty() => t!("work.untitled").into_owned(),
+            Work::Agent(session) if session.title().is_empty() => {
+                session.provider().short_name().to_owned()
+            }
             Work::Agent(session) => session.title().to_owned(),
             Work::Shell(_) => t!("work.terminal").into_owned(),
             Work::Script(name, _) => name.clone(),
@@ -222,7 +230,7 @@ impl Session {
             (_, Activity::Open) => t!("work.state.open"),
             (_, Activity::Idle) => t!("work.state.idle"),
             (_, Activity::Working) => t!("work.state.working"),
-            (_, Activity::Waiting(Need::Permission)) => t!("work.state.permission"),
+            (_, Activity::Waiting(Need::Permission | Need::Trust)) => t!("work.state.permission"),
             (_, Activity::Waiting(Need::Question)) => t!("work.state.question"),
             (_, Activity::Waiting(Need::SignIn)) => t!("work.state.sign_in"),
             (_, Activity::Waiting(Need::Other)) => t!("work.state.other"),
@@ -231,6 +239,34 @@ impl Session {
             (_, Activity::Closed) => t!("work.state.closed"),
         };
         text.into_owned()
+    }
+
+    /// El estado con el nombre de su agente, como va en su fila.
+    pub fn named_state(&self) -> String {
+        match self.agent() {
+            Some(agent) => {
+                let name = agent.provider().name();
+                format!("{name}, {}", self.state().to_lowercase())
+            }
+            None => self.state(),
+        }
+    }
+
+    /// Dónde trabaja y con qué agente, como va en su cabecera.
+    pub fn named_place(&self) -> String {
+        match self.agent() {
+            Some(agent) => {
+                let agent = agent.provider().name();
+                t!("agent.in_place", agent = agent, place = self.place()).into_owned()
+            }
+            None => self.place(),
+        }
+    }
+
+    /// Reabrirlo abre una conversación nueva porque no se sabe cuál es la que está a la vista.
+    pub fn reopens_blank(&self) -> bool {
+        self.agent()
+            .is_some_and(|agent| !agent.has_conversation() && !agent.can_resume())
     }
 
     /// El repo, o que trabaja en todo.

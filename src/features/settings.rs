@@ -1,6 +1,7 @@
 //! Ajustes y «Borrar mis datos de este computador». Trabaja sobre una copia de lo guardado, y
 //! devuelve lo que pidió la persona.
 
+mod agents;
 mod notices;
 
 use eframe::egui::{
@@ -12,11 +13,12 @@ use rust_i18n::t;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
 use crate::features::welcome;
+use crate::services::agent::readiness::Statuses;
 use crate::services::github::{Connection, Failure, State};
 use crate::services::notices::Support;
 use crate::services::tools::Tools;
 use crate::services::update::Updater;
-use crate::ui::signin::{Outcome, SignIn};
+use crate::ui::signin::{AgentSignIn, Outcome, SignIn};
 use crate::ui::style;
 use crate::ui::theme::colors;
 use crate::ui::update_view::{self, Press};
@@ -29,6 +31,8 @@ pub struct Settings {
     /// Una copia: la guardada no cambia hasta «Guardar».
     pub preferences: Preferences,
     signin: Option<SignIn>,
+    /// Reemplaza el contenido mientras la persona inicia sesión en un agente.
+    agent_signin: Option<AgentSignIn>,
     confirming: bool,
     /// El botón al que vuelve el teclado al cerrar la confirmación.
     refocus: bool,
@@ -48,6 +52,7 @@ pub enum Request {
 pub struct Shown<'a> {
     pub tools: &'a Tools,
     pub connection: &'a mut Connection,
+    pub readiness: &'a mut Statuses,
     pub profile: &'a Profile,
     pub photo: Option<&'a TextureHandle>,
     pub updater: &'a Updater,
@@ -70,6 +75,7 @@ impl Settings {
             name: profile.name.clone(),
             preferences: preferences.clone(),
             signin: None,
+            agent_signin: None,
             confirming: false,
             refocus: false,
         }
@@ -78,6 +84,10 @@ impl Settings {
     pub fn show(&mut self, ctx: &Context, shown: Shown<'_>) -> Option<Request> {
         if self.confirming {
             return self.confirm(ctx);
+        }
+        if self.agent_signin.is_some() {
+            self.sign_in(ctx, shown);
+            return None;
         }
         let modal = style::modal(ctx, "ajustes", WIDTH, |ui| {
             ui.spacing_mut().interact_size.y = 34.0;
@@ -122,6 +132,10 @@ impl Settings {
             shown.profile,
             shown.photo,
         );
+        ui.add_space(6.0);
+        if let Some(provider) = agents::section(ui, shown.readiness, shown.tools) {
+            self.agent_signin = Some(AgentSignIn::start(ui.ctx(), shown.tools, provider));
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.label(style::strong(t!("language.label")));

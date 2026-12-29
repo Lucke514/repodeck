@@ -95,8 +95,17 @@ pub fn check_icon(ui: &mut Ui) {
 
 /// «Falta» o «falló», para poner antes de un texto.
 pub fn error_icon(ui: &mut Ui) {
+    cross(ui, colors().error);
+}
+
+/// «Falta algo para usarlo», para poner antes de un texto.
+pub fn caution_icon(ui: &mut Ui) {
+    cross(ui, colors().warn);
+}
+
+fn cross(ui: &mut Ui, color: Color32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
-    let stroke = Stroke::new(1.5, colors().error);
+    let stroke = Stroke::new(1.5, color);
     ui.painter().circle_stroke(rect.center(), 6.0, stroke);
     let arm = |x: f32, y: f32| -> Pos2 { rect.center() + vec2(x, y) };
     ui.painter()

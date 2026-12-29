@@ -210,6 +210,7 @@ impl Sending {
 
 /// Por qué no se le puede enviar ahora, con su marca.
 fn blocked(session: &Session) -> Option<(Icon, String)> {
+    let agent = session.agent().map_or("", |agent| agent.provider().name());
     let (icon, text) = match session.hold() {
         Some(Hold::Waiting) => {
             let text = match session.reported() {
@@ -221,7 +222,10 @@ fn blocked(session: &Session) -> Option<(Icon, String)> {
         }
         Some(Hold::Working) => (Icon::Working, t!("review.send.working")),
         Some(Hold::Unknown) => (Icon::Alert, t!("review.send.unknown")),
-        Some(Hold::Forgotten) => (Icon::Alert, t!("agent.forgotten")),
+        Some(Hold::Forgotten) => (Icon::Alert, t!("agent.forgotten", agent = agent)),
+        None if session.is_unwritable() => {
+            (Icon::Alert, t!("review.send.unreadable", agent = agent))
+        }
         None if session.would_erase() => (Icon::Alert, t!("review.send.typed")),
         None => return None,
     };
@@ -267,6 +271,9 @@ impl ChangesView {
             let found = sessions.iter().find(|session| {
                 let is_it = |agent: &Agent| {
                     agent.sent().any(|text| delivery.parcel.is_in(text))
+                        || agent
+                            .opening()
+                            .is_some_and(|text| delivery.parcel.is_in(text))
                         || delivery.times(session.id, agent) > 0
                 };
                 session.id >= from && session.agent().is_some_and(is_it)
@@ -284,7 +291,13 @@ impl ChangesView {
             }
             return;
         };
-        if delivery.times(session.id, agent) > delivery.received {
+        // Mientras se retoma, lo que se ve es lo de antes.
+        let is_open = !resuming.contains(&session.id) && !agent.is_reopening();
+        let has_begun = is_open
+            && agent
+                .begun()
+                .is_some_and(|text| delivery.parcel.is_in(text));
+        if has_begun || delivery.times(session.id, agent) > delivery.received {
             self.marks.comments.delivered(&delivery.parcel.sent);
             self.send.delivery = None;
             // Lo elegido a mano valía para este envío.
@@ -485,7 +498,7 @@ fn options(
             for session in sessions.iter().filter(|it| it.agent().is_some()) {
                 let target = Target::Agent(session.id);
                 let title = session.title();
-                let detail = format!("{}, {}", session.state(), session.place());
+                let detail = format!("{}, {}", session.named_state(), session.place());
                 let row = sidebar::Row {
                     icon: Some(session.icon()),
                     title: &title,

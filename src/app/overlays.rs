@@ -4,6 +4,7 @@ use eframe::egui::{self, Context, Key, KeyboardShortcut, Memory, Ui};
 use rust_i18n::t;
 
 use super::App;
+use crate::core::provider::Provider;
 use crate::features::action::{Action, Closing, NavAction};
 use crate::features::palette::{self, Palette};
 use crate::features::publish::creation::{Answer, Pending};
@@ -29,6 +30,7 @@ impl App {
     pub(super) fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
         self.bench.card = None;
         self.opener = opener.map(|button| (button, 0));
+        self.bench.readiness.check(ctx, &self.environment.tools);
         let settings = Settings::open(
             ctx,
             &self.environment.tools,
@@ -154,6 +156,7 @@ impl App {
         let shown = preferences_screen::Shown {
             tools: &self.environment.tools,
             connection: &mut self.connection,
+            readiness: &mut self.bench.readiness,
             profile: &self.profile,
             photo: self.photo.as_ref(),
             updater: &self.updater,
@@ -264,6 +267,11 @@ impl App {
         match request {
             Some(welcome::Request::Start) => {
                 self.welcome = None;
+                // Durante la bienvenida la persona pudo instalar un agente.
+                for provider in Provider::ALL {
+                    let tools = &self.environment.tools;
+                    self.bench.readiness.recheck(ui.ctx(), tools, provider);
+                }
                 ui.ctx().request_repaint();
             }
             Some(welcome::Request::PickFolder) => {

@@ -96,7 +96,7 @@ fn a_forbidden_use_is_found_and_a_comment_is_not() {
 }
 
 /// Una terminal de un workspace se abre con `Guard::spawn`, que le pone las reglas. Sin ellas solo
-/// la de iniciar sesión en GitHub, que no es de ninguno.
+/// las de iniciar sesión, que no son de ninguno.
 #[test]
 fn only_the_guard_and_the_sign_in_open_a_terminal_without_the_rules() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");

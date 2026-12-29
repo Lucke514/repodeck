@@ -1,0 +1,162 @@
+# Codex y Antigravity
+
+> Historial de la spec: [specs/in-progress/codex-antigravity](../specs/in-progress/codex-antigravity/)
+> Estado: activa
+> Última actualización: 2026-12-28
+
+## Qué hace
+
+Además de Claude Code, RepoDeck abre Codex y Antigravity en un repo o en todo el workspace. Cada uno es su programa
+sin modificar, en su terminal y con tu cuenta.
+
+Antigravity 1.6.4 se probó con una cuenta real: sus estados, los permisos de comandos, retomar, sus modelos y las
+variables con que se aplican las reglas de commits.
+
+| Agente | Comando | Versión |
+|---|---|---|
+| Claude Code | `claude` | [2.1.295 o posterior para ver su estado](pantalla-trabajo.md#lo-que-conviene-saber) |
+| Codex | `codex` | 0.180.0 o posterior |
+| Antigravity | `agy` | 1.6.4 o posterior |
+
+Un Codex o un Antigravity más antiguo se puede abrir igual, y RepoDeck dice qué versión hace falta. Si no acepta una
+opción que RepoDeck necesita, la sesión se corta y lo dice.
+
+Te basta con tener uno de los tres.
+
+## Elegir un agente
+
+**Nuevo agente** y el inicio de un workspace llegan con un agente recomendado, ya elegido, y el motivo. Nada se abre
+hasta que pulsas **Empezar**.
+
+Se recomienda, en este orden:
+
+1. el último que usaste en ese repo;
+2. el último que usaste en el workspace;
+3. si no hay ninguno de esos, el primero disponible: Claude Code, Codex y después Antigravity.
+
+El historial son las conversaciones guardadas, así que una que quitaste de la lista no cuenta. La recomendación se
+calcula en tu computador.
+
+- Uno sin instalar o sin sesión no se recomienda y no se puede elegir.
+- Uno que no se pudo comprobar se puede abrir, y solo se recomienda si no hay otro.
+- Si eliges otro, se mantiene aunque cambies de repo.
+- Si ninguno está listo, RepoDeck lo dice y ofrece **Abrir Ajustes**.
+
+## Ajustes de cada agente
+
+Se ofrece lo que cada programa acepta. Lo que no eliges queda como lo tengas en el programa. Al cambiar de agente, lo
+que habías elegido para el otro se borra.
+
+| Agente | Modelo | Esfuerzo | Permisos |
+|---|---|---|---|
+| Claude Code | Sí | Sí | Pregunta antes, Acepta ediciones, Planifica, Automático |
+| Codex | Los que entrega `codex debug models` | Los que acepta el modelo | Pregunta antes, Acepta ediciones, Automático |
+| Antigravity | Los que entrega `agy models` | Es parte del modelo. Aparte, solo si no eliges uno | Pregunta antes, Acepta ediciones, Planifica, Automático |
+
+Los permisos no significan lo mismo en los tres:
+
+| Permiso | En Codex | En Antigravity |
+|---|---|---|
+| Pregunta antes | Solo lee. Para cambiar archivos o hacer algo más, pide permiso | Puede editar archivos del repo sin preguntar. Pide permiso para los comandos |
+| Acepta ediciones | Edita y corre comandos dentro de la carpeta sin preguntar. Para salir de ella, pide permiso | Edita sin preguntar. Lo demás, según tus ajustes de Antigravity |
+| Planifica | No existe | Solo lee y propone un plan antes de cambiar algo |
+| Automático | Trabaja dentro de la carpeta, y Codex revisa solo cada permiso que pida | Necesita el entorno aislado de Antigravity. Si no está disponible, sigue pidiendo permiso |
+
+Nunca se ofrece el modo que actúa sin ningún permiso.
+
+## Qué ves de cada uno
+
+De Claude Code ves la conversación y la terminal. De Codex y Antigravity ves solo su terminal: ahí escribes, respondes
+sus permisos y sus preguntas. RepoDeck no lee sus conversaciones.
+
+La fila de cada agente dice lo que el programa informa, por ejemplo **Trabajando**, **Pide permiso**, **Terminó** o
+**Se cortó**. Si no informa nada, dice **Abierto**. Si Codex o Antigravity pide confiar en la carpeta, su fila queda esperando y
+respondes en la terminal.
+
+En el encabezado, Antigravity informa su modelo, esfuerzo, permisos y contexto usado. De Codex ves lo que elegiste
+al abrirlo, y con eso vuelve si lo reinicias, aunque después lo hayas cambiado en su terminal.
+
+A un Codex o Antigravity abierto no se le puede
+[enviar un fallo de verificación](verificaciones-agente.md#enviar-un-fallo-al-agente): copia la salida y pégala en su
+terminal.
+
+## Retomar
+
+Cada conversación guardada dice de qué agente es, y **Retomar** la abre con ese mismo, aunque el recomendado sea otro.
+Las guardadas antes de esta función son de Claude Code.
+
+- La conversación se guarda cuando ya tiene algo y el programa informó cuál es.
+- Codex se retoma en la carpeta actual del repo, sin preguntar cuál usar.
+- Si abres una conversación anterior dentro de Codex con `/resume`, RepoDeck no la guarda.
+- Si el agente ya no la tiene, lo dice y ofrece empezar una nueva con él.
+
+## Comprobar e iniciar sesión
+
+**Ajustes**, en la sección **Agentes**, muestra cómo está cada uno:
+
+| Dice | Qué ofrece |
+|---|---|
+| Comprobando | Nada, espera un momento |
+| Listo | Nada |
+| No está instalado | **Cómo instalarlo** |
+| Sin sesión | **Iniciar sesión** |
+| No se pudo comprobar, con el motivo | **Volver a revisar** |
+| Tienes una versión y hace falta otra | **Cómo actualizarlo** |
+
+**Iniciar sesión** corre `claude auth login`, `codex login` o `agy login` en una terminal. Al cerrarla, con
+**Volver a Ajustes** o Escape, se comprueba de nuevo. También se comprueba al abrir Ajustes y al volver a la ventana
+con Ajustes abierto.
+
+Para saber si hay sesión, RepoDeck corre `claude auth status`, `codex login status` o `agy login --status` y solo mira
+el código de salida. Lo que escriben esos comandos no se guarda ni se muestra, y RepoDeck no guarda tu cuenta.
+
+Antigravity además manda el correo de la cuenta en los datos de su línea de estado. RepoDeck los recibe para saber cuál
+es la conversación, guarda solo los [campos que usa](arquitectura.md#codex-y-antigravity) y el correo no queda en
+ningún archivo suyo. Si tienes tu propia línea de estado, sigue recibiendo los datos completos.
+
+## Reglas de commits
+
+Las [reglas de commits](reglas-commits.md) rigen en los tres. Para que sea así, Codex se abre con `--no-daemon` y
+Antigravity con `--no-server`: un servidor compartido correría los comandos sin las reglas.
+
+### Un límite en Codex
+
+Si en la configuración de Codex definiste `include_only` en `shell_environment_policy`, Codex puede quitar las
+variables con que RepoDeck aplica las reglas. Git sigue funcionando, pero **las reglas no rigen en sus commits**.
+
+Para revisarlo:
+
+1. Abre la configuración de Codex, por lo general `~/.codex/config.toml`.
+2. Busca `include_only` dentro de `shell_environment_policy`.
+3. Si está, quítalo y abre un Codex nuevo desde RepoDeck.
+
+Para comprobarlo, en un workspace con reglas pídele a ese Codex que corra
+`git config --get-regexp '^hook\.repodeck-'`. Si no muestra nada, las reglas no le llegan.
+
+El filtro que quita las variables con `KEY` en el nombre (`ignore_default_excludes = false`) no afecta: RepoDeck las
+define de nuevo solo para esa sesión.
+
+## Lo que no reciben
+
+Codex y Antigravity no reciben el `CLAUDE.md` del workspace: cada uno lee sus propias instrucciones, como `AGENTS.md`.
+**Nuevo agente** lo avisa si el workspace tiene `CLAUDE.md`. Tampoco reciben las skills, los subagentes, los permisos
+ni [los ajustes que el workspace entrega a cada repo](../README.md#qué-llega-a-cada-repo).
+
+## Lo que sigue siendo solo de Claude Code
+
+- La vista de conversación y responder permisos desde RepoDeck.
+- El asistente de [Configurar](configurar.md), y todo lo que configura en `.claude/`.
+- **Abrir con Claude**, **Resolver con Claude**, **Seguir con Claude** y los demás botones que piden algo a Claude.
+
+Sin Claude Code instalado, esos botones lo dicen y enlazan a su instalación.
+
+## Qué queda guardado
+
+Las conversaciones de Codex y Antigravity se guardan en los datos de la app, bajo una clave aparte
+(`agent_conversations`). Las de Claude Code siguen donde estaban. Así, si vuelves a una versión anterior de RepoDeck, no
+pierdes las de Claude Code, y las demás vuelven al actualizar. Lo que se guarda de cada una está en
+[Pantalla de trabajo](pantalla-trabajo.md#qué-queda-guardado).
+
+## Cómo funciona por dentro
+
+Está en [Arquitectura](arquitectura.md#codex-y-antigravity).

@@ -15,17 +15,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
+use comun::agentes::{install, saved};
 use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
 use comun::reglas::real_git;
 use comun::taller::Setup;
-use comun::{app_with, click, expect, git, has, on_screen, origin, start_agent, wait};
+use comun::{
+    app_with, claude_row, click, expect, git, has, on_screen, origin, reach, start_agent, wait,
+};
 use eframe::egui::{self, Context};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::checks::{self, Check, Checks, Mistake};
 use repodeck::core::profile::Profile;
+use repodeck::core::provider::Provider;
 use repodeck::core::rules::file as rules;
 use repodeck::features::verification::{Summary, Verification};
 use repodeck::services::accepted_checks::{AcceptedChecks, State, Unknown};
@@ -1024,7 +1028,7 @@ fn aceptar_se_borra_con_borrar_mis_datos() {
     environment.guard = guard::Guard::new("repodeck", &data, None);
     let mut app = app_with(&saved, None, [1280.0, 1000.0], environment);
     click(&mut app, "Ajustes de Ana");
-    click(&mut app, "Borrar mis datos de este computador");
+    reach(&mut app, "Borrar mis datos de este computador");
     click(&mut app, "Borrar mis datos");
     assert!(wait(|| {
         app.step();
@@ -1063,7 +1067,10 @@ impl Agents {
     }
 
     fn row(&mut self, title: &str, state: &str, place: &str) {
-        expect(&mut self.harness, &format!("{title}. {state}, {place}"));
+        expect(
+            &mut self.harness,
+            &claude_row(title, &format!("{state}, {place}")),
+        );
     }
 
     fn verification(&mut self) -> &mut Verification {
@@ -1100,7 +1107,7 @@ impl Agents {
         // Se espera la fila nueva: que falte la de antes no dice que haya cambiado. Después del
         // estado va dónde trabaja o, si hay algo que contar, eso.
         let rows = ["Sin actividad", "Terminó", "Se cortó", "Se cerró"].map(|state| {
-            let row = format!("{title}. {state}");
+            let row = claude_row(title, state);
             [format!("{row}, {}", place(folder)), format!("{row} · ")]
         });
         let harness = &mut self.harness;
@@ -1326,7 +1333,10 @@ fn agente_dos_comparten_una_corrida() {
     fs::remove_file(ws.root.join("seguir")).unwrap();
 
     // Y si es el único que lo cambió, también desde otro repo.
-    click(&mut ws.harness, "Moneda. Se cortó · Verificado");
+    click(
+        &mut ws.harness,
+        "Moneda. Claude Code, se cortó · Verificado",
+    );
     ws.setup.order("api", "sale 0");
     close_ended(&mut ws.harness);
     fs::remove_file(ws.root.join("pids")).unwrap();
@@ -2156,4 +2166,36 @@ fn agente_con_un_comando_que_se_pasa_del_tiempo_falla_y_no_deja_procesos() {
     click(&mut ws.harness, "Todos los agentes");
     click(&mut ws.harness, "Ver resultados, Moneda");
     expect(&mut ws.harness, "Falló: pasó de 10 minutos y se detuvo.");
+}
+
+/// De su terminal no se sabe qué hay escrito: no se le envía, y el motivo no afirma que haya algo.
+#[test]
+fn agente_sin_conversacion_dice_por_que_no_se_le_envia() {
+    let tests = [check("Pruebas", "exit 1")];
+    let mut ws = Agents::new(&["api"], &[("api", &tests)]);
+    install(&ws.setup);
+    let conversation = saved(&ws.root, Provider::Codex, "es");
+    ws.harness = ws.setup.open_with(&conversation, &ws.root);
+    click(&mut ws.harness, "Retomar");
+    expect(
+        &mut ws.harness,
+        "Moneda en los pedidos. Codex, sin actividad, api",
+    );
+    ws.setup.order("api", "trabaja");
+    expect(
+        &mut ws.harness,
+        "Moneda en los pedidos. Codex, trabajando, api",
+    );
+    ws.until("la huella inicial", |it| !it.is_looking());
+    ws.write("api/a", "uno");
+    ws.setup.order("api", "termina");
+    click(&mut ws.harness, "Ver resultados");
+    expect(
+        &mut ws.harness,
+        "A Codex no se le puede enviar desde aquí mientras está abierto: copia la salida y pégala en su terminal.",
+    );
+    assert!(!has(
+        &ws.harness,
+        "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviarle el fallo."
+    ));
 }

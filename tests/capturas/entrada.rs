@@ -4,9 +4,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use egui_kittest::kittest::Queryable;
+
 use super::comun::github::Computer;
 use super::comun::inicio::{fake_claude, workspace};
-use egui_kittest::kittest::Queryable;
 
 use super::comun::{Saved, click, expect, git};
 use super::{BRANCH, Screen, ana, open, shot, usual};
@@ -64,10 +65,9 @@ fn welcome_without_github() {
 fn welcome_missing_a_program() {
     let _theme = usual();
     let computer = Computer::signed_in();
-    computer.install("claude", false);
+    computer.install("gh", false);
     let mut screen = welcome(&computer, "~/workspaces");
-    expect(&mut screen, "Hola, Ana Rojas");
-    shot(&mut screen, "BienvenidaFalta", "Falta Claude Code.");
+    shot(&mut screen, "BienvenidaFalta", "Falta GitHub CLI.");
 }
 
 #[test]
@@ -179,4 +179,24 @@ fn settings_over_the_work_screen() {
     click(&mut screen, "@ana");
     click(&mut screen, "Ajustes");
     shot(&mut screen, "AjustesTrabajo", "@ana en GitHub");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn settings_agents() {
+    let _theme = usual();
+    let computer = Computer::signed_in();
+    computer.program(
+        "agy",
+        "case \"$*\" in --version) echo 1.6.4 ;; 'login --status') exit 1 ;; \
+         login) echo 'Select login method:'; read -r _ ;; esac",
+    );
+    let saved = saved_with(&recents());
+    let mut screen = open(&saved, None, computer.environment());
+    click(&mut screen, "Ajustes de Ana Rojas");
+    expect(&mut screen, "No está instalado");
+    expect(&mut screen, "Sin sesión");
+    shot(&mut screen, "AgentesAjustes", "@ana en GitHub");
+    click(&mut screen, "Iniciar sesión: Antigravity");
+    shot(&mut screen, "AgentesAjustesEstados", "Volver a Ajustes");
 }

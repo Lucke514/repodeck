@@ -44,8 +44,8 @@ pub(super) struct Link {
 pub(super) struct Opened {
     pub link: Link,
     pub terminal: Terminal,
-    /// El de la conversación.
-    pub id: String,
+    /// El de la conversación, si ya se sabe al abrirlo.
+    pub id: Option<String>,
     /// Algo no se pudo preparar.
     pub warning: Option<String>,
 }
@@ -70,7 +70,7 @@ impl Link {
         if let Some(setting) = dialogue.setting(&EVENTS) {
             settings.insert("hooks".into(), setting);
         }
-        let status_line = hooks::random().and_then(|name| StatusLine::new(&name)).ok();
+        let status_line = StatusLine::new().ok();
         if let Some(line) = &status_line {
             let personal = claude_settings::personal_dir();
             let own = status_line::own(&place.cwd, personal.as_deref());
@@ -117,7 +117,7 @@ impl Link {
                 looked_at: Instant::now(),
             },
             terminal,
-            id,
+            id: Some(id),
             warning: launch.warning,
         })
     }

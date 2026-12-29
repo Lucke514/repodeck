@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use eframe::egui;
 use egui_kittest::kittest::Queryable;
+use repodeck::core::provider::Provider;
 use repodeck::core::workspace::Workspace;
 use repodeck::services::notices::Support;
 
+use super::comun::agentes::{install, saved};
 use super::comun::reglas::real_git;
 use super::comun::repos::Remote;
 use super::comun::taller::{Setup, asks, sample, talk};
@@ -104,7 +106,11 @@ fn two_workspaces_at_once() {
     setup.order("catalogo", "trabaja");
     click(&mut screen, "Ver dos a la vez");
     click(&mut screen, "Moneda en los pedidos. mi-workspace, api");
-    shot(&mut screen, "TallerDividido", "tienda, catalogo");
+    shot(
+        &mut screen,
+        "TallerDividido",
+        "tienda, Claude Code en catalogo",
+    );
 }
 
 #[test]
@@ -231,7 +237,10 @@ fn commits_that_break_the_rules() {
     // Lo que el otro agente haga desde ahora ya no es a la vez que esos commits.
     std::thread::sleep(Duration::from_millis(1100));
 
-    click(&mut screen, "Moneda en los pedidos. Sin actividad, api");
+    click(
+        &mut screen,
+        "Moneda en los pedidos. Claude Code, sin actividad, api",
+    );
     setup.order("api", DATA);
     talk(&setup, &sample(&design.root));
     setup.order("api", "permiso");
@@ -283,6 +292,23 @@ fn the_agent_header_in_the_smallest_window() {
     both(&mut screen, "TallerNoBorra", "sigue con web");
 }
 
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn choosing_the_agent() {
+    let _theme = usual();
+    let setup = Setup::new();
+    install(&setup);
+    let design = design(&setup);
+    fs::write(design.root.join("CLAUDE.md"), "reglas").unwrap();
+    let saved = saved(&design.root, Provider::Codex, "es");
+    let environment = setup.computer.environment();
+    let mut screen = open(&saved, Some(design.root), environment);
+    let workspace = "Recomendamos Codex: es el último que usaste en este workspace.";
+    shot(&mut screen, "AgentesInicio", workspace);
+    click(&mut screen, "Nuevo agente");
+    shot(&mut screen, "AgentesNuevo", "Codex, Recomendado");
+}
+
 /// Tres agentes que esperan, en `tienda` y en `mi-workspace`, con `plataforma` también abierto.
 /// Queda a la vista el que pide permiso.
 fn three_waiting(setup: &Setup) -> Screen {
@@ -321,8 +347,11 @@ fn three_waiting(setup: &Setup) -> Screen {
     setup.order("landing", "pregunta");
     expect(&mut screen, "mi-workspace, 1 agente te espera");
     click_part(&mut screen, "web. feature/moneda");
-    click(&mut screen, "Pruebas de pago. Trabajando, web");
-    click(&mut screen, "Moneda en los pedidos. Sin actividad, api");
+    click(&mut screen, "Pruebas de pago. Claude Code, trabajando, web");
+    click(
+        &mut screen,
+        "Moneda en los pedidos. Claude Code, sin actividad, api",
+    );
     setup.order("api", DATA);
     talk(setup, &sample(&design.root));
     setup.order("api", "permiso");

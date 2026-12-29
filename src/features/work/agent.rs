@@ -6,14 +6,18 @@ use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWr
 use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
-use crate::services::agent::{Activity, Session as AgentSession};
+use crate::services::agent::readiness::{Readiness, Statuses, dotted};
+use crate::services::agent::{Activity, Catalogs, Session as AgentSession};
+use crate::services::tools::Tool;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
 /// Cómo se está mirando.
 pub struct Look<'a> {
+    pub readiness: &'a Statuses,
     /// En falso si hay una ventana encima.
     pub interactive: bool,
     /// Es una de las dos mitades.
@@ -34,26 +38,37 @@ pub fn keyboard(id: u64) -> Id {
     Id::unique(("terminal", id))
 }
 
-pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mut Vec<Action>) {
+pub fn show(
+    ui: &mut Ui,
+    desk: &mut Desk,
+    id: u64,
+    catalogs: &Catalogs,
+    look: &Look<'_>,
+    actions: &mut Vec<Action>,
+) {
     let Some(session) = desk.session(id) else {
         return;
     };
     let branch = session.repo.as_deref().and_then(|repo| desk.branch(repo));
     let branch = branch.map(ToString::to_string);
     let place = match &branch {
-        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.place()),
-        Some(branch) => t!("agent.place", place = session.place(), branch = branch).into_owned(),
-        None => session.place(),
+        _ if look.is_half => format!("{}, {}", desk.workspace.name(), session.named_place()),
+        Some(branch) => {
+            let place = session.named_place();
+            t!("agent.place", place = place, branch = branch).into_owned()
+        }
+        None => session.named_place(),
     };
     let Some(session) = desk.sessions.iter_mut().find(|session| session.id == id) else {
         return;
     };
     let icon = check_results::icon(&desk.checks, session);
-    header(ui, (session, icon), &place, look, actions);
+    header(ui, (session, icon), (&place, catalogs), look, actions);
     check_results::banner(ui, &desk.checks, session, actions);
     ended(ui, session, actions);
     conversation::demand(ui, session, look.is_half);
-    if session.agent().is_some() && !session.chat.shows_terminal(look.is_half) {
+    let has_conversation = session.agent().is_some_and(AgentSession::has_conversation);
+    if has_conversation && !session.chat.shows_terminal(look.is_half) {
         let scene = conversation::Scene {
             keyboard: keyboard(id),
             interactive: look.interactive,
@@ -73,7 +88,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, id: u64, look: &Look<'_>, actions: &mu
 fn header(
     ui: &mut Ui,
     (session, icon): (&mut Session, Icon),
-    place: &str,
+    (place, catalogs): (&str, &Catalogs),
     look: &Look<'_>,
     actions: &mut Vec<Action>,
 ) {
@@ -103,9 +118,13 @@ fn header(
                 });
             });
         });
-        let (id, chat) = (session.id, &mut session.chat);
+        let (id, activity) = (session.id, session.reported());
+        let chat = &mut session.chat;
         if let super::Work::Agent(agent) = &session.work {
-            facts(ui, id, agent, chat, look.is_half, actions);
+            facts(ui, (id, agent), catalogs, chat, look.is_half, actions);
+            if activity == Activity::Open && agent.terminal.is_running() {
+                old_version(ui, agent, look.readiness);
+            }
         }
     });
 }
@@ -157,8 +176,8 @@ fn pair(ui: &mut Ui, others: &[Other], actions: &mut Vec<Action>) {
 /// El modelo, el esfuerzo, los permisos y el contexto usado.
 fn facts(
     ui: &mut Ui,
-    id: u64,
-    agent: &AgentSession,
+    (id, agent): (u64, &AgentSession),
+    catalogs: &Catalogs,
     chat: &mut conversation::Chat,
     is_half: bool,
     actions: &mut Vec<Action>,
@@ -168,12 +187,14 @@ fn facts(
     let unknown = || t!("settings.unknown").into_owned();
     let model = match &agent.facts().model {
         Some(model) => model.name.clone(),
-        None => current
-            .model
-            .as_deref()
-            .map_or_else(unknown, |id| settings::model(agent.provider(), id)),
+        None => current.model.as_deref().map_or_else(unknown, |id| {
+            let provider = agent.provider();
+            settings::model(provider, catalogs.of(provider), id)
+        }),
     };
     let running = agent.terminal.is_running();
+    // El nombre del modelo de Antigravity ya dice el esfuerzo.
+    let is_in_model = agent.provider() == Provider::Antigravity && current.model.is_some();
     let effort = current.effort.map(settings::effort);
     let mode = current.mode.map(settings::mode);
     if is_half {
@@ -194,11 +215,18 @@ fn facts(
         notes(ui, id, agent, actions);
         return;
     }
-    let settings = [
-        (t!("settings.model"), model),
-        (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
-        (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
-    ];
+    let effort = (!is_in_model).then(|| {
+        let effort = effort.unwrap_or_else(unknown);
+        (t!("settings.effort_title"), effort)
+    });
+    let settings: Vec<_> = [
+        Some((t!("settings.model"), model)),
+        effort,
+        Some((t!("settings.mode_title"), mode.unwrap_or_else(unknown))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let used = agent.facts().context;
     let mut row = |ui: &mut Ui, settings: &[(Cow<'_, str>, String)]| {
         for (name, value) in settings {
@@ -212,17 +240,23 @@ fn facts(
         if let Some(used) = used {
             context(ui, used);
         }
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            conversation::views(ui, chat);
-        });
+        if agent.has_conversation() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                conversation::views(ui, chat);
+            });
+        }
     };
     let gap = ui.spacing().item_spacing.x;
-    let widths = settings
-        .each_ref()
-        .map(|(name, value)| style::selector_widths(ui, name, value));
+    let widths: Vec<_> = settings
+        .iter()
+        .map(|(name, value)| style::selector_widths(ui, name, value))
+        .collect();
     let whole: f32 = widths.iter().map(|[whole, _]| whole + gap).sum();
     let context = used.map_or(0.0, |used| context_width(ui, used) + gap);
-    let tail = context + conversation::views_width(ui);
+    let views = agent
+        .has_conversation()
+        .then(|| conversation::views_width(ui));
+    let tail = context + views.unwrap_or_default();
     let room = ui.available_width();
     if whole + tail <= room {
         line(ui, |ui| {
@@ -276,17 +310,46 @@ fn line(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
 fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) {
     if agent.pending().is_some() {
         ui.horizontal(|ui| {
-            ui.label(t!("agent.pending"));
+            let name = agent.provider().short_name();
+            ui.label(t!("agent.pending", agent = name));
             if style::quiet(ui, t!("agent.cancel_change")).clicked() {
                 actions.push(Action::Agent(AgentAction::CancelChange(id)));
             }
         });
     } else if agent.is_unmet() {
-        ui.colored_label(colors().warn, t!("agent.unmet"));
+        let name = agent.provider().name();
+        ui.colored_label(colors().warn, t!("agent.unmet", agent = name));
     }
     if let Some(warning) = &agent.warning {
         ui.colored_label(colors().error, warning);
     }
+}
+
+/// Una versión antigua no informa su estado: se dice cuál hace falta.
+fn old_version(ui: &mut Ui, agent: &AgentSession, readiness: &Statuses) {
+    let provider = agent.provider();
+    let Some(Readiness::Outdated { found, needed }) = readiness.of(provider) else {
+        return;
+    };
+    let (name, found, needed) = (provider.name(), dotted(found), dotted(needed));
+    let text = t!(
+        "readiness.silent",
+        agent = name,
+        found = found,
+        needed = needed
+    );
+    let update = t!("readiness.update");
+    let room = style::width_of(ui, &[&update]);
+    let content = |ui: &mut Ui| {
+        let text = RichText::new(text).color(colors().warn);
+        ui.add(egui::Label::new(text).wrap());
+    };
+    style::entry(ui, room, content, |ui| {
+        if style::secondary(ui, update.clone()).clicked() {
+            let url = Tool::Agent(provider).install_url();
+            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+    });
 }
 
 /// El ancho de la barra del contexto usado.
@@ -324,13 +387,18 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         _ => t!("agent.was_closed"),
     };
     let detail = if forgotten {
-        t!("agent.forgotten").into_owned()
+        let name = agent.provider().name();
+        let mut text = t!("agent.forgotten", agent = name).into_owned();
+        if session.repo.is_some() {
+            text = format!("{text} {}", t!("agent.start_new_with", agent = name));
+        }
+        text
     } else {
         let reason = (activity == Activity::Cut)
             .then(|| agent.reason())
             .flatten();
         let saved = agent
-            .has_talked()
+            .can_resume()
             .then(|| t!("agent.is_saved").into_owned());
         let reason = reason.map(|text| match text.ends_with(['.', '!', '?', '…']) {
             true => text,
@@ -345,11 +413,16 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
     let id = Id::unique(("cortada", session.id));
     egui::Panel::bottom(id).frame(frame).show(ui, |ui| {
         let id = session.id;
-        let can_resume = agent.has_talked() && !forgotten;
+        let can_resume = agent.can_resume() && !forgotten;
+        let forgettable = agent.id().filter(|_| forgotten);
+        let start_over = match forgotten {
+            true => t!("agent.start_new"),
+            false => t!("agent.start_over"),
+        };
         let names = [
             can_resume.then(|| t!("agent.resume")),
-            Some(t!("agent.start_over")),
-            forgotten.then(|| t!("agent.forget")),
+            Some(start_over.clone()),
+            forgettable.map(|_| t!("agent.forget")),
             Some(t!("work.close")),
         ];
         let shown: Vec<_> = names.iter().flatten().map(|name| &**name).collect();
@@ -368,13 +441,15 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
             if style::secondary(ui, t!("work.close")).clicked() {
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            if forgotten && style::secondary(ui, t!("agent.forget")).clicked() {
+            if let Some(conversation) = forgettable
+                && style::secondary(ui, t!("agent.forget")).clicked()
+            {
                 actions.push(Action::Agent(AgentAction::ForgetConversation(
-                    agent.id().to_owned(),
+                    conversation.to_owned(),
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            if style::secondary(ui, t!("agent.start_over")).clicked() {
+            if style::secondary(ui, start_over.clone()).clicked() {
                 actions.push(Action::Agent(AgentAction::StartOver(id)));
             }
             if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {

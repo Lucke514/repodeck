@@ -6,6 +6,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 use eframe::egui::{MissingGlyphPolicy, accesskit::Role};
 use egui_kittest::Harness;
@@ -13,6 +14,7 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::{App, Environment};
 use repodeck::core::workspace::Workspace;
 use repodeck::services::storage;
+use repodeck::services::tools::Tools;
 use tempfile::TempDir;
 
 use comun::studio::FAKE_CLAUDE;
@@ -297,4 +299,65 @@ fn what_cannot_be_saved_before_the_session_is_shown() {
     click(&mut case.screen, "Guardar y cerrar");
     expect(&mut case.screen, "CLAUDE.md cambió mientras lo editabas");
     assert_eq!(case.read("CLAUDE.md"), "otra\n");
+}
+
+#[test]
+fn sin_claude_el_asistente_lo_dice_y_no_abre_nada() {
+    let home = home();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("mi-workspace");
+    fs::create_dir(&root).unwrap();
+    Workspace::create(&root).unwrap();
+    // Un shell que solo encuentra Codex, aunque este computador tenga otros agentes.
+    let program = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        fs::write(&path, format!("#!/bin/sh\n{text}\n")).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    };
+    program("codex", "exit 0");
+    let path = format!("PATH={}:/usr/bin:/bin", dir.path().display());
+    let shell = program(
+        "bash",
+        &format!("{path}; export PATH; shift 2; exec /bin/sh \"$@\""),
+    );
+    let environment = Environment {
+        tools: Tools::new(shell, Duration::from_secs(20)),
+        ..Environment::default()
+    };
+    let saved = Saved::with_language("es");
+    let size = [1280.0, 800.0];
+    let mut screen = comun::app_with(&saved, Some(root), size, environment);
+    // Ya se sabe qué hay instalado.
+    assert!(wait(|| {
+        screen.step();
+        screen
+            .query_by_label_contains("Claude Code y Antigravity")
+            .is_some()
+    }));
+    click(&mut screen, "Configurar");
+    click(&mut screen, "Skills");
+    click(&mut screen, "Crear con Claude");
+    let field = "¿Qué quieres enseñarle a Claude?";
+    let role = Role::MultilineTextInput;
+    screen.get_by_role_and_label(role, field).focus();
+    screen.run_steps(2);
+    screen
+        .get_by_role_and_label(role, field)
+        .type_text("una skill");
+    screen.run_steps(2);
+    click(&mut screen, "Conversar con Claude");
+    expect(&mut screen, "Esto funciona con Claude Code");
+    expect(
+        &mut screen,
+        "El asistente de Configurar usa Claude Code, y no está instalado. Lo demás funciona \
+         con el agente que tienes.",
+    );
+    click(&mut screen, "Volver");
+    assert!(!has(&screen, "Esto funciona con Claude Code"));
+    // Lo escrito sigue ahí, y no se abrió ni falló nada.
+    let value = screen.get_by_role_and_label(role, field).value();
+    assert_eq!(value.as_deref(), Some("una skill"));
+    assert!(!has(&screen, "Claude se cerró"));
+    assert!(!home.join(dir.path().file_name().unwrap()).exists());
 }

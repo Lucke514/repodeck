@@ -46,7 +46,7 @@ pub fn fake_claude(computer: &Computer) -> PathBuf {
     computer.program(
         "claude",
         &format!(
-            "printf '%s\\n' \"$@\" > {}; printf '\\033]7501;state=working:app=claude-code\\033\\\\'; \
+            "case \"$1\" in --version|auth) exit 0 ;; esac; printf '%s\\n' \"$@\" > {}; printf '\\033]7501;state=working:app=claude-code\\033\\\\'; \
              sleep 30",
             args.display()
         ),

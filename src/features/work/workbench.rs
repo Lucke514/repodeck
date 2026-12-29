@@ -24,7 +24,8 @@ use crate::features::action::{
 };
 use crate::features::panel::{Panel, Section};
 use crate::features::specs::SpecsView;
-use crate::services::agent::{Options, Place, Session as AgentSession, Start};
+use crate::services::agent::readiness::{Readiness, Statuses};
+use crate::services::agent::{Catalogs, Options, Place, Session as AgentSession, Start};
 use crate::services::environment::Environment;
 use crate::services::guard::Guard;
 use crate::services::terminal::Command;
@@ -68,6 +69,10 @@ pub struct Workbench {
     pub dialog: Option<Dialog>,
     /// La tarjeta del perfil, si está abierta.
     pub card: Option<Card>,
+    /// Los modelos de cada agente.
+    pub catalogs: Catalogs,
+    /// Si cada agente se puede usar.
+    pub readiness: Statuses,
     /// La bandeja de los que esperan, si está abierta.
     pub tray: Option<Tray>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
@@ -116,6 +121,12 @@ impl Workbench {
 
     fn agent_mut(&mut self, id: u64) -> Option<&mut AgentSession> {
         self.session(id)?.agent_mut()
+    }
+
+    /// Si se ve el inicio de un workspace.
+    pub fn shows_start(&self) -> bool {
+        let desk = self.front().and_then(|front| self.desks.get(front));
+        !self.screen.is_overview() && desk.is_some_and(|desk| matches!(desk.view, View::Start))
     }
 
     /// Muestra un workspace en su pestaña, o va a la que ya tiene.
@@ -188,7 +199,7 @@ impl Workbench {
         let mut sessions = self.desks.iter().flat_map(|desk| &desk.sessions);
         let open = |session: &&Session| {
             let agent = session.agent();
-            agent.is_some_and(|agent| agent.id() == id && agent.terminal.is_running())
+            agent.is_some_and(|agent| agent.id() == Some(id) && agent.terminal.is_running())
         };
         sessions.find(open).map(|session| session.id)
     }
@@ -476,6 +487,7 @@ impl Workbench {
             if let Some(parcel) = desk.changes.parcel() {
                 let form = Form::with_comments(desk, parcel);
                 self.dialog = Some(Dialog::New(form));
+                self.readiness.check(ctx, &environment.tools);
             }
             return;
         };
@@ -581,6 +593,29 @@ impl Workbench {
         }
     }
 
+    /// Si la acción abre Claude Code y se sabe que no está instalado. Con cualquier otro estado,
+    /// también mientras se comprueba, se intenta abrir.
+    fn lacks_claude(&self, action: &AgentAction) -> bool {
+        let is_claude = |id| {
+            let mut desks = self.desks.iter();
+            let session = desks.find_map(|desk| desk.session(id));
+            let agent = session.and_then(Session::agent);
+            agent.is_some_and(|agent| agent.provider() == Provider::Claude)
+        };
+        let wants_claude = match action {
+            AgentAction::StartAgent { provider, .. } => *provider == Provider::Claude,
+            AgentAction::Assistant => true,
+            AgentAction::Resume(id)
+            | AgentAction::ResumeWith(id, _)
+            | AgentAction::StartOver(id) => is_claude(*id),
+            _ => false,
+        };
+        // Ir a una conversación ya abierta no abre nada.
+        wants_claude
+            && self.readiness.of(Provider::Claude) == Some(Readiness::Missing)
+            && self.opens(action).is_some()
+    }
+
     /// Lo que se hace con un agente, una terminal o una conversación. Con reglas, lo que abre algo
     /// espera antes a saber si el Git que hay las hace cumplir.
     pub fn agent(
@@ -590,6 +625,13 @@ impl Workbench {
         conversations: &mut Conversations,
         action: AgentAction,
     ) {
+        if self.lacks_claude(&action) {
+            let assistant = matches!(action, AgentAction::Assistant);
+            self.dialog = Some(Dialog::NeedsClaude { assistant });
+            // Pudo instalarse desde la última vez: la ventana se cierra sola.
+            self.readiness.check(ctx, &environment.tools);
+            return;
+        }
         if let Some((root, cwd)) = self.opens(&action)
             && environment.guard.has_rules(&root)
         {
@@ -660,6 +702,8 @@ impl Workbench {
                 // Desde la vista de todos puede no haber uno a la vista.
                 let first = (!self.desks.is_empty()).then_some(0);
                 self.screen.set_front(self.front().or(first));
+                self.readiness.check(ctx, tools);
+                self.catalogs.retry();
                 if let Some(desk) = self.desk() {
                     let form = Form::new(desk, repo);
                     self.dialog = Some(Dialog::New(form));
@@ -693,6 +737,9 @@ impl Workbench {
             AgentAction::AskSettings(id) => {
                 if let Some(agent) = self.agent_mut(id) {
                     let options = agent.pending().cloned().unwrap_or(agent.current());
+                    let provider = agent.provider();
+                    self.catalogs.retry();
+                    self.catalogs.load(ctx, tools, provider);
                     self.dialog = Some(Dialog::Settings { id, options });
                 }
             }
@@ -809,6 +856,8 @@ impl Workbench {
         self.screen = Screen::Home;
         self.aside = None;
         self.card = None;
+        // «Nuevo agente» puede estar esperando detrás de Ajustes, con su pedido.
+        self.dialog = None;
         self.error = None;
         self.checking.clear();
         self.seen = LastSeen::default();
@@ -816,6 +865,8 @@ impl Workbench {
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
     pub fn poll(&mut self, ctx: &Context, tools: &Tools) -> bool {
+        self.catalogs.poll();
+        self.readiness.poll(ctx, tools);
         let visible = self.visible();
         let mut tool_failed = false;
         for desk in &mut self.desks {
@@ -846,10 +897,18 @@ impl Workbench {
     /// El pedido que el agente no recibió queda copiado, para pegarlo.
     pub fn copy_refused_drafts(&mut self, ctx: &Context) {
         for desk in &mut self.desks {
-            let mut agents = desk.sessions.iter_mut().filter_map(Session::agent_mut);
-            if let Some(prompt) = agents.find_map(AgentSession::take_refused_draft) {
+            let agents = desk.sessions.iter_mut().filter_map(Session::agent_mut);
+            let mut refused = agents.filter_map(|agent| {
+                let prompt = agent.take_refused_draft()?;
+                Some((agent.provider(), prompt))
+            });
+            if let Some((provider, prompt)) = refused.next() {
                 ctx.copy_text(prompt);
-                desk.error = Some(t!("agent.prompt_copied").into_owned());
+                let text = match provider {
+                    Provider::Claude => t!("agent.prompt_copied"),
+                    _ => t!("agent.prompt_unsupported", agent = provider.name()),
+                };
+                desk.error = Some(text.into_owned());
             }
         }
     }
@@ -867,9 +926,16 @@ impl Workbench {
                 let Some(agent) = session.agent() else {
                     continue;
                 };
-                let seen = (agent.id().to_owned(), agent.title().to_owned());
-                if !agent.has_talked() || seen.1.is_empty() || session.noted.as_ref() == Some(&seen)
-                {
+                let Some(id) = agent.id().filter(|_| agent.can_resume()) else {
+                    continue;
+                };
+                let title = match (agent.title(), agent.provider()) {
+                    // Sin pedido pueden no dar título nunca: se guardan con el nombre del agente.
+                    ("", provider @ (Provider::Codex | Provider::Antigravity)) => provider.name(),
+                    (title, _) => title,
+                };
+                let seen = (id.to_owned(), title.to_owned());
+                if seen.1.is_empty() || session.noted.as_ref() == Some(&seen) {
                     continue;
                 }
                 let branch = session
