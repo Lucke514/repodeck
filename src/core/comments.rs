@@ -195,6 +195,16 @@ impl Spot {
     }
 }
 
+/// Por repo y archivo y en orden de línea.
+fn in_order<'a>(comments: impl Iterator<Item = &'a Comment>) -> Vec<&'a Comment> {
+    let mut sorted: Vec<_> = comments.collect();
+    sorted.sort_by_key(|it| {
+        let line = it.line();
+        (&it.repo, &it.path, line.number, line.side, it.id)
+    });
+    sorted
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comment {
     pub id: u64,
@@ -205,6 +215,8 @@ pub struct Comment {
     pub text: String,
     /// Su línea ya no está: conserva la que se comentó.
     pub is_changed: bool,
+    /// El agregado que cambia, si es un cuadro abierto sobre uno.
+    pub replaces: Option<u64>,
 }
 
 impl Comment {
@@ -260,19 +272,24 @@ impl Comments {
 
     /// Los agregados, por repo y archivo y en orden de línea.
     pub fn sorted(&self) -> Vec<&Comment> {
-        let mut sorted: Vec<_> = self.added.iter().collect();
-        sorted.sort_by_key(|it| {
-            let line = it.line();
-            (&it.repo, &it.path, line.number, line.side, it.id)
-        });
-        sorted
+        in_order(self.added.iter())
+    }
+
+    /// Lo que se pierde al cerrar: los agregados y los cuadros nuevos con texto, en orden.
+    pub fn unsent(&self) -> Vec<&Comment> {
+        let written = self.drafts.iter();
+        let written = written.filter(|it| it.replaces.is_none() && !it.text.trim().is_empty());
+        in_order(self.added.iter().chain(written))
     }
 
     /// El que se escribe en la línea de la fila `at`; si no hay, comienza uno. Los que seguían en
     /// blanco en otras se descartan. Nada, si la fila no es una línea.
     pub fn open(&mut self, repo: &str, path: &Path, rows: &[Row], at: usize) -> Option<u64> {
         let spot = Spot::at(rows, at, print(rows))?;
-        let here = |it: &Comment| it.is_on(repo, path) && !it.is_changed && *it.line() == spot.line;
+        let here = |it: &Comment| {
+            let is_new = it.replaces.is_none() && !it.is_changed;
+            is_new && it.is_on(repo, path) && *it.line() == spot.line
+        };
         let open = self.drafts.iter().find(|it| here(it)).map(|it| it.id);
         self.drafts
             .retain(|it| Some(it.id) == open || !it.text.trim().is_empty());
@@ -286,9 +303,24 @@ impl Comments {
                 spot,
                 text: String::new(),
                 is_changed: false,
+                replaces: None,
             });
             self.last
         }))
+    }
+
+    /// El cuadro para cambiar uno agregado, con su texto. El agregado queda como está hasta que se
+    /// agregue lo nuevo.
+    pub fn revise(&mut self, id: u64) -> Option<u64> {
+        if let Some(open) = self.drafts.iter().find(|it| it.replaces == Some(id)) {
+            return Some(open.id);
+        }
+        let mut draft = self.added.iter().find(|it| it.id == id)?.clone();
+        self.last += 1;
+        (draft.id, draft.replaces) = (self.last, Some(id));
+        self.drafts.push(draft);
+        self.revision += 1;
+        Some(self.last)
     }
 
     /// Lo escrito en uno que todavía no se agrega.
@@ -311,7 +343,12 @@ impl Comments {
         };
         let mut comment = self.drafts.remove(at);
         comment.text = comment.text.trim().to_owned();
-        self.added.push(comment);
+        match comment.replaces {
+            Some(old) => {
+                self.edit(old, &comment.text);
+            }
+            None => self.added.push(comment),
+        }
         self.revision += 1;
         true
     }
@@ -329,9 +366,23 @@ impl Comments {
         }
     }
 
+    /// Quita uno agregado, con el cuadro que lo estuviera cambiando.
     pub fn remove(&mut self, id: u64) {
         self.added.retain(|it| it.id != id);
+        self.drafts.retain(|it| it.replaces != Some(id));
         self.revision += 1;
+    }
+
+    /// El agente recibió estos, con este texto. Uno que se cambió después, o que se está cambiando,
+    /// sigue.
+    pub fn delivered(&mut self, sent: &[(u64, String)]) {
+        for (id, text) in sent {
+            let is_same = |it: &Comment| it.id == *id && it.text == *text;
+            let is_changing = |it: &Comment| it.replaces == Some(*id) && it.text.trim() != text;
+            if self.added.iter().any(is_same) && !self.drafts.iter().any(is_changing) {
+                self.remove(*id);
+            }
+        }
     }
 
     /// Pone cada comentario de un repo en su línea, según lo recién leído. Lo que no se ha leído
@@ -538,6 +589,21 @@ mod tests {
         let lower = ["cero", "a", "uno", "", "dos", "b"];
         assert_eq!(followed(&file, 2, &lower), (4, false));
         assert_eq!(followed(&[""], 0, &["a", ""]), (1, true));
+    }
+
+    #[test]
+    fn what_is_delivered_stays_if_it_is_being_changed() {
+        let mut comments = Comments::default();
+        let id = say(&mut comments, "api", "a.rs", &added(1, "x"), "cambia");
+        let sent = [(id, "cambia".to_owned())];
+        let edit = comments.revise(id).unwrap();
+        comments.draft_mut(edit).unwrap().push_str(" todo");
+        comments.delivered(&sent);
+        assert_eq!(comments.added().len(), 1);
+        // Con el cuadro abierto sin tocar nada, se borra con su cuadro.
+        *comments.draft_mut(edit).unwrap() = "cambia".to_owned();
+        comments.delivered(&sent);
+        assert!(comments.added().is_empty() && comments.drafts().is_empty());
     }
 
     #[test]

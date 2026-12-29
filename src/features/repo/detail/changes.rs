@@ -110,8 +110,17 @@ fn summary(ui: &mut Ui, review: &Review) {
 /// Las líneas agregadas y quitadas, en una fila que se llena desde la derecha.
 pub(crate) fn totals(ui: &mut Ui, added: u64, removed: u64) {
     let mono = |text: String, color| RichText::new(text).monospace().size(13.0).color(color);
-    ui.label(mono(format!("−{}", text::number(removed)), colors().error));
-    ui.label(mono(format!("+{}", text::number(added)), colors().ok));
+    let mut both = [
+        mono(format!("+{}", text::number(added)), colors().ok),
+        mono(format!("−{}", text::number(removed)), colors().error),
+    ];
+    // Se leen en el mismo orden en las filas que parten por la derecha.
+    if ui.layout().prefer_right_to_left() {
+        both.reverse();
+    }
+    for text in both {
+        ui.label(text);
+    }
 }
 
 /// Sin nada sin commit.
