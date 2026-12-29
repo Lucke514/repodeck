@@ -21,7 +21,7 @@ jobs:
       - run: rustup toolchain install
       # Las pruebas que dibujan la ventana necesitan una tarjeta de video, aunque sea simulada.
       - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers
+        run: sudo apt-get update -q && sudo apt-get install -yq mesa-vulkan-drivers dbus-daemon
       - run: cargo fmt --check
       - run: cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings
       # Corre todas aunque una falle: una sola corrida muestra todo lo que hay que arreglar.

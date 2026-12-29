@@ -1366,7 +1366,8 @@
     "ended": "Terminaron",
     "nobody_waits": "Ningún agente te espera",
     "none": "No hay agentes abiertos.",
-    "go": "Ir"
+    "go": "Ir",
+    "see_all": "Ver todos los agentes"
   },
   "profile": {
     "title": "Tu perfil de GitHub",
@@ -1407,6 +1408,22 @@
     "then": "Después vuelves a la bienvenida.",
     "confirm": "Borrar mis datos",
     "failed": "No se pudo borrar todo. Sigue guardado: %{keys}."
+  },
+  "notices": {
+    "title": "Avisos del sistema",
+    "on": "Activados",
+    "off": "Desactivados",
+    "when": "Cuando RepoDeck está en segundo plano.",
+    "waiting": "Cuando me esperan",
+    "ended": "Cuando terminan",
+    "open": "Abrir",
+    "body": "%{what}, %{repo} en %{workspace}",
+    "body_whole": "%{what}, en todo %{workspace}",
+    "verified": "Terminó, verificado",
+    "denied": "macOS no permite los avisos de RepoDeck.",
+    "denied_how": "Para permitirlos, abre Configuración del Sistema, Notificaciones, RepoDeck y activa «Permitir notificaciones».",
+    "missing": "Este escritorio no tiene un servicio de notificaciones.",
+    "missing_how": "Para recibirlos, instala o activa uno. La bandeja y los números de las pestañas siguen funcionando."
   },
   "number": {
     "thousands": ".",

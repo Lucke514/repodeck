@@ -3,6 +3,7 @@
 mod dispatch;
 mod erase;
 mod home;
+mod notices;
 mod overlays;
 mod repos;
 mod workspaces;
@@ -27,6 +28,7 @@ use crate::features::repo::picker::UrlForm;
 use crate::features::verification::Verification;
 use crate::features::welcome::{self, Welcome};
 use crate::features::work::dialog::{self, Dialog};
+use crate::features::work::notices::Watcher;
 use crate::features::work::{
     Page, REFRESH_EVERY, Workbench, broken_commits, check_results, closing, overview, screen, tabs,
 };
@@ -58,6 +60,8 @@ pub struct App {
     checking_tools: Task<Result<Vec<Tool>, Failure>>,
     /// Los workspaces abiertos, sus agentes y lo que se ve.
     bench: Workbench,
+    /// Cómo estaba cada agente, para saber qué avisar.
+    watcher: Watcher,
     overlay: Option<Overlay>,
     url_form: UrlForm,
     creation: Creation,
@@ -100,8 +104,9 @@ impl App {
         ctx: &Context,
         storage: Option<&dyn eframe::Storage>,
         initial: Option<PathBuf>,
-        environment: Environment,
+        mut environment: Environment,
     ) -> Self {
+        environment.notices.wake(ctx);
         style::install(ctx, theme::Theme::default());
         let preferences = Preferences::load(storage);
         preferences.apply(ctx);
@@ -117,6 +122,7 @@ impl App {
             welcome,
             checking_tools: Task::default(),
             bench: Workbench::default(),
+            watcher: Watcher::default(),
             overlay: None,
             url_form: UrlForm::default(),
             creation: Creation::default(),
@@ -227,6 +233,11 @@ impl App {
         }
     }
 
+    /// Hay una ventana, un diálogo o una pregunta encima de la pantalla.
+    fn is_covered(&self) -> bool {
+        self.bench.dialog.is_some() || self.overlay.is_some() || self.creation.is_asking()
+    }
+
     /// Todos los agentes a la vez.
     fn show_overview(&mut self, ui: &mut Ui, actions: &mut Vec<Action>) {
         let frame = egui::Frame::new().fill(colors().panel);
@@ -304,6 +315,7 @@ impl eframe::App for App {
         }
         self.bench.copy_refused_drafts(ctx);
         self.bench.note_conversations(&mut self.conversations);
+        self.attend_notices(ctx);
         if self.bench.has_agent() {
             ctx.request_repaint_after(LOOK_EVERY);
         } else if !self.bench.desks.is_empty() {
@@ -333,6 +345,10 @@ impl eframe::App for App {
             let focused = |event: &egui::Event| matches!(event, egui::Event::WindowFocused(true));
             i.events.iter().any(focused)
         });
+        if returned {
+            // Quizás vuelve de dar o quitar el permiso de los avisos.
+            self.environment.notices.recheck();
+        }
         if at_home && (!self.at_home || returned) {
             self.home.reread();
         }
@@ -342,8 +358,7 @@ impl eframe::App for App {
         if self.welcome.is_some() {
             self.show_welcome(ui);
         } else {
-            let interactive =
-                self.bench.dialog.is_none() && self.overlay.is_none() && !self.creation.is_asking();
+            let interactive = !self.is_covered();
             if interactive {
                 self.bench.shortcuts(&ctx, &mut actions);
             }
@@ -352,7 +367,9 @@ impl eframe::App for App {
                 egui::Panel::top("workspaces").frame(frame).show(ui, |ui| {
                     let all = self.bench.screen.is_overview();
                     let front = self.bench.front().filter(|_| !all);
-                    tabs::show(ui, &self.bench.desks, front, all, &mut actions);
+                    let covered = !interactive || ctx.memory(|m| m.top_modal_layer().is_some());
+                    let tray = (&mut self.bench.tray, covered);
+                    tabs::show(ui, &self.bench.desks, front, all, tray, &mut actions);
                 });
             }
             // Un atajo de este cuadro no cambia lo que se ve hasta aplicarlo.
@@ -373,6 +390,12 @@ impl eframe::App for App {
             self.apply(&ctx, action);
             ctx.request_repaint();
         }
+        // La ventana que hacía esperar pudo cerrarse en este cuadro.
+        self.go_to_awaited(&ctx);
+    }
+
+    fn on_exit(&mut self) {
+        self.environment.notices.withdraw_all();
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

@@ -1366,7 +1366,8 @@
     "ended": "Finished",
     "nobody_waits": "No agent is waiting for you",
     "none": "No agents open.",
-    "go": "Go"
+    "go": "Go",
+    "see_all": "View all agents"
   },
   "profile": {
     "title": "Your GitHub profile",
@@ -1407,6 +1408,22 @@
     "then": "Then you go back to the welcome screen.",
     "confirm": "Delete my data",
     "failed": "Not everything could be deleted. Still saved: %{keys}."
+  },
+  "notices": {
+    "title": "System notifications",
+    "on": "On",
+    "off": "Off",
+    "when": "When RepoDeck is in the background.",
+    "waiting": "When they're waiting for me",
+    "ended": "When they finish",
+    "open": "Open",
+    "body": "%{what}, %{repo} in %{workspace}",
+    "body_whole": "%{what}, all of %{workspace}",
+    "verified": "Finished, verified",
+    "denied": "macOS doesn't allow RepoDeck notifications.",
+    "denied_how": "To allow them, open System Settings, Notifications, RepoDeck and turn on “Allow notifications”.",
+    "missing": "This desktop has no notification service.",
+    "missing_how": "To get them, install or turn one on. The tray and the tab numbers keep working."
   },
   "number": {
     "thousands": ",",
