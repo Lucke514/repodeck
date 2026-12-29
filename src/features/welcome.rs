@@ -95,6 +95,8 @@ impl Welcome {
         let mut request = None;
         ScrollArea::vertical()
             .auto_shrink([false, false])
+            // Un canal a cada lado, para que lo centrado no se corra.
+            .content_margin(Margin::symmetric(style::CHANNEL, 0))
             .show(ui, |ui| {
                 let width = ui.available_width();
                 if width >= TWO_COLUMNS {

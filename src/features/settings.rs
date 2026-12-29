@@ -116,11 +116,11 @@ impl Settings {
         }
         let modal = style::modal(ctx, "ajustes", WIDTH, |ui| {
             ui.spacing_mut().interact_size.y = 34.0;
-            ScrollArea::vertical()
-                .max_height(ctx.content_rect().height() - 80.0)
-                .min_scrolled_height(ctx.content_rect().height() - 80.0)
-                .show(ui, |ui| self.content(ui, shown))
-                .inner
+            let room = ctx.content_rect().height() - 80.0;
+            let area = ScrollArea::vertical()
+                .max_height(room)
+                .min_scrolled_height(room);
+            style::scroll_in_modal(ui, area, |ui| self.content(ui, shown))
         });
         let dismissed = modal.should_close().then_some(Request::Cancel);
         modal.inner.or(dismissed)

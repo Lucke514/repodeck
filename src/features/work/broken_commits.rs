@@ -222,6 +222,8 @@ pub fn show(ui: &mut Ui, desk: &Desk, session: &Session, back: Action, actions: 
     let frame = Frame::new().inner_margin(24);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        // El canal va en el margen de la página.
+        .content_margin(0.0)
         .show(ui, |ui| {
             frame.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 20.0;
@@ -454,21 +456,20 @@ impl Undo {
                 ui.set_width(ui.available_width());
                 // Con muchos, la lista se desplaza y los botones quedan a la vista.
                 let room = (ui.ctx().content_rect().height() - 260.0).max(60.0);
-                egui::ScrollArea::vertical()
-                    .max_height(room)
-                    .show(ui, |ui| {
-                        for (hash, subject, place) in &self.items {
-                            style::trailing(ui, |ui| {
-                                ui.spacing_mut().item_spacing.x = 10.0;
-                                ui.label(style::code(place).color(colors().text));
-                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                                    ui.label(style::code(hash).color(colors().text));
-                                    let subject = style::code(subject);
-                                    ui.add(Label::new(subject).wrap_mode(TextWrapMode::Truncate));
-                                });
+                let area = egui::ScrollArea::vertical().max_height(room);
+                style::scroll_in_margin(ui, vec2(12.0, 0.0), area, |ui| {
+                    for (hash, subject, place) in &self.items {
+                        style::trailing(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 10.0;
+                            ui.label(style::code(place).color(colors().text));
+                            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                ui.label(style::code(hash).color(colors().text));
+                                let subject = style::code(subject);
+                                ui.add(Label::new(subject).wrap_mode(TextWrapMode::Truncate));
                             });
-                        }
-                    });
+                        });
+                    }
+                });
             });
     }
 }

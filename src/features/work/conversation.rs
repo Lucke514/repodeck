@@ -214,6 +214,8 @@ pub fn show(ui: &mut Ui, session: &mut Session, scene: &Scene<'_>) -> Option<Str
             .id_salt(("conversación", id))
             .auto_shrink([false, false])
             .stick_to_bottom(true)
+            // El canal va en el margen de cada bloque.
+            .content_margin(0.0)
             .show(ui, |ui| {
                 ui.add_space((room - chat.height).max(0.0));
                 let top = ui.cursor().top();

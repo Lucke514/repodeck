@@ -825,6 +825,11 @@ fn text_height(ui: &Ui, text: &str, width: f32) -> f32 {
     galley.size().y.ceil()
 }
 
+/// El ancho para los comentarios bajo el código: lo que deja el canal de la barra.
+fn comments_room(view: Rect) -> f32 {
+    view.width() - f32::from(style::CHANNEL)
+}
+
 fn said_width(room: f32) -> f32 {
     (room - INDENT - RIGHT).max(120.0)
 }
@@ -941,7 +946,7 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
     let Some((print, width)) = marks.placed.as_ref().map(|it| (it.print, it.width)) else {
         return;
     };
-    let places = blocks(ui, marks, area.width());
+    let places = blocks(ui, marks, comments_room(area));
     let height = places.top(rows.len()) + PADDING;
     let region_id = Id::unique("codigo-de-cambios");
     // Se intenta una sola vez: sin su línea ni una parecida, el teclado va al código.
@@ -967,7 +972,8 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
     ui.spacing_mut().item_spacing = Vec2::ZERO;
     let mut area_of_lines = egui::ScrollArea::both()
         .id_salt(("lineas", file))
-        .auto_shrink([false, false]);
+        .auto_shrink([false, false])
+        .content_margin(style::CHANNELS);
     // Si el archivo cambió, lo que se estaba leyendo sigue en su lugar.
     let moved = marks
         .anchor
@@ -1005,7 +1011,7 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
             for block in places.under(at) {
                 // Lo comentado no se corre con el desplazamiento horizontal.
                 let left = ui.clip_rect().left() + INDENT;
-                let size = vec2(said_width(ui.clip_rect().width()), block.height);
+                let size = vec2(said_width(comments_room(ui.clip_rect())), block.height);
                 let rect = Rect::from_min_size(pos2(left, top), size);
                 top += block.height;
                 if !block.is_draft {

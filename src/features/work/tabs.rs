@@ -49,6 +49,8 @@ pub fn show(
 fn workspaces(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut Vec<Action>) {
     egui::ScrollArea::horizontal()
         .id_salt("workspaces")
+        // Sin canal, para que las pestañas no crezcan: la barra va en su borde de abajo, sin texto.
+        .content_margin(0.0)
         .show(ui, |ui| {
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 for (index, desk) in desks.iter().enumerate() {
