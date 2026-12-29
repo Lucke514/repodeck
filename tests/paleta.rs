@@ -4,12 +4,14 @@ mod comun;
 
 use std::fs;
 
-use eframe::egui::{Key, Modifiers, Rect, accesskit::Role};
+use eframe::egui::{
+    Key, Modifiers, Rect, Shape, ViewportEvent, ViewportId, accesskit::Role, epaint::TextShape,
+};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 
-use comun::repos::{Remote, lines};
+use comun::repos::{Remote, lines, text as git_text};
 use comun::taller::Setup;
 use comun::{
     Saved, app_with, click, expect, has, on_screen, start_agent as start, wait as wait_for,
@@ -699,4 +701,134 @@ fn without_a_workspace_in_view_only_what_makes_sense_is_offered() {
     click(&mut harness, "RepoDeck");
     open(&mut harness);
     assert_eq!(names(&harness), ["Todos los agentes", "Ajustes"]);
+}
+
+/// Cómo se pintó cada tramo de texto de una fila: su color y si va subrayado.
+fn painted(harness: &Harness<'_, App>, row: Rect) -> Vec<(eframe::egui::Color32, bool)> {
+    fn texts<'a>(shape: &'a Shape, found: &mut Vec<&'a TextShape>) {
+        match shape {
+            Shape::Text(text) => found.push(text),
+            Shape::Vec(shapes) => shapes.iter().for_each(|shape| texts(shape, found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for clipped in &harness.output().shapes {
+        texts(&clipped.shape, &mut found);
+    }
+    let inside = found.into_iter().filter(|text| row.contains(text.pos));
+    inside
+        .flat_map(|text| &text.galley.job.sections)
+        .map(|part| (part.format.color, part.format.underline.width > 0.0))
+        .collect()
+}
+
+#[test]
+fn everything_in_the_chosen_row_is_written_to_be_read_on_it() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "Moneda", Some("api"));
+    open(&mut harness);
+    text(&mut harness, "api");
+    harness.run_steps(3);
+    let rects: Vec<Rect> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|row| row.rect())
+        .collect();
+    // La elegida: el agente, con su atajo y con «api» en el detalle.
+    let on = painted(&harness, rects[0]);
+    assert!(on.len() > 2, "{on:?}");
+    // Todo del color del nombre, que es el que se lee sobre su fondo.
+    let strong = on[0].0;
+    assert!(on.iter().all(|(color, _)| *color == strong), "{on:?}");
+    assert!(on.iter().any(|(_, underlined)| *underlined), "{on:?}");
+    // Las demás quedan como estaban.
+    let off = painted(&harness, rects[1]);
+    let others = off.iter().filter(|(color, _)| *color != strong);
+    let others: std::collections::HashSet<_> = others.map(|(color, _)| color).collect();
+    assert_eq!(others.len(), 2, "el acento y el del texto: {off:?}");
+    assert!(off.iter().all(|(_, underlined)| !underlined), "{off:?}");
+}
+
+#[test]
+fn pull_from_the_palette_looks_at_the_repo_again() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &[]);
+    fs::write(root.join("workspace.repos"), "api u\n").unwrap();
+    let api = root.join("api");
+    let remote = Remote::new(setup.dir.path().join("origen"), api.clone());
+    remote.push("main", "b.txt", &lines(&[(1, "uno")]));
+    git_text(&api, &["checkout", "--detach"]);
+    let mut harness = setup.open(&root);
+    expect_part(&mut harness, "api. ");
+    let pull = |harness: &mut Harness<'_, App>| {
+        open(harness);
+        text(harness, "pull api");
+        press(harness, Key::Enter);
+    };
+    // Se ve el repo sin rama, y se sale de él.
+    pull(&mut harness);
+    expect_part(&mut harness, "Pull. ");
+    click(&mut harness, "Todos los agentes");
+    expect(&mut harness, "Ningún agente te espera");
+
+    // Ya en una rama, trae.
+    git_text(&api, &["checkout", "main"]);
+    pull(&mut harness);
+    until(&mut harness, "lo traído", |_| {
+        remote.read("b.txt") == lines(&[(1, "uno")])
+    });
+    expect(&mut harness, "Pull desde otra rama");
+
+    // Y al revés: se vio con rama y ya no la tiene, así que se ve por qué no se puede.
+    click(&mut harness, "Todos los agentes");
+    expect(&mut harness, "Ningún agente te espera");
+    git_text(&api, &["checkout", "--detach"]);
+    pull(&mut harness);
+    expect_part(&mut harness, "Pull. ");
+    harness.run_steps(6);
+    assert!(!has(&harness, "No se trajeron los cambios"));
+}
+
+fn ask_to_close(harness: &mut Harness<'_, App>) {
+    let viewports = &mut harness.input_mut().viewports;
+    let root = viewports.entry(ViewportId::ROOT).or_default();
+    root.events.push(ViewportEvent::Close);
+    harness.run_steps(4);
+}
+
+#[test]
+fn a_question_that_appears_on_top_takes_the_place_of_the_palette() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start(&mut harness, "Moneda", Some("api"));
+    setup.order("api", "trabaja");
+    expect(&mut harness, "Moneda. Trabajando, api");
+
+    // La pregunta antes de cerrar la app.
+    open(&mut harness);
+    ask_to_close(&mut harness);
+    expect(&mut harness, "Seguir trabajando");
+    assert!(!is_open(&harness), "{:#?}", on_screen(&harness));
+    press(&mut harness, Key::Escape);
+    assert!(
+        !has(&harness, "Seguir trabajando"),
+        "{:#?}",
+        on_screen(&harness)
+    );
+
+    // La de un panel con cambios sin guardar.
+    leave_unsaved(&mut harness);
+    open(&mut harness);
+    ask_to_close(&mut harness);
+    expect(&mut harness, "Cerrar sin guardar");
+    assert!(!is_open(&harness), "{:#?}", on_screen(&harness));
+    press(&mut harness, Key::Escape);
+    assert!(
+        !has(&harness, "Cerrar sin guardar"),
+        "{:#?}",
+        on_screen(&harness)
+    );
 }

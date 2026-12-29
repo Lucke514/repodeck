@@ -163,6 +163,7 @@ mod tests {
             let mut pairs = vec![
                 ("texto sobre el acento", c.on_accent, c.accent, 4.5),
                 ("botón", c.strong, c.button, 4.5),
+                // También todo lo que dice la fila elegida de la paleta.
                 ("elegido", c.strong, c.selected, 4.5),
                 ("campo", c.strong, c.field, 4.5),
                 ("terminal", c.terminal.text, c.terminal.background, 4.5),
