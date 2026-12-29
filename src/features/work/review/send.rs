@@ -1,5 +1,6 @@
 //! A quién se le envían los comentarios, por qué no se puede y qué pasó con lo enviado.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, FontId, Id, Painter, Rect, Response, Ui, WidgetInfo, accesskit::Role};
@@ -8,7 +9,7 @@ use rust_i18n::t;
 use super::super::sidebar;
 use super::super::{Hold, Seen, Session};
 use super::ChangesView;
-use crate::core::comments::Comments;
+use crate::core::comments::{self, Comment, Comments, squeezed};
 use crate::core::i18n;
 use crate::core::transcript::Block;
 use crate::features::action::Action;
@@ -39,21 +40,24 @@ enum Target {
 #[derive(Debug)]
 pub struct Parcel {
     message: String,
+    /// El mensaje sin espacios, para buscarlo en lo que recibe el agente.
+    squeezed: String,
     sent: Vec<(u64, String)>,
-}
-
-/// Sin espacios: al pegar en la terminal cambian las tabulaciones y los saltos.
-fn squeezed(text: &str) -> String {
-    text.split_whitespace().collect()
+    /// Lo que cada uno de `sent` lleva en el mensaje.
+    blocks: Vec<String>,
 }
 
 impl Parcel {
     fn of(comments: &Comments) -> Option<Self> {
         let added = comments.added().iter();
-        let sent: Vec<_> = added.map(|it| (it.id, it.text.clone())).collect();
+        let sent: Vec<_> = added.clone().map(|it| (it.id, it.text.clone())).collect();
+        let blocks = added.map(Comment::block).collect();
+        let message = comments.message();
         (!sent.is_empty()).then(|| Self {
-            message: comments.message(),
+            squeezed: squeezed(&message),
+            message,
             sent,
+            blocks,
         })
     }
 
@@ -61,17 +65,48 @@ impl Parcel {
         &self.message
     }
 
-    /// Si `prompt` lleva el mensaje entero.
-    pub fn is_in(&self, prompt: &str) -> bool {
-        squeezed(prompt).contains(&squeezed(&self.message))
+    /// Lo que queda al enviar `prompt`, que la persona pudo editar: los comentarios que todavía
+    /// van en él. Nada, si no va ninguno.
+    pub fn kept_in(self, prompt: &str) -> Option<Self> {
+        let kept = comments::kept_blocks(prompt, &self.blocks);
+        let (sent, blocks): (Vec<_>, Vec<_>) = (self.sent.into_iter().zip(self.blocks))
+            .zip(kept)
+            .filter_map(|(it, is_kept)| is_kept.then_some(it))
+            .unzip();
+        (!sent.is_empty()).then(|| Self {
+            message: prompt.to_owned(),
+            squeezed: squeezed(prompt),
+            sent,
+            blocks,
+        })
     }
 
-    /// Cuántas veces está en lo que el agente ya recibió.
-    fn received(&self, agent: &Agent) -> usize {
-        let blocks = agent.blocks().iter();
-        blocks
-            .filter(|block| matches!(block, Block::Prompt(text) if self.is_in(text)))
-            .count()
+    /// Si `prompt` lleva el mensaje entero.
+    fn is_in(&self, prompt: &str) -> bool {
+        squeezed(prompt).contains(&self.squeezed)
+    }
+}
+
+/// Las veces que una conversación tiene el mensaje, según la última vez que se miró.
+#[derive(Default)]
+struct Received {
+    len: usize,
+    last: Option<Block>,
+    times: usize,
+}
+
+impl Received {
+    /// Solo se vuelve a buscar si la conversación cambió.
+    fn times(&mut self, parcel: &Parcel, blocks: &[Block]) -> usize {
+        if blocks.len() != self.len || blocks.last() != self.last.as_ref() {
+            let found = blocks
+                .iter()
+                .filter(|block| matches!(block, Block::Prompt(text) if parcel.is_in(text)));
+            self.times = found.count();
+            self.len = blocks.len();
+            self.last = blocks.last().cloned();
+        }
+        self.times
     }
 }
 
@@ -84,18 +119,27 @@ struct Delivery {
     parcel: Parcel,
     /// Las veces que ya había recibido ese mismo mensaje.
     received: usize,
+    /// Lo mirado de cada agente.
+    looked: HashMap<u64, Received>,
     since: Instant,
 }
 
 impl Delivery {
-    fn new(to: Option<u64>, from: u64, parcel: Parcel, received: usize) -> Self {
+    fn new(to: Option<u64>, from: u64, parcel: Parcel) -> Self {
         Self {
             to,
             from,
             parcel,
-            received,
+            received: 0,
+            looked: HashMap::new(),
             since: Instant::now(),
         }
+    }
+
+    /// Cuántas veces está en lo que el agente ya recibió.
+    fn times(&mut self, id: u64, agent: &Agent) -> usize {
+        let looked = self.looked.entry(id).or_default();
+        looked.times(&self.parcel, agent.blocks())
     }
 }
 
@@ -104,8 +148,8 @@ pub struct Sending {
     /// Lo que muestra la lista, y si lo eligió la persona.
     chosen: Option<(Target, bool)>,
     delivery: Option<Delivery>,
-    /// El agente que no confirmó lo último que se le envió.
-    unconfirmed: Option<u64>,
+    /// Los comentarios del último envío que no se confirmó.
+    unconfirmed: Vec<u64>,
 }
 
 fn is_open(sessions: &[Session], id: u64) -> bool {
@@ -160,7 +204,7 @@ impl Sending {
         self.chosen.take_if(|(target, by_person)| {
             !*by_person || matches!(target, Target::Agent(id) if !is_open(sessions, *id))
         });
-        self.unconfirmed = None;
+        self.unconfirmed.clear();
     }
 }
 
@@ -199,16 +243,17 @@ impl ChangesView {
         }
         let parcel = self.parcel()?;
         let message = parcel.message.clone();
-        let received = parcel.received(agent);
-        self.send.unconfirmed = None;
-        self.send.delivery = Some(Delivery::new(Some(session.id), 0, parcel, received));
+        let mut delivery = Delivery::new(Some(session.id), 0, parcel);
+        delivery.received = delivery.times(session.id, agent);
+        self.send.unconfirmed.clear();
+        self.send.delivery = Some(delivery);
         Some(message)
     }
 
     /// Un agente nuevo, con número `from` o mayor, se abre con estos.
     pub fn leave_with(&mut self, parcel: Parcel, from: u64) {
-        self.send.unconfirmed = None;
-        self.send.delivery = Some(Delivery::new(None, from, parcel, 0));
+        self.send.unconfirmed.clear();
+        self.send.delivery = Some(Delivery::new(None, from, parcel));
     }
 
     /// Borra lo enviado cuando el agente ya lo tiene, y lo suelta si no llega. `resuming` son los
@@ -217,35 +262,40 @@ impl ChangesView {
         let Some(delivery) = &mut self.send.delivery else {
             return;
         };
+        let from = delivery.from;
         let id = delivery.to.or_else(|| {
             let found = sessions.iter().find(|session| {
                 let is_it = |agent: &Agent| {
-                    let mut sent = agent.sent();
-                    sent.any(|text| delivery.parcel.is_in(text))
-                        || delivery.parcel.received(agent) > 0
+                    agent.sent().any(|text| delivery.parcel.is_in(text))
+                        || delivery.times(session.id, agent) > 0
                 };
-                session.id >= delivery.from && session.agent().is_some_and(is_it)
+                session.id >= from && session.agent().is_some_and(is_it)
             });
             found.map(|session| session.id)
         });
         delivery.to = id;
         let session = sessions.iter().find(|session| Some(session.id) == id);
         let Some((session, agent)) = session.and_then(|it| Some((it, it.agent()?))) else {
-            if id.is_some() || !is_starting {
+            if id.is_none() && is_starting {
+                // Mientras espera a Git, el plazo no corre.
+                delivery.since = Instant::now();
+            } else {
                 self.send.delivery = None;
             }
             return;
         };
-        if delivery.parcel.received(agent) > delivery.received {
+        if delivery.times(session.id, agent) > delivery.received {
             self.marks.comments.delivered(&delivery.parcel.sent);
             self.send.delivery = None;
+            // Lo elegido a mano valía para este envío.
+            self.send.chosen = None;
         } else if resuming.contains(&session.id)
             || agent.is_reopening()
             || session.hold() == Some(Hold::Waiting)
         {
             delivery.since = Instant::now();
         } else if !agent.terminal.is_running() || delivery.since.elapsed() >= CONFIRM {
-            self.send.unconfirmed = id;
+            self.send.unconfirmed = delivery.parcel.sent.iter().map(|(id, _)| *id).collect();
             self.send.delivery = None;
         }
     }
@@ -293,10 +343,10 @@ impl Footer {
             None => None,
         };
         let enabled = why.is_none();
-        let unconfirmed = view.send.unconfirmed;
-        let unconfirmed = chosen.filter(|it| unconfirmed == Some(it.id));
+        let mut added = view.marks.comments.added().iter();
+        let is_unconfirmed = added.any(|it| view.send.unconfirmed.contains(&it.id));
         let reason = why.or_else(|| {
-            let text = unconfirmed.map(|_| t!("review.send.unconfirmed").into_owned());
+            let text = is_unconfirmed.then(|| t!("review.send.unconfirmed").into_owned());
             text.map(|text| (Icon::Alert, text))
         });
         let button = i18n::count("review.send.button", count);
@@ -389,8 +439,10 @@ impl Footer {
             list.request_focus();
         }
         if let Some(target) = chosen {
+            if self.target != Some(target) {
+                view.send.unconfirmed.clear();
+            }
             view.send.chosen = Some((target, true));
-            view.send.unconfirmed = None;
             ui.ctx().request_repaint();
         }
     }
@@ -461,4 +513,31 @@ fn options(
             choose(ui, response, Target::New);
         });
     chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_conversation_is_searched_again_only_when_it_changes() {
+        let parcel = Parcel {
+            message: "cambia esto".into(),
+            squeezed: "cambiaesto".into(),
+            sent: Vec::new(),
+            blocks: Vec::new(),
+        };
+        let prompt = |text: &str| Block::Prompt(text.into());
+        let mut received = Received::default();
+        let mut blocks = vec![prompt("otra cosa"), prompt("fin")];
+        assert_eq!(received.times(&parcel, &blocks), 0);
+        // Con el mismo largo y el mismo final, no se vuelve a mirar.
+        blocks[0] = prompt("cambia\testo");
+        assert_eq!(received.times(&parcel, &blocks), 0);
+        blocks.push(prompt("más"));
+        assert_eq!(received.times(&parcel, &blocks), 1);
+        // Un pedido que reemplaza al último deja el mismo largo.
+        blocks[2] = prompt("cambia esto");
+        assert_eq!(received.times(&parcel, &blocks), 2);
+    }
 }

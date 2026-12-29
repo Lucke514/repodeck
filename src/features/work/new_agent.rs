@@ -57,10 +57,9 @@ impl Form {
     }
 
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
-        // Sin el mensaje en el pedido no van: no hay que esperar que lleguen.
-        if let Some(parcel) = self.parcel.take()
-            && parcel.is_in(&self.prompt)
-        {
+        // Solo se sigue a los que van en el pedido: la persona pudo quitarlos o cambiarlos.
+        let parcel = self.parcel.take();
+        if let Some(parcel) = parcel.and_then(|parcel| parcel.kept_in(&self.prompt)) {
             actions.push(Action::CommentsLeaving(parcel));
         }
         actions.push(Action::Agent(AgentAction::StartAgent {

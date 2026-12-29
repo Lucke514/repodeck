@@ -330,7 +330,7 @@ impl eframe::App for App {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
             if may_leave && asks {
-                self.bench.dialog = Some(Dialog::Closing(Closing::App));
+                self.bench.dialog = Some(Dialog::closing(&self.bench.desks, Closing::App));
             }
         }
     }

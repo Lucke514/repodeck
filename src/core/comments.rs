@@ -195,6 +195,39 @@ impl Spot {
     }
 }
 
+/// Sin espacios: al pegar en la terminal cambian las tabulaciones y los saltos.
+pub fn squeezed(text: &str) -> String {
+    text.split_whitespace().collect()
+}
+
+/// Las líneas con algo escrito, cada una sin sus espacios.
+fn written_lines(text: &str) -> Vec<String> {
+    let lines = text.split(['\n', '\r']).map(squeezed);
+    lines.filter(|line| !line.is_empty()).collect()
+}
+
+/// Cuáles de estos bloques siguen en `message`, que la persona pudo editar. Cada uno tiene que
+/// estar entero, sin otra línea citada después, y dos iguales necesitan estar dos veces.
+pub fn kept_blocks(message: &str, blocks: &[String]) -> Vec<bool> {
+    let lines = written_lines(message);
+    let mut taken = vec![false; lines.len()];
+    let kept = blocks.iter().map(|block| {
+        let block = written_lines(block);
+        let is_here = |at: &usize| {
+            let end = at + block.len();
+            lines.get(*at..end) == Some(&block[..])
+                && !taken[*at..end].contains(&true)
+                && !lines.get(end).is_some_and(|line| line.starts_with('>'))
+        };
+        let found = (0..lines.len()).find(is_here);
+        if let Some(at) = found {
+            taken[at..at + block.len()].fill(true);
+        }
+        found.is_some()
+    });
+    kept.collect()
+}
+
 /// Por repo y archivo y en orden de línea.
 fn in_order<'a>(comments: impl Iterator<Item = &'a Comment>) -> Vec<&'a Comment> {
     let mut sorted: Vec<_> = comments.collect();
@@ -233,6 +266,38 @@ impl Comment {
         if self.spot.print != Some(print) {
             self.is_changed = self.spot.follow(rows, print).is_none();
         }
+    }
+
+    /// Lo que va de él en el mensaje, sin su número: el lugar, la línea y el texto. Las rutas y el
+    /// código salen de archivos: van delimitados, sin caracteres de control y sin `@` que adjunten.
+    pub fn block(&self) -> String {
+        let place = t!(
+            "review.message.place",
+            repo = visible(&self.repo),
+            path = visible(&self.path.to_string_lossy())
+        );
+        let number = self.line().number;
+        let mut line = match self.line().side {
+            Side::Removed => t!("review.message.removed_line", line = number),
+            Side::Added | Side::Same => t!("review.message.line", line = number),
+        }
+        .into_owned();
+        if self.is_changed {
+            line = format!("{line} {}", t!("review.message.changed"));
+        }
+        let mut code = clean(&self.line().text);
+        if let Some((end, _)) = code.char_indices().nth(SENT_LINE) {
+            code.truncate(end);
+            line = format!("{line} {}", t!("review.message.cut", count = SENT_LINE));
+        }
+        let [place, code] = [place.as_ref(), &code].map(|it| fenced(&without_mentions(it)));
+        // Citado: lo que traiga no puede abrir ni cerrar los bloques que siguen.
+        let said: Vec<_> = without_mentions(&clean(&self.text))
+            .lines()
+            .map(|line| format!("> {line}"))
+            .collect();
+        let said = said.join("\n");
+        format!("{place}\n{line}\n{code}\n{said}")
     }
 
     /// Ya no se muestra el código de su archivo.
@@ -424,8 +489,7 @@ impl Comments {
         self.revision += u64::from(moved);
     }
 
-    /// El mensaje para el agente con todos los agregados. Las rutas y el código salen de archivos:
-    /// van delimitados, sin caracteres de control y sin `@` que adjunten.
+    /// El mensaje para el agente con todos los agregados.
     pub fn message(&self) -> String {
         let mut message = t!("review.message.intro").into_owned();
         let sorted = self.sorted();
@@ -435,33 +499,7 @@ impl Comments {
                 number = at + 1,
                 total = sorted.len()
             );
-            let place = t!(
-                "review.message.place",
-                repo = visible(&comment.repo),
-                path = visible(&comment.path.to_string_lossy())
-            );
-            let number = comment.line().number;
-            let mut line = match comment.line().side {
-                Side::Removed => t!("review.message.removed_line", line = number),
-                Side::Added | Side::Same => t!("review.message.line", line = number),
-            }
-            .into_owned();
-            if comment.is_changed {
-                line = format!("{line} {}", t!("review.message.changed"));
-            }
-            let mut code = clean(&comment.line().text);
-            if let Some((end, _)) = code.char_indices().nth(SENT_LINE) {
-                code.truncate(end);
-                line = format!("{line} {}", t!("review.message.cut", count = SENT_LINE));
-            }
-            let [place, code] = [place.as_ref(), &code].map(|it| fenced(&without_mentions(it)));
-            // Citado: lo que traiga no puede abrir ni cerrar los bloques que siguen.
-            let said: Vec<_> = without_mentions(&clean(&comment.text))
-                .lines()
-                .map(|line| format!("> {line}"))
-                .collect();
-            let said = said.join("\n");
-            message.push_str(&format!("\n\n{title}\n{place}\n{line}\n{code}\n{said}"));
+            message.push_str(&format!("\n\n{title}\n{}", comment.block()));
         }
         message
     }
@@ -727,6 +765,26 @@ mod tests {
             message.ends_with("> mira \\@secreto.txt\n> ```\n> \\@otro"),
             "{message}"
         );
+    }
+
+    #[test]
+    fn a_block_stays_in_an_edited_message_only_when_whole_and_once_each() {
+        let _language = i18n::testing("es");
+        let mut comments = Comments::default();
+        for _ in 0..2 {
+            say(&mut comments, "api", "a.rs", &added(1, "x"), "cambia");
+        }
+        let blocks: Vec<_> = comments.added().iter().map(Comment::block).collect();
+        let kept = |message: &str| kept_blocks(message, &blocks);
+        let one = &blocks[0];
+
+        assert_eq!(kept(&comments.message()), [true, true]);
+        // Otros saltos y espacios no lo cambian.
+        assert_eq!(kept(&one.replace('\n', "\r\n  ")), [true, false]);
+        // Alargado, con otra línea citada o sin su lugar, ya no es el mismo.
+        assert_eq!(kept(&format!("{one} todo")), [false, false]);
+        assert_eq!(kept(&format!("{one}\n> y más")), [false, false]);
+        assert_eq!(kept("> cambia"), [false, false]);
     }
 
     #[test]
