@@ -510,6 +510,7 @@ fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
     egui::ScrollArea::both()
         .id_salt("lineas")
         .auto_shrink([false, false])
+        .content_margin(style::CHANNELS)
         .show_rows(ui, LINE_HEIGHT, rows.len(), |ui, range| {
             if scroll != Vec2::ZERO {
                 ui.scroll_with_delta(scroll);

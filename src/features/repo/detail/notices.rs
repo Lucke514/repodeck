@@ -1,6 +1,6 @@
 //! Lo que hay que resolver o saber: choques, un commit rechazado, un error.
 
-use eframe::egui::{self, Align, Color32, Layout, RichText, Ui};
+use eframe::egui::{self, Align, Color32, Layout, RichText, Ui, vec2};
 use rust_i18n::t;
 
 use super::{Host, Operation, RepoView, ask_agent, shown_path, text};
@@ -112,13 +112,13 @@ fn draw(ui: &mut Ui, alert: &Alert, enabled: bool) -> Option<Press> {
                 .inner_margin(egui::Margin::symmetric(14, 10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    egui::ScrollArea::vertical()
+                    let area = egui::ScrollArea::vertical()
                         .id_salt(&alert.title)
-                        .max_height(120.0)
-                        .show(ui, |ui| {
-                            let output = RichText::new(output).monospace().size(13.0);
-                            ui.add(egui::Label::new(output).wrap().selectable(true));
-                        });
+                        .max_height(120.0);
+                    style::scroll_in_margin(ui, vec2(14.0, 0.0), area, |ui| {
+                        let output = RichText::new(output).monospace().size(13.0);
+                        ui.add(egui::Label::new(output).wrap().selectable(true));
+                    });
                 });
         }
     });

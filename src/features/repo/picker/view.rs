@@ -286,7 +286,8 @@ impl Picker {
             return;
         }
         ui.label(style::strong(t!("picker.rename")));
-        ScrollArea::vertical().max_height(100.0).show(ui, |ui| {
+        let area = ScrollArea::vertical().max_height(100.0);
+        style::scroll_in_modal(ui, area, |ui| {
             for (full_name, (reason, folder)) in &mut self.clashes {
                 ui.push_id(full_name, |ui| {
                     ui.horizontal(|ui| {

@@ -131,6 +131,8 @@ impl Instructions {
         frame.show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("instrucciones")
+                // La barra va en el margen del editor.
+                .content_margin(0.0)
                 .max_height(height)
                 .show(ui, |ui| {
                     let mut layouter = |ui: &Ui, text: &dyn TextBuffer, width: f32| {
