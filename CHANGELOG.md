@@ -18,6 +18,7 @@
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
 - Paleta de comandos, con ⌘K en macOS y Ctrl+Shift+K en Linux: llega a un agente, repo o workspace abierto y hace acciones comunes.
 - «Cambios», en la barra lateral: los archivos sin commit de todos los repos del workspace, para comentarlos por línea y enviar los comentarios juntos a un agente de Claude Code. Los comentarios sin enviar no se guardan en disco, y se pregunta antes de perderlos.
+- El icono de la app aparece junto al nombre, en la franja de arriba, en Inicio y en la bienvenida.
 
 ## 0.1.0
 
