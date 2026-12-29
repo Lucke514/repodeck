@@ -133,11 +133,11 @@ pub fn dialog(
         ui.add_space(6.0);
         // Con muchos modelos se desplazan los ajustes: los botones quedan siempre a la vista.
         let room = ui.ctx().content_rect().height() - 260.0;
-        ScrollArea::vertical()
+        let area = ScrollArea::vertical()
             .max_height(room)
             .min_scrolled_height(room)
-            .auto_shrink([false, true])
-            .show(ui, |ui| choose(ui, provider, catalog, options));
+            .auto_shrink([false, true]);
+        style::scroll_in_modal(ui, area, |ui| choose(ui, provider, catalog, options));
         ui.add_space(4.0);
         ui.separator();
         let agent = provider.short_name();

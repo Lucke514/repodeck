@@ -152,19 +152,19 @@ fn comments_title(unsent: &[Unsent]) -> String {
 /// Dónde está cada comentario y que se pierden.
 fn places(ui: &mut Ui, unsent: &[Unsent]) {
     let room = ui.ctx().content_rect().height() * 0.3;
-    egui::ScrollArea::vertical()
+    let area = egui::ScrollArea::vertical()
         .id_salt("comentarios sin enviar")
-        .max_height(room)
-        .show(ui, |ui| {
-            for it in unsent {
-                if unsent.len() > 1 {
-                    ui.label(style::strong(&it.workspace));
-                }
-                for place in &it.places {
-                    ui.label(style::code(place));
-                }
+        .max_height(room);
+    style::scroll_in_modal(ui, area, |ui| {
+        for it in unsent {
+            if unsent.len() > 1 {
+                ui.label(style::strong(&it.workspace));
             }
-        });
+            for place in &it.places {
+                ui.label(style::code(place));
+            }
+        }
+    });
     ui.add_space(4.0);
     ui.label(i18n::count("closing.lost", places_in(unsent)));
 }

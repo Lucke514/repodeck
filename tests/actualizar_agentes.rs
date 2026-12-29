@@ -687,3 +687,29 @@ fn agent_update_buttons_say_their_agent_in_english() {
         expect(&mut harness, text);
     }
 }
+
+/// En una ventana baja, Ajustes se desplaza y la barra va en el margen de la ventana: no pisa los
+/// botones ni los campos, y el contenido no se angosta.
+#[test]
+fn the_scroll_bar_of_the_settings_stays_off_the_content() {
+    let _language = spanish();
+    let computer = Computer::new();
+    fake_codex(&computer, OLD);
+    let mut harness = settings(&computer);
+    harness.set_size([1280.0, 500.0].into());
+    expect(&mut harness, "Actualizar: Codex");
+    harness.run_steps(5);
+    let field = harness.get_by_role_and_label(Role::TextInput, "Tu nombre");
+    let field = field.rect();
+    let button = harness.get_by_label("Actualizar: Codex").rect();
+    assert!((field.width() - 492.0).abs() < 1.0, "{field:?}");
+    // La barra de Ajustes es la que está junto a sus campos.
+    let bars: Vec<_> = harness
+        .query_all_by_role(Role::ScrollBar)
+        .map(|bar| bar.rect())
+        .filter(|bar| (bar.center().x - field.right()).abs() < 24.0)
+        .collect();
+    assert_eq!(bars.len(), 1, "{bars:?}");
+    assert!(bars[0].left() > field.right(), "{bars:?} y {field:?}");
+    assert!(bars[0].left() > button.right(), "{bars:?} y {button:?}");
+}
