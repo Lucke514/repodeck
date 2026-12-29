@@ -348,6 +348,7 @@ fn what_is_typed_is_grouped_and_each_action_is_found() {
     open(&mut harness);
     text(&mut harness, "API");
     expect_row(&mut harness, "api. main, limpio, en uno");
+    expect_row(&mut harness, "api. main, limpio, en dos");
     for title in ["Agentes", "Repos", "Acciones"] {
         assert!(has(&harness, title), "{title}");
     }
