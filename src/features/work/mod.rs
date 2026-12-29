@@ -28,7 +28,7 @@ use std::time::Duration;
 pub use desk::{Desk, View};
 pub use screen_state::Screen;
 pub use seen::{LastSeen, Seen};
-pub use session::{Session, Work};
+pub use session::{Hold, Session, Work};
 pub use workbench::{Page, Workbench, shortcut_mods};
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(15);
