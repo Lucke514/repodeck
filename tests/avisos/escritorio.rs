@@ -138,6 +138,16 @@ fn without_a_notification_service_or_a_bus_nothing_breaks() {
 }
 
 #[test]
+fn a_service_that_starts_later_is_found_on_asking_again() {
+    let Some(bus) = bus() else { return };
+    let mut service = Desktop::at(&bus.address);
+    assert!(wait(|| service.support() == Support::Missing));
+    let _desktop = Fake::new(&bus, ALL, Duration::ZERO);
+    service.recheck();
+    assert!(wait(|| service.support() == Support::Ready));
+}
+
+#[test]
 fn closing_withdraws_them_all_without_waiting_for_a_stuck_desktop() {
     let Some(bus) = bus() else { return };
     let desktop = Fake::new(&bus, ALL, Duration::ZERO);

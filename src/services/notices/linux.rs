@@ -28,6 +28,7 @@ const FAREWELL: Duration = Duration::from_millis(500);
 enum Order {
     Show(Notice),
     Withdraw(u64),
+    Recheck,
     /// Todas, y avisa cuando salieron los pedidos.
     WithdrawAll(Sender<()>),
 }
@@ -92,6 +93,10 @@ impl Notifications for Desktop {
         }
     }
 
+    fn recheck(&mut self) {
+        let _ = self.orders.send(Order::Recheck);
+    }
+
     fn clicked(&mut self) -> Option<Click> {
         self.inbox.take()
     }
@@ -139,6 +144,9 @@ fn run(address: Option<&str>, orders: &Receiver<Order>, inbox: &Inbox) {
             // Se vuelve a preguntar: el servicio pudo partir o cambiar después que la app.
             Order::Show(notice) => show(&proxy, &shown, &notice, capabilities(&proxy, inbox)),
             Order::Withdraw(agent) => withdraw(&proxy, &shown, Some(agent)),
+            Order::Recheck => {
+                capabilities(&proxy, inbox);
+            }
             Order::WithdrawAll(done) => {
                 withdraw(&proxy, &shown, None);
                 let _ = done.send(());

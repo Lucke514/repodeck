@@ -345,6 +345,10 @@ impl eframe::App for App {
             let focused = |event: &egui::Event| matches!(event, egui::Event::WindowFocused(true));
             i.events.iter().any(focused)
         });
+        if returned {
+            // Quizás vuelve de dar o quitar el permiso de los avisos.
+            self.environment.notices.recheck();
+        }
         if at_home && (!self.at_home || returned) {
             self.home.reread();
         }

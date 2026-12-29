@@ -37,6 +37,7 @@ impl App {
             &self.preferences,
         );
         self.overlay = Some(Overlay::Settings(Box::new(settings)));
+        self.environment.notices.recheck();
     }
 
     /// Vuelve a donde estaba la persona, con lo guardado.
@@ -156,6 +157,7 @@ impl App {
             profile: &self.profile,
             photo: self.photo.as_ref(),
             updater: &self.updater,
+            notices: self.environment.notices.support(),
         };
         match settings.show(ctx, shown) {
             None => {}

@@ -22,7 +22,7 @@ pub struct Notice {
 /// Si el sistema permite los avisos.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Support {
-    /// Todavía no se sabe.
+    /// No se sabe: aún no hay respuesta, o no hay a quién preguntar.
     #[default]
     Unknown,
     Ready,
@@ -53,6 +53,8 @@ pub trait Notifications {
     fn withdraw_all(&mut self);
     /// Pide el permiso, donde el sistema lo pide.
     fn ask_permission(&mut self) {}
+    /// Vuelve a preguntar si el sistema los permite. La respuesta llega después.
+    fn recheck(&mut self);
     /// El siguiente aviso pulsado.
     fn clicked(&mut self) -> Option<Click>;
     fn support(&self) -> Support;
@@ -99,7 +101,12 @@ impl Inbox {
     }
 
     fn set(&self, support: Support) {
-        self.letters().support = support;
+        let mut letters = self.letters();
+        if std::mem::replace(&mut letters.support, support) != support
+            && let Some(window) = &letters.window
+        {
+            window.request_repaint();
+        }
     }
 
     fn support(&self) -> Support {

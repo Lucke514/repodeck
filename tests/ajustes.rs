@@ -17,6 +17,7 @@ use repodeck::app::{App, Environment};
 use repodeck::core::profile::Profile;
 use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::guard::Guard;
+use repodeck::services::notices::Support;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
@@ -337,6 +338,71 @@ fn the_notices_start_on_and_what_is_chosen_holds_from_saving() {
     let kept = |key| eframe::get_value::<bool>(&saved, key);
     assert_eq!(kept("notices_waiting"), Some(false));
     assert_eq!(kept("notices_ended"), Some(true));
+}
+
+#[test]
+fn settings_say_when_the_system_cannot_show_the_notices() {
+    let _lock = one_at_a_time();
+    let computer = Computer::new();
+    let spanish = [
+        "Ajustes",
+        "Avisos del sistema",
+        "macOS no permite los avisos de RepoDeck.",
+        "Para permitirlos, abre Configuración del Sistema, Notificaciones, RepoDeck y activa \
+         «Permitir notificaciones».",
+        "Este escritorio no tiene un servicio de notificaciones.",
+        "Para recibirlos, instala o activa uno. La bandeja y los números de las pestañas siguen \
+         funcionando.",
+    ];
+    let english = [
+        "Settings",
+        "System notifications",
+        "macOS doesn't allow RepoDeck notifications.",
+        "To allow them, open System Settings, Notifications, RepoDeck and turn on \
+         “Allow notifications”.",
+        "This desktop has no notification service.",
+        "To get them, install or turn one on. The tray and the tab numbers keep working.",
+    ];
+    for (language, texts) in [("es", spanish), ("en", english)] {
+        let [settings, switch, denied, allow, missing, install] = texts;
+        computer.notices.set_support(Support::Ready);
+        let saved = Saved::with_language(language);
+        let mut harness = open(&saved, computer.environment());
+        click(&mut harness, settings);
+        expect(&mut harness, switch);
+        for support in [Support::Unknown, Support::Ready, Support::NoClicks] {
+            computer.notices.set_support(support);
+            harness.run_steps(3);
+            assert!(!has(&harness, denied) && !has(&harness, missing));
+        }
+        for (support, title, how) in [
+            (Support::Denied, denied, allow),
+            (Support::Missing, missing, install),
+        ] {
+            computer.notices.set_support(support);
+            expect(&mut harness, title);
+            expect(&mut harness, how);
+            // Apagados, no hay nada que decir.
+            press_on(&mut harness, Role::Switch, switch, Key::Space);
+            assert!(!has(&harness, title) && !has(&harness, how));
+            press_on(&mut harness, Role::Switch, switch, Key::Space);
+            assert!(has(&harness, title));
+        }
+    }
+}
+
+#[test]
+fn the_permission_is_read_again_on_opening_settings_and_on_coming_back() {
+    let _lock = one_at_a_time();
+    let computer = Computer::new();
+    let mut harness = open(&person(&[]), computer.environment());
+    expect(&mut harness, "Ajustes de Ana");
+    let before = computer.notices.rechecked();
+    click(&mut harness, "Ajustes de Ana");
+    assert_eq!(computer.notices.rechecked(), before + 1);
+    harness.event(egui::Event::WindowFocused(true));
+    harness.run_steps(3);
+    assert_eq!(computer.notices.rechecked(), before + 2);
 }
 
 #[test]

@@ -13,6 +13,7 @@ use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
 use crate::features::welcome;
 use crate::services::github::{Connection, Failure, State};
+use crate::services::notices::Support;
 use crate::services::tools::Tools;
 use crate::services::update::Updater;
 use crate::ui::signin::{Outcome, SignIn};
@@ -50,6 +51,8 @@ pub struct Shown<'a> {
     pub profile: &'a Profile,
     pub photo: Option<&'a TextureHandle>,
     pub updater: &'a Updater,
+    /// Si el sistema permite los avisos.
+    pub notices: Support,
 }
 
 impl Settings {
@@ -133,7 +136,7 @@ impl Settings {
         ui.add_space(6.0);
         self.preferences.theme_picker(ui);
         ui.add_space(6.0);
-        notices::show(ui, &mut self.preferences);
+        notices::show(ui, &mut self.preferences, shown.notices);
         ui.add_space(6.0);
         if let Some(press) = update_view::version_row(ui, shown.updater) {
             request = Some(Request::Update(press));
