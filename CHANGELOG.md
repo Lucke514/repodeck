@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar. Antigravity todavía no se ha probado con una cuenta real.
+- Al crear un agente, RepoDeck recomienda cuál usar y dice por qué. Tú confirmas.
+- En Ajustes, la sección «Agentes» muestra si cada uno está instalado y con sesión, y permite iniciarla.
+- Se puede usar RepoDeck con uno solo de los tres agentes.
+- Las reglas de commits rigen también en Codex y Antigravity. En Codex hay un límite si tienes `include_only` en su política de variables.
 - Reglas de commits por workspace, con excepciones por repo: firma de los agentes, formato del mensaje, máximo de archivos y ramas protegidas. Se revisan al hacer un commit y al subir en lo que abres desde RepoDeck.
 - En Configurar, la sección «Reglas» reemplaza a «Atribución». Lo que ya tenías configurado sigue igual.
 - Un cambio de las reglas hecho fuera de Configurar no rige hasta que lo aceptas.
