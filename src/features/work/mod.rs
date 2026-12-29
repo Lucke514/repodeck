@@ -14,6 +14,7 @@ pub mod notices;
 pub mod overview;
 pub mod profile_card;
 pub mod repo;
+mod review;
 pub mod screen;
 mod screen_state;
 mod seen;
@@ -27,9 +28,10 @@ mod workbench;
 use std::time::Duration;
 
 pub use desk::{Desk, View};
+pub use review::Parcel;
 pub use screen_state::Screen;
 pub use seen::{LastSeen, Seen};
-pub use session::{Session, Work};
+pub use session::{Hold, Session, Work};
 pub use workbench::{Page, Workbench, shortcut_mods};
 
 pub const REFRESH_EVERY: Duration = Duration::from_secs(15);

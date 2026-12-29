@@ -14,7 +14,7 @@ use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
 use super::tray::Tray;
-use super::{Desk, LastSeen, Screen, Seen, Session, View, Work, agent};
+use super::{Desk, LastSeen, Parcel, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
@@ -313,6 +313,7 @@ impl Workbench {
             Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
             Action::Nav(NavAction::Select(id))
             | Action::SendFailures(id)
+            | Action::SendComments(Some(id))
             | Action::Checks(ChecksAction::Review(id)) => self.desk_of(*id),
             Action::Agent(
                 AgentAction::StartAgent { .. }
@@ -325,7 +326,8 @@ impl Workbench {
                 ViewAction::ShowRepo(_)
                 | ViewAction::PullRepo(_)
                 | ViewAction::Configure(_)
-                | ViewAction::ShowSpecs,
+                | ViewAction::ShowSpecs
+                | ViewAction::ShowChanges,
             ) => self.front(),
             _ => return Some(action),
         };
@@ -457,6 +459,71 @@ impl Workbench {
             self.agent(ctx, environment, conversations, resume);
         }
         self.navigate(NavAction::Select(id));
+    }
+
+    /// Envía los comentarios del workspace a la vista a ese agente, retomándolo si está cerrado, y
+    /// va a él. Sin uno, abre «Nuevo agente» con el mensaje escrito.
+    pub fn send_comments(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+        to: Option<u64>,
+    ) {
+        let is_waiting = to.is_some_and(|id| self.awaits_git(id));
+        let Some(desk) = self.desk() else { return };
+        let Some(id) = to else {
+            if let Some(parcel) = desk.changes.parcel() {
+                let form = Form::with_comments(desk, parcel);
+                self.dialog = Some(Dialog::New(form));
+            }
+            return;
+        };
+        let session = desk.sessions.iter_mut().find(|session| session.id == id);
+        let Some(session) = session.filter(|_| !is_waiting) else {
+            return;
+        };
+        let Some(text) = desk.changes.send_to(session) else {
+            return;
+        };
+        let Some(agent) = session.agent_mut() else {
+            return;
+        };
+        if agent.terminal.is_running() {
+            agent.say(ctx, &text);
+        } else {
+            let resume = AgentAction::ResumeWith(id, text);
+            self.agent(ctx, environment, conversations, resume);
+        }
+        self.navigate(NavAction::Select(id));
+    }
+
+    /// El agente que se está por abrir lleva estos comentarios.
+    pub fn follow_comments(&mut self, parcel: Parcel) {
+        let next = self.next_id;
+        if let Some(desk) = self.desk() {
+            desk.changes.leave_with(parcel, next);
+        }
+    }
+
+    /// Borra los comentarios que un agente ya recibió.
+    fn confirm_comments(&mut self) {
+        let asked = match &self.dialog {
+            Some(Dialog::Git(gate)) => Some(&**gate),
+            _ => None,
+        };
+        let gates = self.checking.iter().chain(asked);
+        let (mut resuming, mut is_starting) = (Vec::new(), false);
+        for gate in gates {
+            match gate.wanted {
+                AgentAction::ResumeWith(id, _) => resuming.push(id),
+                AgentAction::StartAgent { .. } => is_starting = true,
+                _ => {}
+            }
+        }
+        for desk in &mut self.desks {
+            desk.changes.confirm(&desk.sessions, &resuming, is_starting);
+        }
     }
 
     pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
@@ -678,6 +745,11 @@ impl Workbench {
                     desk.view = View::Specs(Box::new(specs));
                 }
             }
+            ViewAction::ShowChanges => {
+                if let Some(desk) = self.desk() {
+                    desk.view = View::Changes;
+                }
+            }
             ViewAction::EditFile(path) => {
                 if let Err(err) = (environment.open_file)(&path) {
                     let text = t!("error.open", path = path.display(), err = err);
@@ -750,6 +822,7 @@ impl Workbench {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
         self.start_checks(ctx, tools);
+        self.confirm_comments();
         let on_view = self.on_view();
         self.seen.note(&self.desks, on_view);
         tool_failed

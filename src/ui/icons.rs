@@ -44,6 +44,13 @@ pub enum Icon {
     Branch,
     Document,
     Terminal,
+    /// Lo que cambió sin commit.
+    Changes,
+    /// Cambiar algo escrito, y quitarlo.
+    Edit,
+    Trash,
+    /// Algo que no se pudo hacer.
+    Alert,
     /// Una carpeta, y una por crear.
     Folder,
     NewFolder,
@@ -119,6 +126,29 @@ impl Icon {
                 Line(&[(2.5, 4.0), (6.5, 8.0), (2.5, 12.0)]),
                 Line(&[(8.5, 12.0), (13.5, 12.0)]),
             ],
+            Self::Changes => &[
+                Line(&[(8.0, 2.5), (8.0, 8.5)]),
+                Line(&[(5.0, 5.5), (11.0, 5.5)]),
+                Line(&[(5.0, 13.0), (11.0, 13.0)]),
+            ],
+            Self::Edit => &[Line(&[
+                (10.5, 2.5),
+                (13.5, 5.5),
+                (6.0, 13.0),
+                (2.5, 13.5),
+                (3.0, 10.0),
+                (10.5, 2.5),
+            ])],
+            Self::Trash => &[
+                Line(&[(2.5, 4.5), (13.5, 4.5)]),
+                Line(&[(6.0, 4.5), (6.0, 3.0), (10.0, 3.0), (10.0, 4.5)]),
+                Line(&[(4.0, 4.5), (4.7, 13.0), (11.3, 13.0), (12.0, 4.5)]),
+            ],
+            Self::Alert => &[
+                Circle(8.0, 8.0, 6.25),
+                Line(&[(8.0, 4.75), (8.0, 8.5)]),
+                Line(&[(8.0, 10.6), (8.0, 11.6)]),
+            ],
             Self::Folder => &[Line(&FOLDER)],
             Self::NewFolder => &[
                 Line(&FOLDER),
@@ -169,7 +199,7 @@ impl Icon {
             Self::Waiting => colors().accent,
             Self::Working => colors().busy,
             Self::Ready => colors().ok,
-            Self::Error => colors().error,
+            Self::Error | Self::Alert => colors().error,
             _ => colors().text,
         }
     }

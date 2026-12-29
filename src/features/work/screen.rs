@@ -4,7 +4,7 @@ use eframe::egui::{self, TextureHandle, Ui};
 
 use super::dialog::Dialog;
 use super::profile_card::{self, Card};
-use super::{Desk, View, Workbench, agent, new_agent, repo, sidebar};
+use super::{Desk, View, Workbench, agent, new_agent, repo, review, sidebar};
 use crate::core::conversations::Conversations;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
@@ -116,6 +116,7 @@ pub fn show(
             let last = conversations.of_workspace(&root);
             new_agent::start_view(ui, desk, last, actions);
         }
+        View::Changes => review::show(ui, desk, bench.seen.list(), actions),
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
         View::Specs(view) => match view.show(ui) {
             Some(specs::Request::Close) => desk.show_last(),

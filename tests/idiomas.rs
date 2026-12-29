@@ -196,6 +196,47 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
 }
 
 #[test]
+fn the_uncommitted_changes_screen_is_translated() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    fs::write(root.join("beta/a"), "one\n").unwrap();
+    let mut harness = app(&Saved::with_language("en"), Some(root), SIZE);
+    click(&mut harness, "Changes. 4 files");
+    expect(&mut harness, "Uncommitted changes");
+    expect(&mut harness, "in 4 files across 2 repos");
+    click(&mut harness, "Comment on line 1: + one");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("fix");
+    harness.run_steps(3);
+    click(&mut harness, "Add comment");
+    expect(&mut harness, "a. +1 −0. 1 comment");
+    expect(&mut harness, "beta/a:1. fix");
+    assert_no_spanish(&harness);
+
+    // El pie, la lista de destinos y la pregunta al cerrar.
+    expect(&mut harness, "Send to");
+    click(&mut harness, "Send to: New agent");
+    expect(&mut harness, "New agent, Send to");
+    assert_no_spanish(&harness);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    click(&mut harness, "Edit: beta/a:1");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    click(&mut harness, "Cancel");
+    expect(&mut harness, "Remove: beta/a:1");
+    click(&mut harness, "Close ws");
+    expect(&mut harness, "1 unsent comment in ws");
+    expect(&mut harness, "If you close, it's lost.");
+    expect(&mut harness, "Close and lose it");
+    assert_no_spanish(&harness);
+}
+
+#[test]
 fn the_tray_of_waiting_agents_is_translated() {
     let _lock = one_at_a_time();
     let setup = Setup::new();
