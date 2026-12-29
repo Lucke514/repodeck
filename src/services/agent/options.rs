@@ -100,7 +100,11 @@ impl Catalog {
             return model.efforts.clone();
         }
         if self.models.is_empty() {
-            return Vec::new();
+            // Antigravity no entrega su lista sin sesión, pero `--effort` vale igual.
+            return match provider {
+                Provider::Antigravity => Effort::ALL.to_vec(),
+                Provider::Claude | Provider::Codex => Vec::new(),
+            };
         }
         let mut common = Effort::ALL.to_vec();
         common.retain(|effort| {
@@ -159,10 +163,27 @@ impl Catalogs {
         }
     }
 
+    /// Si la lista de Codex llegó vacía, la próxima `load` la vuelve a pedir. Se llama al abrir
+    /// una ventana, nunca en cada cuadro.
+    pub fn retry(&mut self) {
+        let is_done = self.reading.as_ref().is_some_and(|task| !task.is_running());
+        if is_done && self.codex.models.is_empty() {
+            self.reading = None;
+        }
+    }
+
     pub fn poll(&mut self) {
         if let Some(read) = self.reading.as_mut().and_then(Task::poll) {
             self.codex = read;
         }
+    }
+}
+
+/// Si informa con qué modelo y permisos está mientras corre.
+pub fn reports_settings(provider: Provider) -> bool {
+    match provider {
+        Provider::Claude | Provider::Antigravity => true,
+        Provider::Codex => false,
     }
 }
 
@@ -192,7 +213,11 @@ pub fn is_model(provider: Provider, id: &str, alias: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+    use std::time::Duration;
+
     use super::*;
+    use crate::services::tools::tests::{script, tools};
 
     #[test]
     fn an_empty_catalog_offers_nothing() {
@@ -200,6 +225,31 @@ mod tests {
         assert_eq!(empty.find(Provider::Claude, "opus"), None);
         assert_eq!(empty.efforts(Provider::Claude, None), []);
         assert_eq!(empty.efforts(Provider::Claude, Some("opus")), []);
+        assert_eq!(empty.efforts(Provider::Codex, None), []);
+        assert_eq!(empty.efforts(Provider::Antigravity, None), Effort::ALL);
+    }
+
+    #[test]
+    fn an_empty_codex_list_is_asked_again_only_on_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let codex = |text| script(&dir.path().join("bin/codex"), text);
+        let ctx = Context::default();
+        let mut catalogs = Catalogs::default();
+        let read = |catalogs: &mut Catalogs| {
+            catalogs.load(&ctx, &tools, Provider::Codex);
+            while catalogs.reading.as_ref().is_some_and(Task::is_running) {
+                thread::sleep(Duration::from_millis(10));
+                catalogs.poll();
+            }
+            catalogs.of(Provider::Codex).models.len()
+        };
+        codex("exit 1");
+        assert_eq!(read(&mut catalogs), 0);
+        codex(r#"echo '{"models":[{"slug":"a","visibility":"list"}]}'"#);
+        assert_eq!(read(&mut catalogs), 0);
+        catalogs.retry();
+        assert_eq!(read(&mut catalogs), 1);
     }
 
     #[test]

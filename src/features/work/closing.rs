@@ -7,6 +7,7 @@ use rust_i18n::t;
 use super::{Desk, Session};
 use crate::core::i18n;
 use crate::features::action::Closing;
+use crate::services::agent::{Session as AgentSession, reports_settings};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -122,8 +123,8 @@ pub enum Restart {
 pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Restart> {
     let modal = style::modal(ctx, "reiniciar", 480.0, |ui| {
         heading(ui, t!("restart.title", name = session.title()).into_owned());
-        let agent = session.agent();
-        let agent = agent.map_or("", |agent| agent.provider().short_name());
+        let provider = session.agent().map(AgentSession::provider);
+        let agent = provider.map_or("", |provider| provider.short_name());
         let blank = session.reopens_blank();
         // Sin conversación que retomar no hay nada que elegir.
         if blank {
@@ -131,7 +132,10 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
             ui.label(t!("restart.unknown"));
         } else {
             let (same, new) = (t!("restart.same"), t!("restart.new"));
-            let detail = t!("restart.same_detail", agent = agent);
+            let detail = match provider.is_none_or(reports_settings) {
+                true => t!("restart.same_detail", agent = agent),
+                false => t!("restart.same_detail_chosen", agent = agent),
+            };
             if style::option(ui, !*over, &same, &detail).clicked() {
                 *over = false;
             }

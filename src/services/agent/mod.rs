@@ -33,6 +33,7 @@ pub use claude::launch::Launch as ClaudeLaunch;
 pub use ask::{Ask, Demand, Facts, Model, Response};
 pub use options::{
     Catalog, Catalogs, Effort, Mode, ModelChoice, Options, catalog, defaults, is_model, modes,
+    reports_settings,
 };
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
@@ -509,6 +510,8 @@ impl Session {
     /// Lo que rige: lo que informa el agente y, mientras no informe, lo que se eligió.
     pub fn current(&self) -> Options {
         let model = match (&self.facts.model, &self.options.model) {
+            // No consta que `--model` acepte el identificador que informa Antigravity.
+            (_, chosen) if self.provider == Provider::Antigravity => chosen.clone(),
             (Some(model), Some(chosen)) if is_model(self.provider, &model.id, chosen) => {
                 Some(chosen.clone())
             }
@@ -671,6 +674,23 @@ mod tests {
         assert_eq!(session.id(), Some("dos"));
         assert!(!session.can_resume());
         assert_eq!(session.title(), "");
+    }
+
+    #[test]
+    fn antigravity_keeps_only_the_model_the_person_chose() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = session(dir.path());
+        session.provider = Provider::Antigravity;
+        session.learn(Facts {
+            model: Some(Model {
+                id: "informado".into(),
+                name: "Informado".into(),
+            }),
+            ..Facts::default()
+        });
+        assert_eq!(session.current().model, None);
+        session.options.model = Some("elegido".into());
+        assert_eq!(session.current().model.as_deref(), Some("elegido"));
     }
 
     #[test]

@@ -52,7 +52,7 @@ que habías elegido para el otro se borra.
 |---|---|---|---|
 | Claude Code | Sí | Sí | Pregunta antes, Acepta ediciones, Planifica, Automático |
 | Codex | Los que entrega `codex debug models` | Los que acepta el modelo | Pregunta antes, Acepta ediciones, Automático |
-| Antigravity | No se ofrece | No se ofrece | Pregunta antes, Acepta ediciones, Planifica, Automático |
+| Antigravity | No se ofrece | Sí | Pregunta antes, Acepta ediciones, Planifica, Automático |
 
 Los permisos no significan lo mismo en los tres:
 
@@ -74,7 +74,8 @@ La fila de cada agente dice lo que el programa informa, por ejemplo **Trabajando
 **Se cortó**. Si no informa nada, dice **Abierto**. Si Codex pide confiar en la carpeta, su fila queda esperando y
 respondes en la terminal.
 
-En el encabezado, Antigravity informa su modelo, esfuerzo, permisos y contexto usado. De Codex ves lo que elegiste.
+En el encabezado, Antigravity informa su modelo, esfuerzo, permisos y contexto usado. De Codex ves lo que elegiste
+al abrirlo, y con eso vuelve si lo reinicias, aunque después lo hayas cambiado en su terminal.
 
 A un Codex o Antigravity abierto no se le puede
 [enviar un fallo de verificación](verificaciones-agente.md#enviar-un-fallo-al-agente): copia la salida y pégala en su

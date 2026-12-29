@@ -4,9 +4,10 @@ mod comun;
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use eframe::egui::{
-    Key, Modifiers,
+    Event, Key, Modifiers,
     accesskit::{Role, Toggled},
 };
 use egui_kittest::Harness;
@@ -14,7 +15,8 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 use repodeck::core::provider::Provider;
 
-use comun::agentes::{arguments, install};
+use comun::agentes::{arguments, install, saved};
+use comun::inicio::save;
 use comun::taller::Setup;
 use comun::{Saved, choose, click, expect, has, on_screen, wait};
 
@@ -307,4 +309,125 @@ fn nuevo_agente_antiguo_dice_en_su_cabecera_que_no_informa_su_estado() {
     // Su estado no se inventa.
     let open = harness.query_all_by_label_contains("Codex, abierto");
     assert!(open.count() > 0, "{:#?}", on_screen(&harness));
+}
+
+/// Espera a que `label` deje de verse.
+fn gone(harness: &mut Harness<'_, App>, label: &str) -> bool {
+    wait(|| {
+        harness.step();
+        !has(harness, label)
+    })
+}
+
+#[test]
+fn nuevo_agente_vuelve_a_comprobar_al_volver_a_la_app() {
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    let line = "Instala Codex y Antigravity para usarlos.";
+    expect(&mut harness, line);
+    install(&setup);
+    let focused = Event::WindowFocused(true);
+    harness.input_mut().events.push(focused);
+    assert!(gone(&mut harness, line));
+}
+
+#[test]
+fn nuevo_agente_comprueba_de_nuevo_al_terminar_la_bienvenida() {
+    let setup = Setup::new();
+    setup.computer.set("signed-in", true);
+    setup.computer.set("git-ready", true);
+    let asked = setup.computer.path("preguntado");
+    let missing = format!("touch {}; exit 127", asked.display());
+    setup.computer.program("codex", &missing);
+    let root = setup.workspace("ws", &["api"]);
+    let mut saved = Saved::first_time();
+    eframe::set_value(&mut saved, "language", &"es");
+    let mut harness = setup.open_with(&saved, &root);
+    expect(&mut harness, "Hola, Ana Rojas");
+    assert!(wait(|| {
+        harness.step();
+        asked.exists()
+    }));
+    // Que la app alcance a recibir esa respuesta.
+    std::thread::sleep(Duration::from_millis(500));
+    harness.run_steps(3);
+    install(&setup);
+    click(&mut harness, "Empezar");
+    expect(&mut harness, "¿Qué quieres que haga?");
+    assert!(gone(
+        &mut harness,
+        "Instala Codex y Antigravity para usarlos."
+    ));
+    assert!(!has(&harness, "Instala Codex para usarlo."));
+}
+
+#[test]
+fn nuevo_agente_quita_el_aviso_de_claude_si_ya_esta_instalado() {
+    let setup = Setup::new();
+    install(&setup);
+    setup.computer.install("claude", false);
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&saved(&root, Provider::Claude, "es"), &root);
+    expect(&mut harness, "Instala Claude Code para usarlo.");
+    setup.computer.install("claude", true);
+    click(&mut harness, "Retomar");
+    assert!(gone(&mut harness, "Esto funciona con Claude Code"));
+}
+
+#[test]
+fn nuevo_agente_sin_ninguno_instalado_pide_instalar_uno() {
+    let setup = Setup::new();
+    setup.computer.install("claude", false);
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    expect(
+        &mut harness,
+        "Ningún agente está instalado. Instala uno para empezar.",
+    );
+}
+
+#[test]
+fn nuevo_agente_guarda_un_codex_sin_titulo_y_le_pone_el_que_llega() {
+    let setup = Setup::new();
+    install(&setup);
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    new_agent(&mut harness);
+    click(&mut harness, "Codex, Listo");
+    harness.get_all_by_label("Empezar").last().unwrap().click();
+    let saved_as = |harness: &mut Harness<'_, App>, title: &str| {
+        let mut saved = Saved::with_language("es");
+        wait(|| {
+            harness.step();
+            save(harness, &mut saved);
+            let kept = eframe::get_value::<Vec<String>>(&saved, "agent_conversations");
+            let title = format!(r#""title":"{title}""#);
+            kept.is_some_and(|kept| kept.iter().any(|it| it.contains(&title)))
+        })
+    };
+    setup.order("ws", "trabaja");
+    assert!(saved_as(&mut harness, "Codex"));
+    setup.order("ws", "nombre Moneda");
+    assert!(saved_as(&mut harness, "Moneda"));
+}
+
+#[test]
+fn nuevo_agente_dice_que_los_ajustes_cortan_al_que_no_informa_su_estado() {
+    let setup = Setup::new();
+    install(&setup);
+    // Uno que se abre y no informa nada.
+    setup.computer.program(
+        "codex",
+        "case \"$*\" in --version) echo 'codex-cli 0.180.0' ;; 'login status') ;; \
+         *) sleep 60 ;; esac",
+    );
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&saved(&root, Provider::Codex, "es"), &root);
+    click(&mut harness, "Retomar");
+    click(&mut harness, "Permisos de siempre");
+    expect(
+        &mut harness,
+        "La sesión se cierra ahora y se vuelve a abrir con la misma conversación. Se corta lo que esté haciendo. Los permisos que diste para esta sesión se piden de nuevo.",
+    );
 }

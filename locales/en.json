@@ -1322,6 +1322,8 @@
     "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",
     "when_done_new": "Applies when %{agent} finishes what it's doing. The session closes and a new conversation opens. Permissions you gave for this session are asked again.",
     "reopens_new": "The session closes and a new conversation opens. Permissions you gave for this session are asked again.",
+    "reopens_now": "The session closes now and reopens with the same conversation. Whatever it's doing is cut off. Permissions you gave for this session are asked again.",
+    "reopens_now_new": "The session closes now and a new conversation opens. Whatever it's doing is cut off. Permissions you gave for this session are asked again.",
     "apply": "Apply",
     "for_workspace": "Change for the whole workspace"
   },
@@ -1330,6 +1332,7 @@
     "same": "Keep the same conversation",
     "same_detail": "%{agent} comes back with the whole conversation, the same model and the same permissions.",
     "new": "Start over",
+    "same_detail_chosen": "%{agent} comes back with the whole conversation, and with the model and permissions you chose when you opened it.",
     "new_detail": "Opens a new conversation. The previous one is saved and you can resume it.",
     "same_keeps": "the conversation and the files it already changed.",
     "same_cuts": "whatever it's doing now and the permissions you gave for this session.",
@@ -1381,6 +1384,7 @@
     },
     "chosen": "You picked %{agent}. We'll keep it if you change repos.",
     "none_ready": "No agent is ready. Sign in to one to get started.",
+    "none_installed": "No agent is installed. Install one to get started.",
     "unchecked": "%{agent} didn't respond. You can still open it: if you need to sign in, it will ask in its terminal.",
     "install": {
       "one": "Install %{names} to use it.",

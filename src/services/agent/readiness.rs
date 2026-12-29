@@ -71,7 +71,11 @@ impl Statuses {
 
     /// Como `check`, para uno solo, que hasta responder queda comprobando.
     pub fn recheck(&mut self, ctx: &Context, tools: &Tools, provider: Provider) {
-        self.answers[provider as usize] = None;
+        let index = provider as usize;
+        self.answers[index] = None;
+        // La respuesta en camino es de antes: se descarta.
+        self.asking[index] = Task::default();
+        self.again[index] = false;
         self.ask_again(ctx, tools, provider);
     }
 
