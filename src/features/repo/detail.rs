@@ -274,6 +274,8 @@ pub fn show(
     egui::ScrollArea::vertical()
         .id_salt(("repo", name))
         .auto_shrink([false, false])
+        // El canal va en el margen de la página.
+        .content_margin(0.0)
         .show(ui, |ui| {
             frame.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 16.0;
