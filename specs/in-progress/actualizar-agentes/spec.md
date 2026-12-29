@@ -70,6 +70,8 @@ Desde RepoDeck se puede actualizar Claude Code, Codex y Antigravity con un botó
 - 2026-12-29 Reemplaza, solo en lo de actualizar, el no-objetivo «Instalar o actualizar los programas» de `codex-antigravity` (pedido del usuario: «el proyecto deberia poder actualizar esos CLI desde claude agy y codex»).
 - 2026-12-29 Pantallas propuestas en Claude Design, página «Propuestas», «Actualizar los agentes»: `ActualizarAgentes` y `ActualizarAgentesEstados`, con su versión en inglés. Se aprueban junto con esta spec.
 - 2026-12-29 La spec y las pantallas quedan aprobadas (respuesta del usuario: «Aprobar y programar»).
+- 2026-12-29 Comprobado, Codex sin `update` (E2) — la 0.105.0 y la 0.125.0 toman «update» como pedido y abren una sesión, sin error; la 0.128.0, la publicada después de la 0.125.0, ya lo conoce. Con una anterior no se corre nada: se dice que no sabe actualizarse y se ofrece «Cómo actualizarlo».
+- 2026-12-29 Textos y pasos que no estaban en las pantallas aprobadas, por confirmar con el usuario: «Codex 0.125.0 no sabe actualizarse solo.», la pregunta al cerrar RepoDeck («Codex se está actualizando»), «Comprobando» antes y después de actualizar, y que Escape pase el teclado a «Detener».
 
 ## Open questions
 
@@ -79,7 +81,7 @@ Ninguna.
 
 Parte cuando el usuario apruebe esta spec y las pantallas.
 
-**Gates**: los de `specs/in-progress/codex-antigravity/plan.md` (formato, Clippy, tipos y pruebas). Baseline al empezar T1.
+**Gates**: los de `specs/in-progress/codex-antigravity/plan.md` (formato, Clippy, tipos y pruebas). Baseline 2026-12-29 en `97f4f54`: formato, Clippy y pruebas en verde.
 
 **Measurements**: — none
 
@@ -95,36 +97,36 @@ Parte cuando el usuario apruebe esta spec y las pantallas.
 
 ## T1 — Versión instalada y comando de cada agente
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Implements**: R1, R2, E4
 - **Files**: `src/services/agent/readiness.rs`
 - **Do**: conservar la versión leída junto al estado, también sin sesión, y sumar el comando para actualizar junto al de iniciar sesión.
 - **Acceptance**: la versión se conoce con y sin sesión, y no se conserva ningún otro texto del programa.
 - **Verify**: `cargo test readiness`, con programas de mentira
-- **Notes**: —
+- **Notes**: versión junto al estado, `update_command` y `updates_itself`
 
 ## T2 — La actualización en Ajustes
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Implements**: R1, R2, R3, R4, R6, E1, E2, E3, E4, E5
 - **Files**: `src/ui/signin.rs`, `src/features/settings/agents.rs`, `src/features/settings/agent_update.rs`, `src/features/settings.rs`, `locales/es.json`, `locales/en.json`
 - **Do**: la fila con versión y botón, la pregunta si hay agentes abiertos, la terminal y el resultado. La terminal con marco se comparte con el inicio de sesión.
 - **Acceptance**: cada resultado de R3 y de los casos borde se ve como en las pantallas aprobadas.
 - **Verify**: `cargo test agent_update`, con un actualizador de mentira que cambia la versión, no la cambia, falla o no conoce `update`; más las pruebas de contraste e idiomas
-- **Notes**: —
+- **Notes**: `agent_update.rs`; la terminal con marco quedó en `AgentTerminal`. `tests/actualizar_agentes.rs`, 17 pruebas
 
 ## T3 — El aviso de la pantalla de trabajo y el cierre
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Implements**: R5, E6
 - **Files**: `src/features/work/agent.rs`, `src/features/action.rs`, `src/app/dispatch.rs`, `src/app/mod.rs`
 - **Do**: el botón del aviso abre Ajustes en esa actualización, y el cierre de la app la cuenta como algo en curso.
 - **Acceptance**: desde el aviso se llega a la actualización con un clic, y cerrar la app a mitad pregunta.
 - **Verify**: `cargo test`, con una prueba de cada camino
-- **Notes**: —
+- **Notes**: `App::question` decide en un solo lugar si se pregunta antes de cerrar
 
 ## T4 — Documentar y dejar el diseño al día
 
@@ -135,7 +137,7 @@ Parte cuando el usuario apruebe esta spec y las pantallas.
 - **Do**: explicar cómo actualizar y qué hacer si falla, sumar las capturas y pasar los tableros a «App hoy».
 - **Acceptance**: la guía describe lo que hace la app y las capturas calzan con los tableros.
 - **Verify**: `cargo test --test capturas -- --ignored`
-- **Notes**: —
+- **Notes**: guía, registro de cambios y capturas listos; falta pasar los tableros a «App hoy», cuando esté en `main`
 
 ## T5 — Probar en un Mac con los programas reales
 

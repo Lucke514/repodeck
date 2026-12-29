@@ -44,6 +44,8 @@ Va en dos entregas.
 
 - Programado, todavía sin publicar: [Codex y Antigravity](codex-antigravity.md) junto a Claude Code, con su
   estado en Ajustes y la recomendación de cuál usar.
+- Programado, todavía sin publicar: [actualizar los agentes](codex-antigravity.md#actualizar-un-agente) desde
+  RepoDeck. Falta probarlo en un Mac.
 - Falta probar los tres agentes reales desde RepoDeck.
 - Entrega siguiente (`seguir-con-otro-agente`): seguir un trabajo con otro agente cuando uno llega a su límite.
 
