@@ -1,0 +1,90 @@
+# Tasks: Seguir con otro agente
+
+> Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
+> Status: in-review
+> Last updated: 2026-12-29
+
+## T1 [P] — Ver un límite real
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C1 · **Implements**: R1, E3
+- **Files**: `specs/in-progress/seguir-con-otro-agente/comprobado.md`
+- **Do**: Anotar lo corrido con servicios simulados. Cuando una cuenta del usuario llegue a su límite en el uso diario, anotar qué informa cada programa, sin datos de la cuenta. No se gasta cupo a propósito.
+- **Acceptance**: Se sabe qué informa Claude Code mientras espera el cupo, y si Antigravity se puede reconocer. No detiene a las demás tareas.
+- **Verify**: lo anotado, con la versión de cada programa
+- **Notes**: —
+
+## T2 [P] — Reconocer el límite de cada programa
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C1 · **Implements**: R1, E3
+- **Files**: `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/agent/codex/mod.rs`, `src/services/agent/antigravity/mod.rs`, `src/services/agent_status.rs`
+- **Do**: Sumar `StopFailure` y `Session::limit()`, y borrarlo cuando el agente vuelve a trabajar.
+- **Acceptance**: Un límite se distingue de un error de red en Claude Code y en Codex.
+- **Verify**: `cargo test agent` con los avisos capturados el 2026-12-29 y un programa de prueba
+- **Notes**: —
+
+## T3 [P] — Armar el mensaje
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C2 · **Implements**: R4, E2
+- **Files**: `src/core/handoff.rs`, `src/core/mod.rs`, `locales/es.json`, `locales/en.json`
+- **Do**: Escribir la función y sus textos.
+- **Acceptance**: Cada criterio de R4 tiene su prueba, también el máximo y el `@`.
+- **Verify**: `cargo test handoff`, que incluye `the_message_fits`
+- **Notes**: —
+
+## T4 — La ventana «Seguir con otro agente»
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C3 · **Implements**: R3, R5, R9, E1, E2, E6, E7
+- **Files**: `src/features/work/continue_with.rs`, `src/features/work/new_agent.rs`, `src/features/work/dialog.rs`, `src/features/work/mod.rs`, `locales/`
+- **Do**: Compartir las piezas de «Nuevo agente» y dibujar `SeguirVentana` y `SeguirEstados`.
+- **Acceptance**: Cada estado del tablero se ve igual en la app, se usa con el teclado y está en los dos idiomas.
+- **Verify**: `cargo test --test seguir`, `cargo test --test temas`, `cargo test --test idiomas` y las capturas junto a los tableros
+- **Notes**: —
+
+## T5 — Detener uno y abrir el otro
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C4 · **Implements**: R6, R7, E4, E5
+- **Files**: `src/features/action.rs`, `src/features/work/workbench.rs`, `src/services/agent/mod.rs`, `tests/seguir.rs`
+- **Do**: La acción nueva, el título del trabajo y qué queda si el otro no se abre.
+- **Acceptance**: Nunca corren los dos a la vez, y dos confirmaciones abren un solo agente.
+- **Verify**: `cargo test --test seguir` con programas de prueba
+- **Notes**: —
+
+## T6 — La barra, «Reiniciar», la fila y el aviso
+
+- [ ] Done
+- **Owner**: —
+- **Component**: C5 · **Implements**: R1, R2, R8, R10
+- **Files**: `src/features/work/agent.rs`, `src/features/work/closing.rs`, `src/features/work/session.rs`, `src/features/work/notices.rs`, `locales/`
+- **Do**: Dibujar `SeguirLimite` y `SeguirReiniciar`, y los textos de la fila y del aviso.
+- **Acceptance**: Desde las dos entradas se llega a la ventana, también en la ventana mínima.
+- **Verify**: `cargo test --test seguir`, `cargo test --test avisos` y las capturas
+- **Notes**: —
+
+## T7 — Documentar
+
+- [ ] Done
+- **Owner**: —
+- **Component**: — · **Implements**: all (documentation)
+- **Files**: `docs/codex-antigravity.md`, `docs/hoja-de-ruta.md`, `README.md`, `CHANGELOG.md`, `tests/capturas/taller.rs`
+- **Do**: Explicar cómo pasar un trabajo, qué recibe el otro agente y qué no. Sumar las capturas y pasar los tableros a «App hoy» cuando esté en `main`.
+- **Acceptance**: La guía describe lo que hace la app, con sus límites.
+- **Verify**: seguir la guía en la app
+- **Notes**: —
+
+---
+
+## Gaps found in verification
+
+---
+
+## Verification reports
