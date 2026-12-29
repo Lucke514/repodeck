@@ -21,13 +21,10 @@ impl App {
         // Cualquier cambio de pantalla, también con un atajo, deja atrás la bandeja.
         self.bench.tray = None;
         match action {
-            Action::Nav(NavAction::Close(target)) => {
-                if !closing::asks(&self.bench.desks, target) {
-                    self.close(ctx, target);
-                } else {
-                    self.bench.dialog = Some(Dialog::closing(&self.bench.desks, target));
-                }
-            }
+            Action::Nav(NavAction::Close(target)) => match self.question(target) {
+                Some(question) => self.bench.dialog = Some(question),
+                None => self.close(ctx, target),
+            },
             Action::Nav(action) => self.bench.navigate(action),
             Action::Agent(action) => {
                 let conversations = &mut self.conversations;
@@ -50,6 +47,12 @@ impl App {
             Action::CommentsLeaving(parcel) => self.bench.follow_comments(parcel),
             Action::PickRepos => self.pick_repos(ctx),
             Action::OpenSettings(opener) => self.open_settings(ctx, opener),
+            Action::UpdateAgent(provider, opener) => {
+                self.open_settings(ctx, Some(opener));
+                if let Some(Overlay::Settings(settings)) = &mut self.overlay {
+                    settings.update_agent(ctx, provider);
+                }
+            }
             Action::Publish(request) => self.publish(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),
             Action::Update(Press::Install) => self.updater.install(),
@@ -57,6 +60,14 @@ impl App {
                 self.apply(ctx, Action::Nav(NavAction::Close(Closing::Update)));
             }
         }
+    }
+
+    /// Lo que hay que preguntar antes de ese cierre, si hay algo.
+    pub(super) fn question(&mut self, target: Closing) -> Option<Dialog> {
+        // Una actualización solo se corta al cerrar la app.
+        let updating = target == Closing::App && self.updating().is_some();
+        let asks = updating || closing::asks(&self.bench.desks, target);
+        asks.then(|| Dialog::closing(&self.bench.desks, target, updating))
     }
 
     pub(super) fn close(&mut self, ctx: &Context, target: Closing) {

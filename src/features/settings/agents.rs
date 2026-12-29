@@ -1,20 +1,21 @@
-//! La sección «Agentes» de Ajustes: cómo está cada uno, qué hacer si no está listo, y su inicio de
-//! sesión.
+//! La sección «Agentes» de Ajustes: la versión de cada uno, cómo está, qué hacer si no está listo,
+//! y su inicio de sesión.
 
 use std::borrow::Cow;
 
-use eframe::egui::accesskit::Role;
 use eframe::egui::{self, Align, Color32, Context, Key, Label, Layout, Modifiers, RichText, Ui};
 use rust_i18n::t;
 
 use super::{Settings, Shown, WIDTH};
 use crate::core::provider::Provider;
-use crate::features::welcome;
 use crate::services::agent::readiness::{Readiness, Statuses, dotted};
 use crate::services::tools::{Tool, Tools};
-use crate::ui::signin::Outcome;
+use crate::ui::signin::{AgentSignIn, Outcome};
 use crate::ui::style;
 use crate::ui::theme::colors;
+
+/// El ancho del nombre y la versión, para que los estados queden alineados.
+const NAME: f32 = 146.0;
 
 /// Lo que se puede hacer con uno que no está listo.
 #[derive(Clone, Copy)]
@@ -22,29 +23,45 @@ enum Step {
     Install,
     SignIn,
     Recheck,
-    Update,
 }
 
-/// Una fila por agente. Responde en cuál pidió la persona iniciar sesión.
-pub(super) fn section(ui: &mut Ui, readiness: &mut Statuses, tools: &Tools) -> Option<Provider> {
+/// Lo que la persona pidió y reemplaza el contenido de Ajustes.
+pub(super) enum Pick {
+    SignIn(Provider),
+    Update(Provider),
+}
+
+/// Una fila por agente.
+pub(super) fn section(ui: &mut Ui, readiness: &mut Statuses, tools: &Tools) -> Option<Pick> {
     ui.label(style::strong(t!("agent_signin.agents")));
-    let mut sign_in = None;
+    let mut picked = None;
     for provider in Provider::ALL {
-        match row(ui, provider, readiness.of(provider)) {
-            Some(Step::SignIn) => sign_in = Some(provider),
+        let found = (readiness.of(provider), readiness.version(provider));
+        let (step, update) = row(ui, provider, found);
+        if update {
+            picked = Some(Pick::Update(provider));
+        }
+        match step {
+            Some(Step::SignIn) => picked = Some(Pick::SignIn(provider)),
             Some(Step::Recheck) => readiness.recheck(ui.ctx(), tools, provider),
-            Some(Step::Install | Step::Update) => {
+            Some(Step::Install) => {
                 let url = Tool::Agent(provider).install_url();
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
             None => {}
         }
     }
-    sign_in
+    picked
 }
 
-fn row(ui: &mut Ui, provider: Provider, found: Option<Readiness>) -> Option<Step> {
+/// Responde el paso pulsado y si se pidió actualizar.
+fn row(
+    ui: &mut Ui,
+    provider: Provider,
+    (found, version): (Option<Readiness>, Option<[u32; 3]>),
+) -> (Option<Step>, bool) {
     let mut pressed = None;
+    let mut update = false;
     ui.horizontal(|ui| {
         match found {
             None => style::working_icon(ui),
@@ -52,11 +69,20 @@ fn row(ui: &mut Ui, provider: Provider, found: Option<Readiness>) -> Option<Step
             Some(Readiness::Missing) => style::error_icon(ui),
             Some(_) => style::caution_icon(ui),
         }
-        welcome::tool_name(ui, Tool::Agent(provider));
+        let at = ui.cursor().left();
+        ui.label(style::strong(provider.name()));
+        if let Some(version) = version {
+            ui.label(RichText::new(dotted(version)).color(colors().muted));
+        }
+        ui.add_space((at + NAME - ui.cursor().left()).max(0.0));
         let (text, color, step) = described(found);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            // Uno instalado se puede actualizar, se haya podido leer su versión o no.
+            if found.is_some_and(|found| found != Readiness::Missing) {
+                update = button(ui, t!("agent_update.update"), provider);
+            }
             if let Some(step) = step
-                && button(ui, step, provider)
+                && button(ui, label(step), provider)
             {
                 pressed = Some(step);
             }
@@ -65,7 +91,7 @@ fn row(ui: &mut Ui, provider: Provider, found: Option<Readiness>) -> Option<Step
             });
         });
     });
-    pressed
+    (pressed, update)
 }
 
 /// El estado en palabras, su color y lo que se puede hacer.
@@ -80,29 +106,41 @@ fn described(found: Option<Readiness>) -> (Cow<'static, str>, Color32, Option<St
             let text = t!("readiness.unknown_because", reason = reason.message());
             (text, warn, Some(Step::Recheck))
         }
-        Some(Readiness::Outdated { found, needed }) => {
-            let (found, needed) = (dotted(found), dotted(needed));
-            let text = t!("readiness.outdated", found = found, needed = needed);
-            (text, warn, Some(Step::Update))
-        }
+        Some(Readiness::Outdated { found, needed }) => (outdated(found, needed), warn, None),
     }
 }
 
-fn button(ui: &mut Ui, step: Step, provider: Provider) -> bool {
-    let text = match step {
+/// Lo que se dice de una versión que no informa su estado.
+pub(super) fn outdated(found: [u32; 3], needed: [u32; 3]) -> Cow<'static, str> {
+    let (found, needed) = (dotted(found), dotted(needed));
+    t!("readiness.outdated", found = found, needed = needed)
+}
+
+fn label(step: Step) -> Cow<'static, str> {
+    match step {
         Step::Install => t!("welcome.how_to_install"),
         Step::SignIn => t!("agent_signin.sign_in"),
         Step::Recheck => t!("agent_signin.recheck"),
-        Step::Update => t!("readiness.update"),
-    };
+    }
+}
+
+fn button(ui: &mut Ui, text: Cow<'_, str>, provider: Provider) -> bool {
     let button = style::secondary(ui, text.clone());
-    // Se repite en varias filas: al escucharlo dice de qué agente es.
-    let named = t!("agent_signin.named", action = text, agent = provider.name());
-    style::name(&button, Role::Button, &named);
+    style::named_for(&button, &text, provider.name());
     button.clicked()
 }
 
 impl Settings {
+    /// Hace lo pedido en la sección «Agentes».
+    pub(super) fn pick(&mut self, ctx: &Context, pick: Pick, tools: &Tools) {
+        match pick {
+            Pick::SignIn(provider) => {
+                self.agent_signin = Some(AgentSignIn::start(ctx, tools, provider));
+            }
+            Pick::Update(provider) => self.update_agent(ctx, provider),
+        }
+    }
+
     /// El inicio de sesión, en lugar de Ajustes. Lo que no se ha guardado sigue como estaba.
     pub(super) fn sign_in(&mut self, ctx: &Context, shown: Shown<'_>) {
         let Some(signin) = &mut self.agent_signin else {

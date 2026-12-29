@@ -33,6 +33,8 @@ pub enum Action {
     PickRepos,
     /// Abrir Ajustes. Con el botón que lo pidió, al cerrar vuelve a él el teclado.
     OpenSettings(Option<Id>),
+    /// Abrir Ajustes en la actualización de ese agente, pedida con ese botón.
+    UpdateAgent(Provider, Id),
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
     Update(Press),

@@ -443,8 +443,7 @@
     },
     "outdated": "You have %{found}. From %{needed} on, we show its state.",
     "unknown_because": "Couldn't check: %{reason}",
-    "silent": "%{agent} %{found} doesn't report its state. Update to %{needed} to see it here.",
-    "update": "How to update"
+    "silent": "%{agent} %{found} doesn't report its state. Update to %{needed} to see it here."
   },
   "agent_signin": {
     "agents": "Agents",
@@ -454,6 +453,28 @@
     "title": "Sign in to %{agent}",
     "detail": "This is the program's own sign-in. RepoDeck doesn't see or store your account.",
     "back": "Back to Settings"
+  },
+  "agent_update": {
+    "update": "Update",
+    "title": "Update %{agent}",
+    "open": {
+      "one": "%{count} %{agent} agent is open.",
+      "other": "%{count} %{agent} agents are open."
+    },
+    "open_detail": {
+      "one": "It keeps the old version until you restart it, and it might stop.",
+      "other": "They keep the old version until you restart them, and they might stop."
+    },
+    "anyway": "Update anyway",
+    "detail": "If the program asks you for something, answer here.",
+    "warning": "If you stop it, the program may be left half updated.",
+    "updated": "%{agent} was updated from %{before} to %{after}",
+    "same": "%{agent} is still on %{version}",
+    "now": "%{agent} is now on %{version}",
+    "failed": "Couldn't update %{agent}.",
+    "unreadable": "Couldn't check the version",
+    "cannot": "%{agent} %{version} can't update itself.",
+    "how": "How to update"
   },
   "git_gate": {
     "title_agent": "Update Git to open an agent",
@@ -1344,6 +1365,7 @@
     "cuts": "Lost:"
   },
   "closing": {
+    "updating": "%{agent} is updating",
     "title": {
       "one": "%{count} agent isn't done",
       "other": "%{count} agents aren't done"

@@ -443,8 +443,7 @@
     },
     "outdated": "Tienes la %{found}. Desde la %{needed} te mostramos su estado.",
     "unknown_because": "No se pudo comprobar: %{reason}",
-    "silent": "%{agent} %{found} no informa su estado. Actualízalo a la %{needed} para verlo aquí.",
-    "update": "Cómo actualizarlo"
+    "silent": "%{agent} %{found} no informa su estado. Actualízalo a la %{needed} para verlo aquí."
   },
   "agent_signin": {
     "agents": "Agentes",
@@ -454,6 +453,28 @@
     "title": "Iniciar sesión en %{agent}",
     "detail": "Es el inicio del propio programa. RepoDeck no ve ni guarda tu cuenta.",
     "back": "Volver a Ajustes"
+  },
+  "agent_update": {
+    "update": "Actualizar",
+    "title": "Actualizar %{agent}",
+    "open": {
+      "one": "Hay %{count} agente de %{agent} abierto.",
+      "other": "Hay %{count} agentes de %{agent} abiertos."
+    },
+    "open_detail": {
+      "one": "Sigue con la versión anterior hasta que lo reinicies, y podría cortarse.",
+      "other": "Siguen con la versión anterior hasta que los reinicies, y podrían cortarse."
+    },
+    "anyway": "Actualizar igual",
+    "detail": "Si el programa te pide algo, respóndelo aquí.",
+    "warning": "Si lo detienes, el programa puede quedar a medias.",
+    "updated": "%{agent} se actualizó de la %{before} a la %{after}",
+    "same": "%{agent} sigue en la %{version}",
+    "now": "%{agent} quedó en la %{version}",
+    "failed": "No se pudo actualizar %{agent}.",
+    "unreadable": "No se pudo comprobar la versión",
+    "cannot": "%{agent} %{version} no sabe actualizarse solo.",
+    "how": "Cómo actualizarlo"
   },
   "git_gate": {
     "title_agent": "Actualiza Git para abrir un agente",
@@ -1344,6 +1365,7 @@
     "cuts": "Se corta:"
   },
   "closing": {
+    "updating": "%{agent} se está actualizando",
     "title": {
       "one": "Hay %{count} agente sin terminar",
       "other": "Hay %{count} agentes sin terminar"

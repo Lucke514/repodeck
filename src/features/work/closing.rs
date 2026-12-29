@@ -6,6 +6,7 @@ use rust_i18n::t;
 
 use super::{Desk, Session};
 use crate::core::i18n;
+use crate::core::provider::Provider;
 use crate::features::action::Closing;
 use crate::services::agent::{Session as AgentSession, reports_settings};
 use crate::ui::icons::Icon;
@@ -61,17 +62,19 @@ pub enum Answer {
     Close,
 }
 
-/// Nombra lo que se interrumpe y lo que se pierde, y pregunta. `workspace`, si se cierra uno.
+/// Nombra lo que se interrumpe y lo que se pierde, y pregunta. `updating` es el agente cuyo programa
+/// se está actualizando, y `workspace`, si se cierra uno.
 pub fn dialog(
     ctx: &Context,
-    busy: &[&Session],
+    (busy, updating): (&[&Session], Option<Provider>),
     unsent: &[Unsent],
     workspace: Option<&str>,
 ) -> Option<Answer> {
     // Con los lugares de los comentarios, la ventana mide 520 contando sus márgenes.
     let width = if unsent.is_empty() { 440.0 } else { 472.0 };
     let modal = style::modal(ctx, "cerrar", width, |ui| {
-        if busy.is_empty() {
+        let interrupts = !busy.is_empty() || updating.is_some();
+        if !interrupts {
             // Con un solo workspace, el título dice cuál.
             let only = match unsent {
                 [one] => Some(one.workspace.as_str()),
@@ -81,24 +84,34 @@ pub fn dialog(
             heading(ui, titled(comments_title(unsent), only));
             places(ui, unsent);
         } else {
-            heading(
-                ui,
-                titled(i18n::count("closing.title", busy.len()), workspace),
-            );
-            for session in busy {
-                ui.horizontal(|ui| {
-                    session.icon().show(ui);
-                    ui.label(style::strong(session.title()));
-                    ui.label(session.state().to_lowercase());
-                });
+            if !busy.is_empty() {
+                let title = i18n::count("closing.title", busy.len());
+                heading(ui, titled(title, workspace));
+                for session in busy {
+                    ui.horizontal(|ui| {
+                        session.icon().show(ui);
+                        ui.label(style::strong(session.title()));
+                        ui.label(session.state().to_lowercase());
+                    });
+                }
+                ui.add_space(4.0);
+                ui.label(t!("closing.detail"));
             }
-            ui.add_space(4.0);
-            ui.label(t!("closing.detail"));
+            if let Some(provider) = updating {
+                let title = t!("closing.updating", agent = provider.name()).into_owned();
+                if busy.is_empty() {
+                    heading(ui, title);
+                } else {
+                    style::rule(ui);
+                    ui.label(style::strong(title));
+                }
+                ui.colored_label(colors().warn, t!("agent_update.warning"));
+            }
             also_unsent(ui, unsent);
         }
         ui.add_space(4.0);
         style::trailing(ui, |ui| {
-            let (keep, close) = if busy.is_empty() {
+            let (keep, close) = if !interrupts {
                 let count = places_in(unsent);
                 let close = i18n::count("closing.lose", count);
                 (t!("confirm.cancel"), close.into())
