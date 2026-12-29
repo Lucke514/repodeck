@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use comun::github::Computer;
 use comun::inicio::save;
-use comun::{Saved, app_with, click, expect, has};
+use comun::{Saved, app_with, click, expect, has, wait};
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -154,8 +154,13 @@ fn one_agent_is_enough_whichever_it_is() {
             expect(&mut harness, &format!("{how}: Claude Code"));
             expect(&mut harness, &format!("{how}: {missing}"));
             assert_eq!(harness.query_all_by_label(optional).count(), 2);
-            let button = harness.get_by_role_and_label(Role::Button, start);
-            assert!(!button.accesskit_node().is_disabled(), "{program} {code}");
+            // La cuenta de GitHub se comprueba aparte y puede tardar más que los programas.
+            let enabled = wait(|| {
+                harness.step();
+                let button = harness.get_by_role_and_label(Role::Button, start);
+                !button.accesskit_node().is_disabled()
+            });
+            assert!(enabled, "{program} {code}");
             click(&mut harness, start);
             assert!(!has(&harness, start), "{program} {code}");
         }

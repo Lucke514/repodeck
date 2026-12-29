@@ -225,6 +225,11 @@ pub fn choose(harness: &mut Harness<'_, App>, list: &str, option: &str) {
         .unwrap()
         .click();
     harness.run_steps(3);
+    // Los modelos de algunos agentes llegan de su programa, con la lista ya abierta.
+    wait(|| {
+        harness.step();
+        has(harness, option)
+    });
     harness.get_all_by_label(option).last().unwrap().click();
     harness.run_steps(3);
 }
