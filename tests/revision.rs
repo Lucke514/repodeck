@@ -452,6 +452,218 @@ fn a_comment_moves_with_its_line_or_stays_at_the_foot() {
     expect(&mut harness, "cambia");
 }
 
+fn box_has_keyboard(harness: &Harness<'_, App>) -> bool {
+    let field = harness.get_by_label("Comentario");
+    field.accesskit_node().is_focused()
+}
+
+/// Gira la rueda sobre `over`, `points` hacia abajo.
+fn scroll(harness: &mut Harness<'_, App>, over: &str, points: f32) {
+    let over = harness.get_by_label_contains(over).rect().center();
+    harness.event(egui::Event::PointerMoved(over));
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -points),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    harness.run_steps(60);
+}
+
+#[test]
+fn a_reread_keeps_the_open_box_and_its_keyboard() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "uno\ntotal\n");
+    let mut harness = setup.review(1);
+    click_part(&mut harness, "+ total");
+    write(&mut harness, "a medias");
+
+    setup.put("api/a.txt", "cero\nuno\ntotal\n");
+    expect_part(&mut harness, "Comentar la línea 3: + total");
+    harness.run_steps(5);
+    assert_eq!(written(&harness), "a medias");
+    assert!(box_has_keyboard(&harness));
+    assert!(top(&harness, "+ total") < harness.get_by_label("Comentario").rect().top());
+}
+
+#[test]
+fn a_box_with_text_stays_when_its_file_has_no_code_to_show() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "uno\ntotal\n");
+    setup.put("api/b.txt", "otra\n");
+    let mut harness = setup.review(2);
+    click_part(&mut harness, "+ total");
+    write(&mut harness, "a medias");
+
+    // Muy largo: se explica y el cuadro sigue, con su línea encima.
+    setup.put("api/a.txt", &lines(6000));
+    expect(&mut harness, "Son 6.000 líneas.");
+    harness.run_steps(5);
+    assert_eq!(written(&harness), "a medias");
+    assert!(box_has_keyboard(&harness));
+    assert!(top(&harness, "+ total") < harness.get_by_label("Comentario").rect().top());
+
+    // Con commit, ya no tiene cambios: la selección no salta y lo escrito sigue a mano.
+    git(&setup.root.join("api"), &["add", "a.txt"]);
+    git(&setup.root.join("api"), &["commit", "-qm", "a"]);
+    expect(&mut harness, "No hay líneas que mostrar");
+    harness.run_steps(5);
+    assert_eq!(written(&harness), "a medias");
+    assert!(box_has_keyboard(&harness));
+    expect(&mut harness, "a.txt. limpio");
+
+    // Desde otro archivo se puede volver.
+    click(&mut harness, "b.txt. +1 −0");
+    expect_gone(&mut harness, "Agregar comentario");
+    click(&mut harness, "a.txt. limpio");
+    expect(&mut harness, "Agregar comentario");
+    assert_eq!(written(&harness), "a medias");
+
+    // Al agregarlo, vuelve la selección de siempre y el teclado va al código.
+    click(&mut harness, "Agregar comentario");
+    expect_part(&mut harness, "api/a.txt:2. a medias");
+    expect_part(&mut harness, "+ otra");
+    expect_gone(&mut harness, "a.txt. limpio");
+    harness.run_steps(3);
+    assert!(is_focused(&harness, "Código que cambió"));
+}
+
+#[test]
+fn the_box_survives_being_scrolled_out_of_view_while_writing() {
+    let setup = setup(&["api"]);
+    setup.put("api/largo.txt", &lines(200));
+    let mut harness = setup.review(1);
+    click_part(&mut harness, "+ fila 3.");
+    write(&mut harness, "a medias");
+
+    scroll(&mut harness, "+ fila 5.", 2500.0);
+    // La línea y su cuadro quedaron arriba de la ventana.
+    assert!(top(&harness, "+ fila 3.") < 0.0);
+    assert_eq!(written(&harness), "a medias");
+    assert!(box_has_keyboard(&harness));
+    harness.event(egui::Event::Text(" y más".to_owned()));
+    harness.run_steps(3);
+    assert_eq!(written(&harness), "a medias y más");
+}
+
+#[test]
+fn the_keyboard_follows_its_line_when_the_file_changes() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "uno\ndos\ntres\n");
+    let mut harness = setup.review(1);
+    expect_part(&mut harness, "+ uno");
+    tab_to(&mut harness, "+ dos");
+
+    setup.put("api/a.txt", "cero\nuno\ndos\ntres\n");
+    expect_part(&mut harness, "Comentar la línea 3: + dos");
+    harness.run_steps(3);
+    assert!(is_focused(&harness, "+ dos"), "{:#?}", on_screen(&harness));
+
+    // Sin su línea, pasa al código, no a la que quedó con su número.
+    setup.put("api/a.txt", "cero\nuno\notra\ntres\n");
+    expect_part(&mut harness, "+ otra");
+    harness.run_steps(3);
+    assert!(is_focused(&harness, "Código que cambió"));
+}
+
+#[test]
+fn what_was_asked_to_be_shown_is_tried_only_once() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "uno\ntotal\ntres\n");
+    let mut harness = setup.review(1);
+    comment(&mut harness, "+ total", "cambia");
+    click_part(&mut harness, "+ tres");
+    write(&mut harness, "a medias");
+
+    setup.put("api/a.txt", "uno\n");
+    expect_gone(&mut harness, "+ total");
+    // La línea ya no está: el teclado va a la más cercana.
+    click(&mut harness, "api/a.txt:2. cambia");
+    assert!(is_focused(&harness, "+ uno"));
+    // Lo mismo al cancelar un cuadro cuya línea cambió.
+    click(&mut harness, "Cancelar");
+    assert!(is_focused(&harness, "+ uno"));
+
+    // Si vuelve, no se lleva el teclado.
+    tab_to(&mut harness, "api/a.txt:2. cambia");
+    setup.put("api/a.txt", "uno\ntotal\ntres\n");
+    expect_part(&mut harness, "+ total");
+    harness.run_steps(5);
+    assert!(is_focused(&harness, "api/a.txt:2. cambia"));
+}
+
+#[test]
+fn a_failure_of_git_keeps_the_code_and_the_box() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "total\n");
+    let mut harness = setup.review(1);
+    click_part(&mut harness, "+ total");
+    write(&mut harness, "a medias");
+
+    fs::write(setup.root.join("api/.git/index"), "basura").unwrap();
+    expect_part(&mut harness, "error de git. ");
+    harness.run_steps(5);
+    expect_part(&mut harness, "a.txt. +1 −0");
+    expect_part(&mut harness, "Comentar la línea 1: + total");
+    assert_eq!(written(&harness), "a medias");
+    assert!(box_has_keyboard(&harness));
+}
+
+#[test]
+fn what_is_being_read_does_not_jump_among_repeated_lines() {
+    let setup = setup(&["api"]);
+    let text = (1..=200).fold(String::new(), |mut text, n| {
+        if n % 10 == 0 {
+            writeln!(text, "fila {n}.").unwrap();
+        } else {
+            text.push_str("}\n");
+        }
+        text
+    });
+    setup.put("api/a.txt", &text);
+    let mut harness = setup.review(1);
+    expect_part(&mut harness, "Comentar la línea 1: + }");
+    scroll(&mut harness, "Comentar la línea 5: + }", 1840.0);
+    let before = top(&harness, "+ fila 100.");
+
+    setup.put("api/a.txt", &format!("{}{text}", "nueva\n".repeat(7)));
+    expect_part(&mut harness, "Comentar la línea 107: + fila 100.");
+    harness.run_steps(5);
+    let after = top(&harness, "+ fila 100.");
+    assert!((before - after).abs() < 1.0, "{before} → {after}");
+}
+
+#[test]
+fn shift_tab_reaches_every_comment_at_the_foot() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", &lines(8));
+    let mut harness = setup.review(1);
+    for n in 1..=8 {
+        comment(&mut harness, &format!("+ fila {n}."), &format!("nota {n}"));
+    }
+    tab_to(&mut harness, "api/a.txt:8. nota 8");
+    harness.run_steps(30);
+    for n in (1..8).rev() {
+        harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+        harness.run_steps(30);
+        let row = format!("api/a.txt:{n}. nota {n}");
+        assert!(is_focused(&harness, &row), "no llega a «{row}»");
+    }
+}
+
+#[test]
+fn the_row_keeps_the_latest_number_on_leaving_the_screen() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "1\n");
+    let mut harness = setup.review(1);
+    setup.put("api/b.txt", "2\n");
+    expect(&mut harness, &row(2));
+    click(&mut harness, "Specs");
+    harness.run_steps(3);
+    assert!(has(&harness, &row(2)), "{:#?}", on_screen(&harness));
+}
+
 #[test]
 #[ignore = "medición: cargo test --release --test revision -- --ignored --nocapture cuadro"]
 fn cuadro_con_20_repos_y_500_archivos() {
@@ -471,12 +683,16 @@ fn cuadro_con_20_repos_y_500_archivos() {
     for n in 1..=4 {
         comment(&mut harness, &format!("+ fila {n}."), "cambia");
     }
+    measure(&mut harness);
+}
+
+/// Mide 300 cuadros completos: armarlos y convertirlos en triángulos.
+fn measure(harness: &mut Harness<'_, App>) {
     let times: Vec<_> = (0..300)
         .map(|_| {
             let start = Instant::now();
             harness.step();
             let shapes = harness.output().shapes.clone();
-            // El cuadro completo: armarlo y convertirlo en triángulos.
             harness
                 .ctx
                 .tessellate(shapes, harness.ctx.pixels_per_point());
@@ -486,4 +702,24 @@ fn cuadro_con_20_repos_y_500_archivos() {
     let (median, p95) = median_and_p95(times);
     println!("cuadro: mediana {median:?}, p95 {p95:?}");
     assert!(p95 < Duration::from_millis(16), "{p95:?}");
+}
+
+#[test]
+#[ignore = "medición: cargo test --release --test revision -- --ignored --nocapture cuadro"]
+fn cuadro_con_5000_lineas_y_50_comentarios() {
+    let setup = setup(&["api"]);
+    setup.put("api/largo.txt", &lines(5000));
+    let mut harness = setup.review(1);
+    expect_part(&mut harness, "+ fila 1.");
+    click_part(&mut harness, "+ fila 1.");
+    for n in 1..=50 {
+        write(&mut harness, "cambia");
+        click(&mut harness, "Agregar comentario");
+        if n < 50 {
+            press(&mut harness, Key::ArrowDown);
+            press(&mut harness, Key::Enter);
+        }
+    }
+    expect_part(&mut harness, "api/largo.txt:1. cambia");
+    measure(&mut harness);
 }

@@ -1,6 +1,8 @@
 //! Los comentarios sobre los cambios sin commit: a qué línea van, cómo la siguen cuando el archivo
 //! cambia y el mensaje que recibe el agente.
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use rust_i18n::t;
@@ -10,6 +12,8 @@ use crate::core::review::{Content, Files, Row};
 
 /// Cuántos caracteres de la línea comentada van, a lo más, en el mensaje.
 const SENT_LINE: usize = 500;
+/// Las líneas vecinas, a cada lado, que distinguen a una de otra igual.
+const AROUND: usize = 2;
 
 /// Qué le pasó a la línea.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,19 +32,166 @@ pub struct Line {
 }
 
 impl Line {
+    /// Lo de una fila que es una línea del archivo, sin copiar su texto.
+    pub fn parts(row: &Row) -> Option<(Side, usize, &str)> {
+        match row {
+            Row::Added(number, text) => Some((Side::Added, *number, text)),
+            Row::Removed(number, text) => Some((Side::Removed, *number, text)),
+            Row::Same(number, text) => Some((Side::Same, *number, text)),
+            Row::From(_) | Row::Mine | Row::Theirs | Row::End => None,
+        }
+    }
+
     /// Nada, si la fila no es una línea del archivo.
     pub fn of(row: &Row) -> Option<Self> {
-        let (side, number, text) = match row {
-            Row::Added(number, text) => (Side::Added, number, text),
-            Row::Removed(number, text) => (Side::Removed, number, text),
-            Row::Same(number, text) => (Side::Same, number, text),
-            Row::From(_) | Row::Mine | Row::Theirs | Row::End => return None,
-        };
+        let (side, number, text) = Self::parts(row)?;
         Some(Self {
             side,
-            number: *number,
-            text: text.clone(),
+            number,
+            text: text.to_owned(),
         })
+    }
+
+    /// Si la fila es esta línea.
+    pub fn is(&self, row: &Row) -> bool {
+        Self::parts(row) == Some((self.side, self.number, &self.text))
+    }
+
+    /// La fila que la muestra.
+    pub fn row(&self) -> Row {
+        let text = self.text.clone();
+        match self.side {
+            Side::Added => Row::Added(self.number, text),
+            Side::Removed => Row::Removed(self.number, text),
+            Side::Same => Row::Same(self.number, text),
+        }
+    }
+}
+
+/// Resume las filas que se muestran de un archivo, para saber si son las mismas.
+pub fn print(rows: &[Row]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    rows.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn text_of(row: &Row) -> Option<&str> {
+    Line::parts(row).map(|(_, _, text)| text)
+}
+
+/// Los textos de las líneas pegadas antes de la fila `at`, de la más cercana a la más lejana. Un
+/// salto entre trozos corta.
+fn before(rows: &[Row], at: usize) -> impl Iterator<Item = &str> {
+    rows[..at].iter().rev().map_while(text_of).take(AROUND)
+}
+
+/// Lo mismo, después.
+fn after(rows: &[Row], at: usize) -> impl Iterator<Item = &str> {
+    rows[at + 1..].iter().map_while(text_of).take(AROUND)
+}
+
+/// Lo que se encontró, si es uno solo.
+fn only(mut found: impl Iterator<Item = usize>) -> Option<usize> {
+    let first = found.next();
+    first.filter(|_| found.next().is_none())
+}
+
+/// Una línea y lo que permite encontrarla cuando el archivo cambia, sin confundirla con otra.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub line: Line,
+    before: Vec<String>,
+    after: Vec<String>,
+    /// Su texto aparecía una sola vez, y no en blanco.
+    is_once: bool,
+    /// Ninguna otra tenía su texto y sus vecinas.
+    is_marked: bool,
+    /// Ninguna otra con su texto tenía sus vecinas de antes, o las de después.
+    own_before: bool,
+    own_after: bool,
+    /// Las filas en que se buscó por última vez.
+    print: Option<u64>,
+}
+
+impl Spot {
+    /// La línea de la fila `at`, con `print` de todas. Nada, si no es una línea.
+    pub fn at(rows: &[Row], at: usize, print: u64) -> Option<Self> {
+        let line = Line::of(&rows[at])?;
+        let mut spot = Self {
+            line,
+            before: before(rows, at).map(str::to_owned).collect(),
+            after: after(rows, at).map(str::to_owned).collect(),
+            is_once: false,
+            is_marked: false,
+            own_before: false,
+            own_after: false,
+            print: Some(print),
+        };
+        let is_blank = spot.line.text.trim().is_empty();
+        spot.is_once = !is_blank && spot.same(rows).nth(1).is_none();
+        let has_around = !spot.before.is_empty() || !spot.after.is_empty();
+        let is_alone = spot.alike(rows).nth(1).is_none();
+        spot.is_marked = has_around && is_alone;
+        let own = |kept: &[String], has: &dyn Fn(usize) -> bool| {
+            !kept.is_empty() && spot.same(rows).filter(|&at| has(at)).nth(1).is_none()
+        };
+        let own_before = own(&spot.before, &|at| spot.has_before(rows, at));
+        let own_after = own(&spot.after, &|at| spot.has_after(rows, at));
+        (spot.own_before, spot.own_after) = (own_before, own_after);
+        Some(spot)
+    }
+
+    /// Si se la puede volver a encontrar.
+    pub fn is_findable(&self) -> bool {
+        self.is_once || self.is_marked
+    }
+
+    /// Las filas con su mismo texto.
+    fn same<'a>(&'a self, rows: &'a [Row]) -> impl Iterator<Item = usize> + 'a {
+        let is_same = |row| Line::parts(row).is_some_and(|(_, _, text)| text == self.line.text);
+        let rows = rows.iter().enumerate();
+        rows.filter(move |(_, row)| is_same(row)).map(|(at, _)| at)
+    }
+
+    fn has_before(&self, rows: &[Row], at: usize) -> bool {
+        before(rows, at).eq(self.before.iter().map(String::as_str))
+    }
+
+    fn has_after(&self, rows: &[Row], at: usize) -> bool {
+        after(rows, at).eq(self.after.iter().map(String::as_str))
+    }
+
+    /// Las que además tienen sus vecinas.
+    fn alike<'a>(&'a self, rows: &'a [Row]) -> impl Iterator<Item = usize> + 'a {
+        let same = self.same(rows);
+        same.filter(|&at| self.has_before(rows, at) && self.has_after(rows, at))
+    }
+
+    /// Si otra con su texto tiene entero un lado que era solo suyo: entonces la comentada puede ser
+    /// esa, con el otro lado cambiado.
+    fn is_doubtful(&self, rows: &[Row], chosen: usize) -> bool {
+        self.same(rows).filter(|&at| at != chosen).any(|at| {
+            self.own_before && self.has_before(rows, at)
+                || self.own_after && self.has_after(rows, at)
+        })
+    }
+
+    /// La fila en que está ahora. Con las mismas filas de la última vez, la suya; si cambiaron, la
+    /// única con su texto o, con el texto repetido, la única que además tiene sus vecinas. Sin
+    /// certeza, ninguna: conserva la que tenía.
+    pub fn follow(&mut self, rows: &[Row], print: u64) -> Option<usize> {
+        if self.print == Some(print) {
+            return rows.iter().position(|row| self.line.is(row));
+        }
+        self.print = Some(print);
+        let once = only(self.same(rows)).filter(|_| self.is_once);
+        let marked = || {
+            let at = only(self.alike(rows)).filter(|_| self.is_marked);
+            at.filter(|&at| !self.is_doubtful(rows, at))
+        };
+        let at = once.or_else(marked)?;
+        *self = Self::at(rows, at, print)?;
+        Some(at)
     }
 }
 
@@ -50,7 +201,7 @@ pub struct Comment {
     pub repo: String,
     /// Desde la raíz del repo.
     pub path: PathBuf,
-    pub line: Line,
+    spot: Spot,
     pub text: String,
     /// Su línea ya no está: conserva la que se comentó.
     pub is_changed: bool,
@@ -61,21 +212,21 @@ impl Comment {
         self.repo == repo && self.path == path
     }
 
-    /// Se queda donde está si nada cambió ahí; si no, va a la única línea que dice lo mismo.
-    fn follow(&mut self, rows: &[Row]) {
-        let lines = || rows.iter().filter_map(Line::of);
-        if lines().any(|line| line == self.line) {
-            self.is_changed = false;
-            return;
+    pub fn line(&self) -> &Line {
+        &self.spot.line
+    }
+
+    /// Sigue a su línea en las filas que se muestran. Con las mismas de antes no cambia nada.
+    fn follow(&mut self, rows: &[Row], print: u64) {
+        if self.spot.print != Some(print) {
+            self.is_changed = self.spot.follow(rows, print).is_none();
         }
-        let mut same = lines().filter(|line| line.text == self.line.text);
-        match (same.next(), same.next()) {
-            (Some(line), None) => {
-                self.line = line;
-                self.is_changed = false;
-            }
-            _ => self.is_changed = true,
-        }
+    }
+
+    /// Ya no se muestra el código de su archivo.
+    fn lose(&mut self) {
+        self.is_changed = true;
+        self.spot.print = None;
     }
 }
 
@@ -85,6 +236,7 @@ pub struct Comments {
     added: Vec<Comment>,
     drafts: Vec<Comment>,
     last: u64,
+    revision: u64,
 }
 
 impl Comments {
@@ -96,6 +248,11 @@ impl Comments {
         &self.drafts
     }
 
+    /// Cambia cuando se abre, se agrega o se quita uno, o cuando una línea se mueve.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
     /// Todos, agregados y por agregar.
     pub fn all(&self) -> impl Iterator<Item = &Comment> {
         self.added.iter().chain(&self.drafts)
@@ -104,29 +261,34 @@ impl Comments {
     /// Los agregados, por repo y archivo y en orden de línea.
     pub fn sorted(&self) -> Vec<&Comment> {
         let mut sorted: Vec<_> = self.added.iter().collect();
-        sorted.sort_by_key(|it| (&it.repo, &it.path, it.line.number, it.line.side, it.id));
+        sorted.sort_by_key(|it| {
+            let line = it.line();
+            (&it.repo, &it.path, line.number, line.side, it.id)
+        });
         sorted
     }
 
-    /// El que se escribe en esta línea; si no hay, comienza uno. Los que seguían en blanco en otras
-    /// se descartan.
-    pub fn open(&mut self, repo: &str, path: &Path, line: Line) -> u64 {
-        let here = |it: &Comment| it.is_on(repo, path) && it.line == line;
+    /// El que se escribe en la línea de la fila `at`; si no hay, comienza uno. Los que seguían en
+    /// blanco en otras se descartan. Nada, si la fila no es una línea.
+    pub fn open(&mut self, repo: &str, path: &Path, rows: &[Row], at: usize) -> Option<u64> {
+        let spot = Spot::at(rows, at, print(rows))?;
+        let here = |it: &Comment| it.is_on(repo, path) && !it.is_changed && *it.line() == spot.line;
         let open = self.drafts.iter().find(|it| here(it)).map(|it| it.id);
         self.drafts
             .retain(|it| Some(it.id) == open || !it.text.trim().is_empty());
-        open.unwrap_or_else(|| {
+        self.revision += 1;
+        Some(open.unwrap_or_else(|| {
             self.last += 1;
             self.drafts.push(Comment {
                 id: self.last,
                 repo: repo.to_owned(),
                 path: path.to_owned(),
-                line,
+                spot,
                 text: String::new(),
                 is_changed: false,
             });
             self.last
-        })
+        }))
     }
 
     /// Lo escrito en uno que todavía no se agrega.
@@ -138,6 +300,7 @@ impl Comments {
     /// Descarta uno que se estaba escribiendo.
     pub fn cancel(&mut self, id: u64) {
         self.drafts.retain(|it| it.id != id);
+        self.revision += 1;
     }
 
     /// Agrega el que se estaba escribiendo. En blanco no se puede, y sigue abierto.
@@ -149,6 +312,7 @@ impl Comments {
         let mut comment = self.drafts.remove(at);
         comment.text = comment.text.trim().to_owned();
         self.added.push(comment);
+        self.revision += 1;
         true
     }
 
@@ -158,6 +322,7 @@ impl Comments {
         match comment.filter(|_| !text.trim().is_empty()) {
             Some(comment) => {
                 comment.text = text.trim().to_owned();
+                self.revision += 1;
                 true
             }
             None => false,
@@ -166,6 +331,7 @@ impl Comments {
 
     pub fn remove(&mut self, id: u64) {
         self.added.retain(|it| it.id != id);
+        self.revision += 1;
     }
 
     /// Pone cada comentario de un repo en su línea, según lo recién leído. Lo que no se ha leído
@@ -175,22 +341,36 @@ impl Comments {
         if !files.review.unmerged.is_empty() {
             return;
         }
+        let mut prints = HashMap::new();
+        let mut moved = false;
         let all = self.added.iter_mut().chain(&mut self.drafts);
         for comment in all.filter(|it| it.repo == repo) {
-            let listed = files.review.files.iter();
-            if !listed
-                .map(|file| &file.path)
-                .any(|path| *path == comment.path)
-            {
-                comment.is_changed = true;
-                continue;
+            let before = (
+                comment.spot.line.number,
+                comment.spot.line.side,
+                comment.is_changed,
+            );
+            let mut listed = files.review.files.iter();
+            if !listed.any(|file| file.path == comment.path) {
+                comment.lose();
+            } else {
+                match files.contents.get(&comment.path) {
+                    Some(Content::Rows(rows)) => {
+                        let found = prints.entry(comment.path.clone());
+                        comment.follow(rows, *found.or_insert_with(|| print(rows)));
+                    }
+                    Some(_) => comment.lose(),
+                    None => {}
+                }
             }
-            match files.contents.get(&comment.path) {
-                Some(Content::Rows(rows)) => comment.follow(rows),
-                Some(_) => comment.is_changed = true,
-                None => {}
-            }
+            moved |= before
+                != (
+                    comment.spot.line.number,
+                    comment.spot.line.side,
+                    comment.is_changed,
+                );
         }
+        self.revision += u64::from(moved);
     }
 
     /// El mensaje para el agente con todos los agregados. Las rutas y el código salen de archivos:
@@ -209,8 +389,8 @@ impl Comments {
                 repo = visible(&comment.repo),
                 path = visible(&comment.path.to_string_lossy())
             );
-            let number = comment.line.number;
-            let mut line = match comment.line.side {
+            let number = comment.line().number;
+            let mut line = match comment.line().side {
                 Side::Removed => t!("review.message.removed_line", line = number),
                 Side::Added | Side::Same => t!("review.message.line", line = number),
             }
@@ -218,7 +398,7 @@ impl Comments {
             if comment.is_changed {
                 line = format!("{line} {}", t!("review.message.changed"));
             }
-            let mut code = clean(&comment.line.text);
+            let mut code = clean(&comment.line().text);
             if let Some((end, _)) = code.char_indices().nth(SENT_LINE) {
                 code.truncate(end);
                 line = format!("{line} {}", t!("review.message.cut", count = SENT_LINE));
@@ -263,9 +443,13 @@ mod tests {
         files("a.rs", Some(Content::Rows(rows)))
     }
 
+    fn open(comments: &mut Comments, repo: &str, path: &str, row: &Row) -> u64 {
+        let id = comments.open(repo, Path::new(path), std::slice::from_ref(row), 0);
+        id.expect("no es una línea")
+    }
+
     fn say(comments: &mut Comments, repo: &str, path: &str, row: &Row, text: &str) -> u64 {
-        let line = Line::of(row).expect("no es una línea");
-        let id = comments.open(repo, Path::new(path), line);
+        let id = open(comments, repo, path, row);
         *comments.draft_mut(id).unwrap() = text.to_owned();
         assert!(comments.add(id));
         id
@@ -273,7 +457,11 @@ mod tests {
 
     fn at(comments: &Comments) -> (usize, &str, bool) {
         let comment = &comments.added()[0];
-        (comment.line.number, &comment.line.text, comment.is_changed)
+        (
+            comment.line().number,
+            &comment.line().text,
+            comment.is_changed,
+        )
     }
 
     #[test]
@@ -284,28 +472,79 @@ mod tests {
         // Otra línea arriba la baja.
         comments.follow("api", &rows(vec![added(2, "nueva"), added(3, "total")]));
         assert_eq!(at(&comments), (3, "total", false));
-        // Repetida, pero la suya sigue igual: se queda.
+        // Repetida y sin vecinas que la distingan, aunque una quede donde estaba: no se adivina.
         let twice = rows(vec![added(3, "total"), added(9, "total")]);
         comments.follow("api", &twice);
-        assert_eq!(at(&comments), (3, "total", false));
-        // Repetida y movida: no se adivina.
+        assert_eq!(at(&comments), (3, "total", true));
         let moved = rows(vec![added(4, "total"), added(9, "total")]);
         comments.follow("api", &moved);
         assert_eq!(at(&comments), (3, "total", true));
         // Vuelve.
         comments.follow("api", &rows(vec![Row::Same(7, "total".into())]));
         assert_eq!(at(&comments), (7, "total", false));
-        assert_eq!(comments.added()[0].line.side, Side::Same);
+        assert_eq!(comments.added()[0].line().side, Side::Same);
         // Desaparece, y queda con lo que decía.
         comments.follow("api", &rows(vec![added(7, "otra cosa")]));
         assert_eq!(at(&comments), (7, "total", true));
+    }
+
+    /// Un archivo nuevo con estas líneas.
+    fn text(lines: &[&str]) -> Vec<Row> {
+        let lines = lines.iter().enumerate();
+        lines.map(|(at, line)| added(at + 1, line)).collect()
+    }
+
+    /// Comenta la fila `at` de `before` y sigue al comentario hasta `after`.
+    fn followed(before: &[&str], at: usize, after: &[&str]) -> (usize, bool) {
+        let mut comments = Comments::default();
+        let id = comments.open("api", Path::new("a.rs"), &text(before), at);
+        let id = id.expect("no es una línea");
+        *comments.draft_mut(id).unwrap() = "cambia".to_owned();
+        comments.follow("api", &rows(text(before)));
+        comments.follow("api", &rows(text(after)));
+        let draft = &comments.drafts()[0];
+        let by_draft = (draft.line().number, draft.is_changed);
+        // Agregado se comporta igual.
+        assert!(comments.add(id));
+        let added = &comments.added()[0];
+        assert_eq!((added.line().number, added.is_changed), by_draft);
+        by_draft
+    }
+
+    #[test]
+    fn a_repeated_line_moves_only_when_its_neighbours_leave_no_doubt() {
+        let file = ["x", "}", "y", "}"];
+        // La primera «}» cae donde estaba la comentada: va la suya, por sus vecinas.
+        let lower = ["a", "b", "x", "}", "y", "}"];
+        assert_eq!(followed(&file, 3, &lower), (6, false));
+        // Sin vecinas iguales, o con dos que las tienen, cambió.
+        let other = ["a", "b", "x", "}", "z", "}"];
+        assert_eq!(followed(&file, 3, &other), (4, true));
+        let copied = ["x", "}", "y", "}", "q", "x", "}", "y", "}"];
+        assert_eq!(followed(&file, 3, &copied), (4, true));
+        // Las mismas filas no cambian nada, aunque se repita.
+        assert_eq!(followed(&file, 3, &file), (4, false));
+        // Si al comentar ya había dos iguales con sus vecinas, no sirven para elegir.
+        let twins = ["a", "b", "}", "c", "d", "a", "b", "}", "c", "d"];
+        assert_eq!(followed(&twins, 7, &twins[..5]), (8, true));
+        // La que era repetida y quedó sola puede ser la otra.
+        assert_eq!(followed(&file, 3, &["x", "}", "y"]), (4, true));
+    }
+
+    #[test]
+    fn a_blank_line_is_not_followed_just_for_being_the_only_one() {
+        let file = ["a", "uno", "", "dos", "b"];
+        assert_eq!(followed(&file, 2, &["x", "y", "z", ""]), (3, true));
+        let lower = ["cero", "a", "uno", "", "dos", "b"];
+        assert_eq!(followed(&file, 2, &lower), (4, false));
+        assert_eq!(followed(&[""], 0, &["a", ""]), (1, true));
     }
 
     #[test]
     fn what_was_not_read_is_not_taken_as_changed() {
         let mut comments = Comments::default();
         say(&mut comments, "api", "a.rs", &added(1, "x"), "cambia");
-        let id = comments.open("api", Path::new("a.rs"), Line::of(&added(2, "y")).unwrap());
+        let id = open(&mut comments, "api", "a.rs", &added(2, "y"));
         let is_changed = |comments: &Comments| comments.all().any(|it| it.is_changed);
 
         comments.follow("api", &files("a.rs", None));
@@ -334,17 +573,16 @@ mod tests {
     #[test]
     fn a_blank_comment_is_not_added_and_one_can_be_changed_or_removed() {
         let mut comments = Comments::default();
-        let line = Line::of(&added(1, "x")).unwrap();
-        let path = Path::new("a.rs");
-        let id = comments.open("api", path, line.clone());
+        let line = added(1, "x");
+        let id = open(&mut comments, "api", "a.rs", &line);
         for blank in ["", "  \n\t "] {
             *comments.draft_mut(id).unwrap() = blank.to_owned();
             assert!(!comments.add(id));
         }
         assert_eq!(comments.added(), []);
         // La misma línea sigue con su cuadro; otra, con el suyo en blanco, lo descarta.
-        assert_eq!(comments.open("api", path, line), id);
-        let other = comments.open("api", path, Line::of(&added(2, "y")).unwrap());
+        assert_eq!(open(&mut comments, "api", "a.rs", &line), id);
+        let other = open(&mut comments, "api", "a.rs", &added(2, "y"));
         assert_eq!(comments.drafts().len(), 1);
         comments.cancel(other);
         assert_eq!(comments.drafts(), []);

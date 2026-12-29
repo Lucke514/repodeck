@@ -87,6 +87,8 @@ En una sola pantalla se leen los cambios sin commit de todos los repos del works
 - 2026-12-28 Los comentarios se pueden enviar a un agente nuevo, con el mensaje escrito para confirmarlo (respuesta del usuario; cambia R6).
 - 2026-12-28 Los comentarios sin enviar no se guardan en disco, y se pregunta antes de cerrar (respuesta del usuario; cambia R8).
 - 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
+- 2026-12-29 El usuario aprobó las pantallas nuevas: A4, A5, B4, C3 corregido y C4 a C8, en español e inglés («Aprobar todas»).
+- 2026-12-29 Un comentario cuya línea se repite solo se mueve si sus líneas vecinas no dejan dudas; ante la duda queda como «La línea cambió» (E3).
 
 ## Open questions
 

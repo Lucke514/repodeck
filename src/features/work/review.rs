@@ -1,7 +1,8 @@
 //! «Cambios sin commit»: los archivos de todos los repos por repo, el código del elegido con sus
 //! comentarios y, al pie, la lista de los agregados.
 
-use std::path::PathBuf;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{
     self, Align, CornerRadius, FontId, Frame, Id, Key, Layout, Margin, Rect, Response, RichText,
@@ -10,7 +11,7 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::Desk;
-use crate::core::comments::{Comment, Comments, Line, Side};
+use crate::core::comments::{self, Comment, Comments, Line, Side, Spot};
 use crate::core::git::Failure;
 use crate::core::i18n;
 use crate::core::review::{Content, FileChange, Files, Kind, Row};
@@ -18,7 +19,7 @@ use crate::core::workspace::Repo;
 use crate::features::action::{Action, ViewAction};
 use crate::features::repo::detail::changes::{self, FileRow, LINE_HEIGHT};
 use crate::features::repo::detail::shown_path;
-use crate::services::changes_reader::{ChangesReader, EVERY};
+use crate::services::changes_reader::{ChangesReader, EVERY, Read, Tally};
 use crate::ui::style;
 use crate::ui::theme::colors;
 
@@ -31,6 +32,10 @@ const PADDING: f32 = 6.0;
 const INDENT: f32 = 62.0;
 const RIGHT: f32 = 12.0;
 const BOX_HEIGHT: f32 = 56.0;
+/// Lo que ocupa, a lo más, la explicación de por qué no hay código sobre un cuadro.
+const WHY_HEIGHT: f32 = 120.0;
+/// Entre cuántas líneas a la vista se busca una que sirva para no perder lo que se lee.
+const ANCHORS: usize = 30;
 /// La lista del pie: el alto de una fila, cuántas se ven sin desplazar y el ancho del lugar.
 const SAID_HEIGHT: f32 = 30.0;
 const SAID_ROWS: usize = 4;
@@ -39,13 +44,38 @@ const PLACE_WIDTH: f32 = 270.0;
 /// El archivo de un repo.
 type File = (String, PathBuf);
 
-/// La primera línea a la vista y cuánto se pasó de ella, para no perder lo que se lee cuando el
+/// Una línea a la vista y cuánto se pasó de ella, para no perder lo que se lee cuando el
 /// archivo cambia.
 struct Anchor {
     file: File,
     version: u64,
-    line: Line,
+    /// La primera fila a la vista cuando se eligió, y la elegida.
+    first: usize,
+    row: usize,
+    spot: Spot,
     past: f32,
+}
+
+/// La línea que tiene el teclado, para que la siga si el archivo cambia.
+struct Held {
+    file: File,
+    version: u64,
+    spot: Spot,
+}
+
+/// En qué fila va cada comentario de un archivo. Se calcula solo cuando cambian el archivo o los
+/// comentarios.
+struct Placed {
+    file: File,
+    version: u64,
+    revision: u64,
+    print: u64,
+    /// Lo que mide la línea más larga.
+    width: f32,
+    /// El comentario, su fila y si todavía se está escribiendo.
+    blocks: Vec<(u64, usize, bool)>,
+    /// Las filas que tienen comentarios.
+    commented: HashSet<usize>,
 }
 
 #[derive(Default)]
@@ -64,7 +94,11 @@ struct Marks {
     focus_box: Option<u64>,
     /// La línea que se trae a la vista y toma el teclado.
     reveal: Option<(File, Line)>,
+    /// El teclado va al código o, sin él, a la fila del archivo.
+    focus_code: bool,
     anchor: Option<Anchor>,
+    held: Option<Held>,
+    placed: Option<Placed>,
 }
 
 /// Los archivos que se listan de un repo. Con algunos por resolver se ven en su vista.
@@ -76,44 +110,59 @@ fn listed(files: &Files) -> &[FileChange] {
     }
 }
 
+/// Los archivos de lo leído, si se leyó bien.
+fn files_of(read: Option<&Read>) -> Option<&Files> {
+    match read {
+        Some(Ok(Some(files))) => Some(files),
+        _ => None,
+    }
+}
+
+fn is_written(draft: &Comment) -> bool {
+    !draft.text.trim().is_empty()
+}
+
+impl Marks {
+    /// Los cuadros de un archivo que no se pueden perder de vista: con algo escrito o con el
+    /// teclado.
+    fn held_drafts(&self, ui: &Ui, (repo, path): &File) -> Vec<u64> {
+        let here = self.comments.drafts().iter();
+        let here = here.filter(|it| it.is_on(repo, path));
+        let held =
+            here.filter(|it| is_written(it) || ui.memory(|memory| memory.has_focus(box_id(it.id))));
+        held.map(|it| it.id).collect()
+    }
+}
+
 impl ChangesView {
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self, tally: &mut Tally) {
         for repo in self.reader.poll() {
-            if let Some(Ok(Some(files))) = self.reader.read(&repo) {
+            if let Some(files) = files_of(self.reader.read(&repo)) {
                 self.marks.comments.follow(&repo, files);
+            }
+            if let Some((files, at)) = self.reader.count(&repo) {
+                tally.keep(&repo, Some(files), at);
             }
         }
     }
 
     fn files(&self, repo: &str) -> Option<&Files> {
-        match self.reader.read(repo) {
-            Some(Ok(Some(files))) => Some(files),
-            _ => None,
-        }
+        files_of(self.reader.read(repo))
     }
 
-    /// Cuántos archivos tienen cambios. Nada, hasta saberlo de todos los repos.
-    pub fn total(&self, repos: &[Repo]) -> Option<usize> {
-        let mut total = 0;
-        for repo in repos {
-            self.reader.read(&repo.name)?;
-            total += self
-                .files(&repo.name)
-                .map_or(0, |files| files.review.files.len());
-        }
-        Some(total)
-    }
-
-    /// El archivo que se ve: el elegido mientras tenga cambios y, si no, el primero.
-    fn selection(&mut self, repos: &[Repo]) -> Option<File> {
-        if let Some((repo, path)) = &self.marks.selected {
+    /// El archivo que se ve: el elegido mientras tenga cambios o un cuadro a medias y, si no, el
+    /// primero.
+    fn selection(&mut self, ui: &Ui, repos: &[Repo]) -> Option<File> {
+        if let Some(file) = &self.marks.selected {
+            let (repo, path) = file;
             let is_there = match self.reader.read(repo) {
                 Some(Ok(Some(files))) => listed(files).iter().any(|file| file.path == *path),
                 // Un repo que falla puede volver: lo elegido se conserva.
                 Some(Err(_)) => true,
                 _ => false,
             };
-            if is_there {
+            let is_member = repos.iter().any(|it| it.name == *repo);
+            if is_member && (is_there || !self.marks.held_drafts(ui, file).is_empty()) {
                 return self.marks.selected.clone();
             }
         }
@@ -156,7 +205,12 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
     let view = &mut desk.changes;
     view.reader
         .retain(|name| repos.iter().any(|(repo, _)| repo == name));
-    let selected = view.selection(&desk.workspace.repos);
+    let selected = view.selection(ui, &desk.workspace.repos);
+    // Lo que se pidió mostrar de un archivo que ya no se ve no queda esperando.
+    view.marks
+        .reveal
+        .take_if(|(file, _)| Some(&*file) != selected.as_ref());
+    view.marks.focus_code &= selected.is_some();
     view.ask(ui, &repos, selected.as_ref());
 
     let frame = Frame::new().inner_margin(Margin::symmetric(20, 16));
@@ -223,14 +277,7 @@ fn body(
     selected: Option<&File>,
     actions: &mut Vec<Action>,
 ) {
-    let has_group = |name: &str| match view.reader.read(name) {
-        Some(Ok(Some(files))) => {
-            !files.review.files.is_empty() || !files.review.unmerged.is_empty()
-        }
-        Some(Err(_)) => true,
-        _ => false,
-    };
-    if !repos.iter().any(|(name, _)| has_group(name)) {
+    if entries(view, repos).is_empty() {
         if repos
             .iter()
             .all(|(name, _)| view.reader.read(name).is_some())
@@ -270,7 +317,7 @@ enum Entry<'a> {
     Group(&'a str, Option<&'a Files>),
     Failed(&'a str, String),
     Conflicts(&'a str, usize),
-    File(&'a str, &'a FileChange),
+    File(&'a str, &'a Path, String),
 }
 
 impl Entry<'_> {
@@ -285,31 +332,56 @@ impl Entry<'_> {
 fn entries<'a>(view: &'a ChangesView, repos: &'a [(String, PathBuf)]) -> Vec<Entry<'a>> {
     let mut entries = Vec::new();
     for (name, _) in repos {
-        match view.reader.read(name) {
-            Some(Ok(Some(files))) => {
-                let unmerged = files.review.unmerged.len();
-                if unmerged == 0 && files.review.files.is_empty() {
-                    continue;
-                }
-                entries.push(Entry::Group(name, Some(files)));
-                if unmerged > 0 {
-                    entries.push(Entry::Conflicts(name, unmerged));
-                }
-                let listed = listed(files).iter();
-                entries.extend(listed.map(|file| Entry::File(name, file)));
-            }
-            Some(Err(err)) => {
-                let why = match err {
-                    Failure::Silent => t!("repo.silent").into_owned(),
-                    Failure::Git(err) => err.clone(),
-                };
-                entries.push(Entry::Group(name, None));
-                entries.push(Entry::Failed(name, why));
-            }
-            _ => {}
+        let Some(read) = view.reader.read(name) else {
+            continue;
+        };
+        let files = files_of(Some(read));
+        let failure = view.reader.failure(name);
+        let unmerged = files.map_or(0, |files| files.review.unmerged.len());
+        let listed = files.map_or(&[][..], listed);
+        // Los que ya no se listan y tienen un cuadro a medias, para poder volver.
+        let drafts = view.marks.comments.drafts().iter();
+        let drafts = drafts.filter(|it| it.repo == *name && is_written(it));
+        let mut away: Vec<&Path> = drafts.map(|it| it.path.as_path()).collect();
+        away.retain(|path| !listed.iter().any(|file| file.path == *path));
+        away.sort_unstable();
+        away.dedup();
+        if failure.is_none() && unmerged == 0 && listed.is_empty() && away.is_empty() {
+            continue;
         }
+        entries.push(Entry::Group(name, files));
+        if let Some(failure) = failure {
+            let why = match failure {
+                Failure::Silent => t!("repo.silent").into_owned(),
+                Failure::Git(err) => err.clone(),
+            };
+            entries.push(Entry::Failed(name, why));
+        }
+        if unmerged > 0 {
+            entries.push(Entry::Conflicts(name, unmerged));
+        }
+        entries.extend(listed.iter().map(|file| {
+            let note = match file.kind {
+                Kind::Image => t!("repo.image").into_owned(),
+                Kind::Binary => t!("repo.binary").into_owned(),
+                Kind::Text => changes::counts(file.added, file.removed),
+            };
+            Entry::File(name, &file.path, note)
+        }));
+        entries.extend(away.into_iter().map(|path| {
+            let note = match read {
+                Ok(None) => t!("repo.missing"),
+                _ if unmerged > 0 => t!("repo.to_resolve"),
+                _ => t!("repo.clean"),
+            };
+            Entry::File(name, path, note.into_owned())
+        }));
     }
     entries
+}
+
+fn file_row_id(repo: &str, path: &Path) -> Id {
+    Id::unique(("cambio", repo, path))
 }
 
 fn file_list(
@@ -357,23 +429,17 @@ fn file_list(
                             actions.push(Action::View(ViewAction::ShowRepo(name)));
                         }
                     }
-                    Entry::File(name, file) => {
+                    Entry::File(name, path, note) => {
                         let added = view.marks.comments.added().iter();
-                        let comments = added.filter(|it| it.is_on(name, &file.path)).count();
+                        let comments = added.filter(|it| it.is_on(name, path)).count();
                         let row = FileRow {
-                            path: &file.path,
-                            note: &match file.kind {
-                                Kind::Image => t!("repo.image").into_owned(),
-                                Kind::Binary => t!("repo.binary").into_owned(),
-                                Kind::Text => changes::counts(file.added, file.removed),
-                            },
-                            on: selected
-                                .is_some_and(|(repo, path)| repo == name && *path == file.path),
+                            path,
+                            note,
+                            on: selected.is_some_and(|(repo, it)| repo == name && it == path),
                             comments,
                         };
-                        let id = Id::unique(("cambio", name, &file.path));
-                        if row.show(ui, rect, id).clicked() {
-                            *chosen = Some(((*name).to_owned(), file.path.clone()));
+                        if row.show(ui, rect, file_row_id(name, path)).clicked() {
+                            *chosen = Some(((*name).to_owned(), path.to_path_buf()));
                         }
                     }
                 }
@@ -483,31 +549,99 @@ fn shown(
     let body = changes::code_bar(ui, ui.max_rect(), &name);
     let ChangesView { reader, marks } = view;
     let read = reader.read(repo);
-    let content = match read {
-        Some(Ok(Some(files))) => files.contents.get(path),
-        _ => None,
-    };
-    match content {
-        Some(Content::Rows(rows)) => {
-            let inside = UiBuilder::new().max_rect(body);
-            let version = reader.version(repo);
-            ui.scope_builder(inside, |ui| code(ui, marks, file, rows, version));
-        }
-        Some(other) => {
-            let root = repos.iter().find(|(it, _)| it == repo);
-            if let Some((_, root)) = root {
-                changes::no_code(ui, body, other, &root.join(path), actions);
-            }
-        }
-        None => {
-            let why = if matches!(read, Some(Err(_))) {
-                t!("repo.error")
-            } else {
-                t!("repo.reading")
-            };
-            ui.put(body, egui::Label::new(why));
-        }
+    let files = files_of(read);
+    let content = files.and_then(|files| files.contents.get(path));
+    if let Some(Content::Rows(rows)) = content {
+        let inside = UiBuilder::new().max_rect(body);
+        let version = reader.version(repo);
+        ui.scope_builder(inside, |ui| code(ui, marks, file, rows, version));
+        return;
     }
+    // Sin código, se dice por qué.
+    let mut is_reading = false;
+    let why = match (read, files) {
+        _ if content.is_some() => None,
+        _ if reader.failure(repo).is_some() => Some(t!("repo.error")),
+        (Some(Ok(None)), _) => Some(t!("repo.missing")),
+        (_, Some(files)) if !files.review.unmerged.is_empty() => Some(t!("repo.to_resolve")),
+        (_, Some(files)) if files.review.files.is_empty() => Some(t!("repo.all_committed")),
+        (_, Some(files)) if !files.review.files.iter().any(|it| it.path == *path) => {
+            Some(t!("repo.no_lines"))
+        }
+        _ => {
+            is_reading = true;
+            Some(t!("repo.reading"))
+        }
+    };
+    if !is_reading {
+        marks.reveal = None;
+    }
+    let drafts = marks.held_drafts(ui, file);
+    let (top, rest) = if drafts.is_empty() {
+        (body, None)
+    } else {
+        let height = WHY_HEIGHT.min(body.height() * 0.5);
+        let (top, rest) = body.split_top_bottom_at_y(body.top() + height);
+        (top, Some(rest))
+    };
+    let root = repos.iter().find(|(it, _)| it == repo);
+    match (why, content, root) {
+        (Some(why), ..) => {
+            ui.put(top, egui::Label::new(why));
+        }
+        (None, Some(content), Some((_, root))) => {
+            changes::no_code(ui, top, content, &root.join(path), actions);
+        }
+        _ => {}
+    }
+    if let Some(rest) = rest {
+        stranded(ui, marks, file, &drafts, rest);
+    } else if !is_reading && std::mem::take(&mut marks.focus_code) {
+        ui.memory_mut(|memory| memory.request_focus(file_row_id(repo, path)));
+    }
+}
+
+/// Los cuadros de un archivo sin código a la vista, cada uno bajo la línea que se comentó.
+fn stranded(ui: &mut Ui, marks: &mut Marks, file: &File, drafts: &[u64], area: Rect) {
+    let builder = UiBuilder::new().id_salt("sueltos").max_rect(area);
+    ui.scope_builder(builder, |ui| {
+        ui.set_clip_rect(area);
+        ui.spacing_mut().item_spacing = Vec2::ZERO;
+        egui::ScrollArea::vertical()
+            .id_salt(("sueltos", file))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                let width = ui.available_width();
+                for &id in drafts {
+                    let found = marks.comments.drafts().iter().find(|it| it.id == id);
+                    let Some(draft) = found else {
+                        continue;
+                    };
+                    let row = draft.line().row();
+                    let height = draft_height(ui, &draft.text, said_width(width));
+                    let (rect, response) =
+                        ui.allocate_exact_size(vec2(width, LINE_HEIGHT), Sense::hover());
+                    let look = changes::look(&row, "", "");
+                    response.widget_info(|| {
+                        let line = format!("{} {}", look.sign, look.text);
+                        WidgetInfo::labeled(Role::Label, true, line.trim())
+                    });
+                    changes::paint_line(ui.painter(), rect, &look);
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+                    let left = rect.left() + INDENT;
+                    let rect = Rect::from_min_size(
+                        pos2(left, rect.top()),
+                        vec2(said_width(width), height),
+                    );
+                    if draft_box(ui, marks, id, rect).is_some() {
+                        let mut left = drafts.iter().filter(|&&it| it != id);
+                        marks.focus_box = left.next().copied();
+                        marks.focus_code = marks.focus_box.is_none();
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
+    });
 }
 
 /// Lo que va intercalado bajo una línea.
@@ -566,16 +700,16 @@ impl Places {
 
 /// La fila de una línea. Las que ya no están igual no tienen una.
 fn row_of(rows: &[Row], line: &Line) -> Option<usize> {
-    rows.iter()
-        .position(|row| Line::of(row).as_ref() == Some(line))
+    rows.iter().position(|row| line.is(row))
 }
 
 /// La fila más parecida a una línea que ya no está donde estaba.
 fn nearest(rows: &[Row], line: &Line) -> Option<usize> {
     let lines = rows.iter().enumerate();
-    let lines = lines.filter_map(|(at, row)| Some((at, Line::of(row)?)));
-    let key = |it: &Line| (it.text != line.text, it.number.abs_diff(line.number));
-    lines.min_by_key(|(_, it)| key(it)).map(|(at, _)| at)
+    let lines = lines.filter_map(|(at, row)| Some((at, Line::parts(row)?)));
+    let key =
+        |(_, number, text): (Side, usize, &str)| (text != line.text, number.abs_diff(line.number));
+    lines.min_by_key(|(_, it)| key(*it)).map(|(at, _)| at)
 }
 
 fn text_height(ui: &Ui, text: &str, width: f32) -> f32 {
@@ -590,50 +724,123 @@ fn said_width(room: f32) -> f32 {
     (room - INDENT - RIGHT).max(120.0)
 }
 
-fn blocks(ui: &Ui, marks: &Marks, (repo, path): &File, rows: &[Row], room: f32) -> Places {
+fn draft_height(ui: &Ui, text: &str, width: f32) -> f32 {
+    let text = text_height(ui, text, width - 24.0);
+    6.0 + (text + 16.0).max(BOX_HEIGHT) + 8.0 + style::INLINE + 8.0
+}
+
+/// Pone al día en qué fila va cada comentario, si el archivo o los comentarios cambiaron.
+fn place_comments(ui: &Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64) {
+    let revision = marks.comments.revision();
+    let known = marks.placed.take().filter(|it| it.file == *file);
+    let same_rows = known.as_ref().filter(|it| it.version == version);
+    if same_rows.is_some_and(|it| it.revision == revision) {
+        marks.placed = known;
+        return;
+    }
+    let (print, width) = match same_rows {
+        Some(it) => (it.print, it.width),
+        None => (comments::print(rows), changes::rows_width(ui, rows)),
+    };
+    let (repo, path) = file;
+    let mut blocks = Vec::new();
+    let mut commented = HashSet::new();
+    let added = marks.comments.added().iter().map(|it| (it, false));
+    let drafts = marks.comments.drafts().iter().map(|it| (it, true));
+    for (it, is_draft) in added.chain(drafts).filter(|(it, _)| it.is_on(repo, path)) {
+        let own = row_of(rows, it.line()).filter(|_| !it.is_changed);
+        commented.extend(own);
+        // Un cuadro a medias no desaparece porque su línea cambie.
+        let row = own.or_else(|| nearest(rows, it.line()).filter(|_| is_draft));
+        blocks.extend(row.map(|row| (it.id, row, is_draft)));
+    }
+    marks.placed = Some(Placed {
+        file: file.clone(),
+        version,
+        revision,
+        print,
+        width,
+        blocks,
+        commented,
+    });
+}
+
+fn blocks(ui: &Ui, marks: &Marks, room: f32) -> Places {
     let width = said_width(room);
-    let here = |it: &&Comment| it.is_on(repo, path);
-    let added = marks.comments.added().iter().filter(here);
-    let added = added.filter(|it| !it.is_changed).filter_map(|it| {
-        Some(Block {
-            row: row_of(rows, &it.line)?,
-            id: it.id,
-            is_draft: false,
+    let placed = marks.placed.iter().flat_map(|it| &it.blocks);
+    let blocks = placed.filter_map(|&(id, row, is_draft)| {
+        let mut all = marks.comments.all();
+        let text = &all.find(|it| it.id == id)?.text;
+        let height = if is_draft {
+            draft_height(ui, text, width)
+        } else {
             // Sus márgenes: 4 arriba, 6 abajo y 6 dentro, a cada lado.
-            height: text_height(ui, &it.text, width - 27.0) + 22.0,
-        })
-    });
-    // Un cuadro a medias no desaparece porque su línea cambie.
-    let drafts = marks.comments.drafts().iter().filter(here);
-    let drafts = drafts.filter_map(|it| {
-        let text = text_height(ui, &it.text, width - 24.0);
+            text_height(ui, text, width - 27.0) + 22.0
+        };
         Some(Block {
-            row: row_of(rows, &it.line).or_else(|| nearest(rows, &it.line))?,
-            id: it.id,
-            is_draft: true,
-            height: 6.0 + (text + 16.0).max(BOX_HEIGHT) + 8.0 + style::INLINE + 8.0,
+            row,
+            id,
+            is_draft,
+            height,
         })
     });
-    Places::new(added.chain(drafts).collect())
+    Places::new(blocks.collect())
 }
 
 fn box_id(id: u64) -> Id {
     Id::unique(("comentario", id))
 }
 
+fn line_id(file: &File, line: &Line) -> Id {
+    Id::unique(("linea", file, line.side, line.number))
+}
+
+/// Si el archivo cambió, el teclado sigue a su línea; sin certeza de cuál es, pasa al código.
+/// Responde la fila a la que fue.
+fn keep_focus(ui: &Ui, marks: &mut Marks, file: &File, rows: &[Row], region: Id) -> Option<usize> {
+    let placed = marks.placed.as_ref()?;
+    let (version, print) = (placed.version, placed.print);
+    let mut held = marks
+        .held
+        .take_if(|held| held.file == *file && held.version != version)?;
+    let old = line_id(file, &held.spot.line);
+    if !ui.memory(|memory| memory.has_focus(old)) {
+        return None;
+    }
+    let Some(at) = held.spot.follow(rows, print) else {
+        ui.memory_mut(|memory| memory.request_focus(region));
+        return None;
+    };
+    let new = line_id(file, &held.spot.line);
+    if new != old {
+        ui.memory_mut(|memory| memory.request_focus(new));
+    }
+    held.version = version;
+    marks.held = Some(held);
+    Some(at)
+}
+
 fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64) {
     let area = ui.max_rect();
-    let places = blocks(ui, marks, file, rows, area.width());
+    place_comments(ui, marks, file, rows, version);
+    let Some((print, width)) = marks.placed.as_ref().map(|it| (it.print, it.width)) else {
+        return;
+    };
+    let places = blocks(ui, marks, area.width());
     let height = places.top(rows.len()) + PADDING;
-    let width = changes::rows_width(ui, rows);
     let region_id = Id::unique("codigo-de-cambios");
+    // Se intenta una sola vez: sin su línea ni una parecida, el teclado va al código.
+    let asked = marks.reveal.take_if(|(it, _)| it == file);
+    let revealed = asked
+        .as_ref()
+        .and_then(|(_, line)| row_of(rows, line).or_else(|| nearest(rows, line)));
+    let focus_code = std::mem::take(&mut marks.focus_code);
+    if focus_code || (asked.is_some() && revealed.is_none()) {
+        ui.memory_mut(|memory| memory.request_focus(region_id));
+    }
+    let kept = keep_focus(ui, marks, file, rows, region_id);
     let (region, scroll) = changes::arrow_scroll(ui, region_id, area);
 
-    let revealed = marks
-        .reveal
-        .as_ref()
-        .filter(|(it, _)| it == file)
-        .and_then(|(_, line)| row_of(rows, line));
     // El cuadro con el teclado se dibuja aunque no se vea, para no perderlo.
     let typing = places.blocks.iter().find(|block| {
         block.is_draft
@@ -649,12 +856,15 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
     // Si el archivo cambió, lo que se estaba leyendo sigue en su lugar.
     let moved = marks
         .anchor
-        .as_ref()
+        .as_mut()
         .filter(|anchor| anchor.file == *file && anchor.version != version);
-    if let Some(anchor) = moved
-        && let Some(row) = nearest(rows, &anchor.line)
-    {
-        area_of_lines = area_of_lines.vertical_scroll_offset(places.top(row) + anchor.past);
+    if let Some(anchor) = moved {
+        anchor.version = version;
+        // Se vuelve a elegir después de dibujar.
+        anchor.first = usize::MAX;
+        if let Some(row) = anchor.spot.follow(rows, print) {
+            area_of_lines = area_of_lines.vertical_scroll_offset(places.top(row) + anchor.past);
+        }
     }
     let output = area_of_lines.show_viewport(ui, |ui, viewport| {
         if scroll != Vec2::ZERO {
@@ -669,7 +879,7 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
             .saturating_sub(1);
         let last = places.first_at(viewport.max.y, rows.len()) + 2;
         let mut drawn: Vec<_> = (first..last.min(rows.len())).collect();
-        drawn.extend(revealed.into_iter().chain(typing));
+        drawn.extend(revealed.into_iter().chain(typing).chain(kept));
         drawn.sort_unstable();
         drawn.dedup();
         for at in drawn {
@@ -683,28 +893,50 @@ fn code(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], version: u64)
                 let size = vec2(said_width(ui.clip_rect().width()), block.height);
                 let rect = Rect::from_min_size(pos2(left, top), size);
                 top += block.height;
-                if block.is_draft {
-                    draft_box(ui, marks, file, block.id, rect);
-                } else {
+                if !block.is_draft {
                     said(ui, marks, block.id, rect);
+                } else if let Some(line) = draft_box(ui, marks, block.id, rect) {
+                    marks.reveal = Some((file.clone(), line));
+                    ui.ctx().request_repaint();
                 }
             }
         }
     });
     style::focus_ring(ui, area, &region);
-
     let offset = output.state.clamped_offset().y;
-    let first = places.first_at(offset, rows.len());
-    let line = rows.iter().enumerate().skip(first).find_map(|(at, row)| {
-        let line = Line::of(row).filter(|line| !line.text.trim().is_empty())?;
-        Some((at, line))
-    });
+    keep_place(marks, file, rows, &places, offset);
+}
+
+/// Anota qué línea se está leyendo: la primera a la vista que se pueda volver a encontrar.
+fn keep_place(marks: &mut Marks, file: &File, rows: &[Row], places: &Places, offset: f32) {
+    let Some(placed) = marks.placed.as_ref() else {
+        return;
+    };
     // Arriba del todo se queda arriba, y se ve lo nuevo.
-    marks.anchor = line.filter(|_| offset > 0.0).map(|(at, line)| Anchor {
+    if offset <= 0.0 {
+        marks.anchor = None;
+        return;
+    }
+    let first = places.first_at(offset, rows.len());
+    if let Some(anchor) = &mut marks.anchor
+        && anchor.file == *file
+        && anchor.first == first
+    {
+        anchor.past = offset - places.top(anchor.row);
+        return;
+    }
+    let found = (first..rows.len().min(first + ANCHORS)).find_map(|at| {
+        Line::parts(&rows[at]).filter(|(_, _, text)| !text.trim().is_empty())?;
+        let spot = Spot::at(rows, at, placed.print)?;
+        spot.is_findable().then_some((at, spot))
+    });
+    marks.anchor = found.map(|(row, spot)| Anchor {
         file: file.clone(),
-        version,
-        line,
-        past: offset - places.top(at),
+        version: placed.version,
+        first,
+        row,
+        spot,
+        past: offset - places.top(row),
     });
 }
 
@@ -728,7 +960,7 @@ fn code_row(
         response.widget_info(|| WidgetInfo::labeled(Role::Label, true, &*look.text));
         return;
     };
-    let id = Id::unique(("linea", file, line.side, line.number));
+    let id = line_id(file, &line);
     let response = ui.interact(rect, id, Sense::click());
     response.widget_info(|| {
         let name = if line.side == Side::Removed {
@@ -742,11 +974,8 @@ fn code_row(
     changes::paint_line(ui.painter(), rect, &look);
     // Lo que se ve de la fila: con líneas largas es más ancha que la vista.
     let seen = rect.with_min_x(visible.left()).with_max_x(visible.right());
-    let is_commented = marks
-        .comments
-        .all()
-        .any(|it| it.is_on(repo, path) && it.line == line);
-    if is_commented {
+    let placed = marks.placed.as_ref();
+    if placed.is_some_and(|it| it.commented.contains(&at)) {
         let bar = Rect::from_min_size(pos2(seen.left(), rect.top()), vec2(3.0, rect.height()));
         ui.painter().rect_filled(bar, 0.0, colors().accent);
     }
@@ -762,7 +991,6 @@ fn code_row(
     if is_revealed {
         response.request_focus();
         ui.scroll_to_rect(seen.with_max_y(seen.bottom() + 3.0 * LINE_HEIGHT), None);
-        marks.reveal = None;
     }
     if response.gained_focus() {
         ui.scroll_to_rect(seen, None);
@@ -772,12 +1000,30 @@ fn code_row(
         ui.painter()
             .rect_stroke(seen.shrink(1.0), 4.0, ring, StrokeKind::Inside);
         changes::lock_arrows(ui, id);
+        hold(marks, file, rows, at);
         move_with_arrows(ui, marks, file, rows, at);
     }
     if response.clicked() {
         marks.selected = Some(file.clone());
-        marks.focus_box = Some(marks.comments.open(repo, path, line));
+        marks.focus_box = marks.comments.open(repo, path, rows, at);
         ui.ctx().request_repaint();
+    }
+}
+
+/// Anota la línea que tiene el teclado.
+fn hold(marks: &mut Marks, file: &File, rows: &[Row], at: usize) {
+    let Some(placed) = marks.placed.as_ref() else {
+        return;
+    };
+    let is_known = marks.held.as_ref().is_some_and(|held| {
+        held.file == *file && held.version == placed.version && held.spot.line.is(&rows[at])
+    });
+    if !is_known {
+        marks.held = Spot::at(rows, at, placed.print).map(|spot| Held {
+            file: file.clone(),
+            version: placed.version,
+            spot,
+        });
     }
 }
 
@@ -805,12 +1051,10 @@ fn move_with_arrows(ui: &mut Ui, marks: &mut Marks, file: &File, rows: &[Row], a
     ui.scroll_with_delta(vec2(step * LINE_HEIGHT, 0.0));
 }
 
-/// El cuadro donde se escribe un comentario.
-fn draft_box(ui: &mut Ui, marks: &mut Marks, file: &File, id: u64, rect: Rect) {
-    let line = marks.comments.drafts().iter().find(|it| it.id == id);
-    let Some(line) = line.map(|it| it.line.clone()) else {
-        return;
-    };
+/// El cuadro donde se escribe un comentario. Si se agrega o se cancela, responde su línea.
+fn draft_box(ui: &mut Ui, marks: &mut Marks, id: u64, rect: Rect) -> Option<Line> {
+    let draft = marks.comments.drafts().iter().find(|it| it.id == id)?;
+    let line = draft.line().clone();
     let inside = rect.shrink2(vec2(0.0, 6.0));
     let builder = UiBuilder::new().id_salt(("cuadro", id)).max_rect(inside);
     let mut pressed = (false, false);
@@ -840,10 +1084,9 @@ fn draft_box(ui: &mut Ui, marks: &mut Marks, file: &File, id: u64, rect: Rect) {
     } else if cancel {
         marks.comments.cancel(id);
     } else {
-        return;
+        return None;
     }
-    marks.reveal = Some((file.clone(), line));
-    ui.ctx().request_repaint();
+    Some(line)
 }
 
 /// Un comentario agregado, bajo su línea.
@@ -874,7 +1117,7 @@ fn said(ui: &mut Ui, marks: &Marks, id: u64, rect: Rect) {
 /// cabe en `width`.
 fn place(ui: &Ui, comment: &Comment, width: f32) -> String {
     let parts: Vec<_> = comment.path.iter().map(|it| it.to_string_lossy()).collect();
-    let (repo, line) = (&comment.repo, comment.line.number);
+    let (repo, line) = (&comment.repo, comment.line().number);
     let whole = format!("{repo}/{}:{line}", shown_path(&comment.path));
     if parts.len() < 2 {
         return whole;
@@ -908,25 +1151,36 @@ fn comment_list(ui: &mut Ui, view: &mut ChangesView) {
         egui::ScrollArea::vertical()
             .id_salt("pie")
             .auto_shrink([false, false])
-            .show_rows(ui, SAID_HEIGHT, sorted.len(), |ui, range| {
-                for comment in &sorted[range] {
-                    if said_row(ui, comment).clicked() {
+            .show_viewport(ui, |ui, viewport| {
+                let origin = ui.min_rect().min;
+                let width = ui.available_width();
+                ui.set_height(sorted.len() as f32 * SAID_HEIGHT);
+                for (at, comment) in sorted.iter().enumerate() {
+                    let top = at as f32 * SAID_HEIGHT;
+                    // Con una más a cada lado, Tab llega a las que no se ven.
+                    if top + 2.0 * SAID_HEIGHT < viewport.min.y
+                        || top - SAID_HEIGHT > viewport.max.y
+                    {
+                        continue;
+                    }
+                    let corner = origin + vec2(0.0, top);
+                    let rect = Rect::from_min_size(corner, vec2(width, SAID_HEIGHT));
+                    if said_row(ui, rect, comment).clicked() {
                         chosen = Some((*comment).clone());
                     }
                 }
             });
     });
     if let Some(comment) = chosen {
+        let line = comment.line().clone();
         let file = (comment.repo, comment.path);
         view.marks.selected = Some(file.clone());
-        view.marks.reveal = Some((file, comment.line));
+        view.marks.reveal = Some((file, line));
         ui.ctx().request_repaint();
     }
 }
 
-fn said_row(ui: &mut Ui, comment: &Comment) -> Response {
-    let size = vec2(ui.available_width(), SAID_HEIGHT);
-    let (_, rect) = ui.allocate_space(size);
+fn said_row(ui: &mut Ui, rect: Rect, comment: &Comment) -> Response {
     let response = ui.interact(rect, Id::unique(("pie", comment.id)), Sense::click());
     let place_width = PLACE_WIDTH.min(rect.width() * 0.45);
     let place = place(ui, comment, place_width);
@@ -964,6 +1218,6 @@ fn said_row(ui: &mut Ui, comment: &Comment) -> Response {
         let at = pos2(x, rect.center().y - text.size().y / 2.0);
         ui.painter().galley(at, text, color);
     }
-    let full = format!("{}:{}", shown_path(&comment.path), comment.line.number);
+    let full = format!("{}:{}", shown_path(&comment.path), comment.line().number);
     response.on_hover_text(format!("{}/{full}\n{}", comment.repo, comment.text))
 }
