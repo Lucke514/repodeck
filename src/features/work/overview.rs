@@ -57,6 +57,17 @@ pub fn waiting(desks: &[Desk]) -> usize {
     desks.iter().map(Desk::waiting).sum()
 }
 
+/// Los agentes que esperan a la persona, en todos los workspaces: primero el que lleva más tiempo.
+pub fn waiting_sessions(desks: &[Desk]) -> Vec<(&Desk, &Session)> {
+    let mut found: Vec<_> = desks
+        .iter()
+        .flat_map(|desk| desk.sessions.iter().map(move |session| (desk, session)))
+        .filter(|(_, session)| session.waits())
+        .collect();
+    found.sort_by_key(|(_, session)| session.since);
+    found
+}
+
 pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
     let mut agents: Vec<_> = desks
         .iter()

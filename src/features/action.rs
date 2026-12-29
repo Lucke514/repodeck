@@ -109,6 +109,8 @@ pub enum ChecksAction {
 
 pub enum ViewAction {
     ShowRepo(String),
+    /// Ver un repo y traer sus cambios, como con su botón.
+    PullRepo(String),
     Configure(Section),
     ShowSpecs,
     EditFile(PathBuf),

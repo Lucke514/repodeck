@@ -2,8 +2,8 @@
 
 use eframe::egui::{
     self, Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse,
-    Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2,
-    vec2,
+    Rect, Response, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 
 use super::buttons::HEIGHT;
@@ -28,6 +28,37 @@ pub fn modal<T>(
         .show(ctx, |ui| {
             apply(ui);
             ui.set_width(width.min(ctx.content_rect().width() - 72.0));
+            content(ui)
+        })
+}
+
+/// Una ventana sobre la app que cuelga a `top` del borde de arriba y crece hacia abajo. El
+/// contenido llega hasta sus bordes.
+pub fn top_modal<T>(
+    ctx: &Context,
+    id: &'static str,
+    width: f32,
+    top: f32,
+    content: impl FnOnce(&mut Ui) -> T,
+) -> ModalResponse<T> {
+    let frame = Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, colors().control_line))
+        .corner_radius(10)
+        .shadow(Shadow {
+            offset: [6, 10],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(128),
+        });
+    let id = Id::unique(id);
+    Modal::new(id)
+        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
+        .frame(frame)
+        .backdrop_color(Color32::from_black_alpha(128))
+        .show(ctx, |ui| {
+            apply(ui);
+            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
             content(ui)
         })
 }

@@ -361,7 +361,7 @@ fn menu_row(
 }
 
 /// En qué está un repo, en palabras, y con qué color.
-fn state_of(state: Option<&RepoState>) -> (String, Color32) {
+pub fn state_of(state: Option<&RepoState>) -> (String, Color32) {
     let (text, color) = match state {
         None => (t!("repo.reading"), colors().text),
         Some(RepoState::Missing) => (t!("repo.missing"), colors().text),
