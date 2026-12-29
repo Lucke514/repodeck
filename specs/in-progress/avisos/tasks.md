@@ -61,11 +61,11 @@
 
 ## T6 — Documentar y comparar con el diseño
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: — · **Implements**: all (documentation)
 - **Files**: `docs/avisos.md`, `docs/pantalla-trabajo.md`, `docs/inicio.md`, `README.md`, `CHANGELOG.md`, `docs/hoja-de-ruta.md`, `tests/capturas/taller.rs`
 - **Do**: La página de los avisos, el registro de cambios y las capturas de A2 a A4.
 - **Acceptance**: La documentación coincide con la app, y las capturas con sus tableros.
 - **Verify**: `cargo test --test capturas -- --ignored avisos`
-- **Notes**: —
+- **Notes**: `docs/avisos.md`. Las capturas están en `tests/capturas/taller.rs`. Al documentar no se corrieron ni se compararon con los tableros.

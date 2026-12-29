@@ -1,7 +1,7 @@
 # Pantalla de trabajo
 
 > Estado: activa
-> Última actualización: 2026-12-28
+> Última actualización: 2026-12-29
 
 ## Qué hace
 
@@ -63,6 +63,7 @@ Con [verificaciones](verificaciones-agente.md), la fila de un agente también di
 - **Todos los agentes**, arriba a la derecha, los junta de todos los workspaces: te esperan, trabajando y
   terminaron. Desde cada fila puedes ir a él, reiniciarlo, detenerlo, retomarlo o cerrarlo. Si tiene commits que
   no cumplen las reglas, también **Ver commits**.
+  Si alguno te espera, el botón abre primero la [bandeja](avisos.md#la-bandeja).
 - **Ver dos a la vez** pone otro agente al lado, de cualquier workspace. Con la `×` sale de la vista y sigue
   trabajando. Con la ventana angosta no se ofrece.
 
@@ -120,4 +121,5 @@ RepoDeck no guarda lo conversado.
 - **Claude Code hace una pregunta propia**, como si confías en la carpeta: respóndela en la terminal.
 - **Una conversación que Claude Code ya borró** lo dice al retomarla y ofrece quitarla.
 - **Cerrar RepoDeck detiene los agentes.** No siguen en segundo plano.
+- **Si estás en otra app, los [avisos](avisos.md)** te dicen cuándo un agente te espera o termina.
 - **Con reglas de commits hace falta [Git 2.54](reglas-commits.md#git-254)** para abrir agentes y scripts.

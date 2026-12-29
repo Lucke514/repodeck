@@ -5,7 +5,7 @@
 | Carpeta | Qué hay |
 | --- | --- |
 | `src/core/` | La lógica: workspace, git, skills, subagentes, specs y ajustes. Sin egui ni pantallas. |
-| `src/services/` | Lo que habla con afuera: GitHub, los agentes de programación, el proceso de la terminal, actualizaciones, programas y lo que la app guarda. |
+| `src/services/` | Lo que habla con afuera: GitHub, los agentes de programación, el proceso de la terminal, actualizaciones, programas, las notificaciones del sistema y lo que la app guarda. |
 | `src/ui/` | Lo que comparten las pantallas: tema, controles (`style/`), íconos, Markdown y la vista de la terminal. |
 | `src/features/` | Las pantallas, cada una con lo que hace: `home`, `welcome`, `work`, `panel`, `repo`, `publish`, `settings` y `specs`. |
 | `src/app/` | La ventana: arma las piezas, las mantiene al día y reparte las acciones. |

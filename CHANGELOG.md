@@ -10,6 +10,8 @@
 - Verificaciones de cada repo, como sus pruebas: corren cuando un agente termina y cambió el repo, y su fila dice si pasaron. Se configuran en Configurar, en «Verificaciones».
 - Los comandos de las verificaciones no corren hasta que los aceptas en tu computador. Aceptados, corren con tus permisos, también sobre el código que escribió el agente.
 - Puedes ver la salida de cada verificación y enviarle los fallos al agente.
+- Notificaciones del sistema cuando un agente te espera, termina o se corta y RepoDeck está en segundo plano. Se apagan o se eligen en Ajustes.
+- Si alguien te espera, «Todos los agentes» abre una bandeja con quienes esperan en todos los workspaces.
 - El ícono de «Trabajando» gira, y las esperas que solo tenían texto, como «Trayendo cambios…», lo muestran.
 - Enviar desde la conversación ya no borra lo que tengas a medio escribir en la terminal del agente: te avisa y deja tu mensaje en el cuadro.
 - En una ventana angosta, los controles del agente ya no se enciman ni quedan cortados.
