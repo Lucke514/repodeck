@@ -11,6 +11,7 @@ pub mod diff;
 pub mod frontmatter;
 pub mod git;
 pub mod i18n;
+pub mod palette;
 pub(crate) mod place;
 pub(crate) mod preferences;
 pub mod profile;

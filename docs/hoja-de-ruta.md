@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 > Estado: plan
-> Última actualización: 2026-12-28
+> Última actualización: 2026-12-29
 
 Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que ya funciona está en el
 [README](../README.md#qué-hace-hoy) y en [CHANGELOG.md](../CHANGELOG.md).
@@ -14,7 +14,7 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 | 1 | Base: normas del repo, código neutral al agente y diseño al día | Lista |
 | 2 | Reglas del equipo garantizadas | En curso |
 | 3 | Codex y Antigravity, con recomendación de cuál usar | Pendiente |
-| 4 | Interfaz: aspecto, paleta, revisión y avisos | Pendiente |
+| 4 | Interfaz: aspecto, paleta, revisión y avisos | En curso |
 
 ## Etapa 0: publicar la 0.1.0
 
@@ -51,7 +51,8 @@ Las reglas del equipo van en un archivo compartido del workspace.
 Cada cambio se dibuja y se aprueba antes de programarlo.
 
 - Aspecto: espacios, tipografía, estados vacíos e iconos.
-- Paleta de comandos para ir a un agente, repo o workspace y hacer acciones comunes.
+- Programada, todavía sin publicar: la [paleta de comandos](paleta.md), para ir a un agente, repo o workspace y
+  hacer acciones comunes.
 - Revisar los cambios sin commit de todos los repos y comentarlos al agente.
 - Notificaciones del sistema y una bandeja con los agentes que te esperan.
 

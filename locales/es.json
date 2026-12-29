@@ -1488,6 +1488,23 @@
     "line_empty": "sin la firma del agente, el mensaje queda vacío",
     "fix": "Corrige esos commits y vuelve a subir."
   },
+  "palette": {
+    "search": "Busca un agente, un repo o una acción",
+    "recent": "Lo último",
+    "actions": "Acciones",
+    "workspaces": "Workspaces",
+    "move": "↑↓ Moverse",
+    "open": "Enter Abrir",
+    "close": "Esc Cerrar",
+    "nothing": "Nada coincide con «%{query}»",
+    "suggestion": "Prueba con el nombre de un agente, un repo o una acción.",
+    "agent": "%{state}, %{place} en %{workspace}",
+    "in": "en %{workspace}",
+    "new_agent_in": "Nuevo agente en %{repo}",
+    "terminal": "Abrir una terminal",
+    "terminal_in": "Abrir una terminal en %{repo}",
+    "pull_in": "Pull en %{repo}"
+  },
   "list": {
     "and": "%{first} y %{last}"
   }
