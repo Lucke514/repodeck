@@ -8,6 +8,7 @@ use eframe::egui::Context;
 use super::broken_commits::Worked;
 use super::checks::{Declared, Verification};
 use super::new_agent::Form;
+use super::review::ChangesView;
 use super::{REFRESH_EVERY, Session, Work};
 use crate::core::git::{self, RepoState};
 use crate::core::provider::Provider;
@@ -21,6 +22,7 @@ use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
 use crate::services::accepted_rules::AcceptedRules;
 use crate::services::agent::{Activity, Options, Place, Session as AgentSession, Start};
+use crate::services::changes_reader::{Counter, Tally};
 use crate::services::guard::Guard;
 use crate::services::task::Task;
 use crate::services::terminal::Status;
@@ -34,6 +36,8 @@ pub enum View {
     Repo(String),
     Panel(Box<Panel>),
     Specs(Box<SpecsView>),
+    /// Los cambios sin commit de todos los repos.
+    Changes,
 }
 
 impl View {
@@ -61,6 +65,11 @@ pub struct Desk {
     /// Lo que se está escribiendo en la pantalla para empezar.
     pub form: Form,
     pub states: HashMap<String, RepoState>,
+    /// Los archivos sin commit de cada repo.
+    tally: Tally,
+    counter: Counter,
+    /// La pantalla de esos cambios y sus comentarios. Se conserva al ver otra cosa.
+    pub changes: ChangesView,
     /// La vista de cada repo que se ha abierto. Se conserva para que lo que está en marcha siga.
     pub repos: HashMap<String, RepoView>,
     /// El repo de la barra lateral que recibe el teclado la próxima vez que se dibuje.
@@ -100,6 +109,9 @@ impl Desk {
             workspace,
             form: Form::default(),
             states: HashMap::new(),
+            tally: Tally::default(),
+            counter: Counter::default(),
+            changes: ChangesView::default(),
             repos: HashMap::new(),
             focus_repo: None,
             published: WorkspaceState::default(),
@@ -148,17 +160,20 @@ impl Desk {
         let root = self.workspace.root.clone();
         let accepted = self.accepted.clone();
         let checks = self.checks.accepted().clone();
-        self.refreshing = Task::spawn(ctx, move || Reading {
-            states: repos
+        self.refreshing = Task::spawn(ctx, move || {
+            let states = repos
                 .into_iter()
                 .map(|(name, path)| (name, git::read(&path)))
-                .collect(),
-            specs_in_progress: sdd::in_progress(&root),
-            rules_changed: accepted
-                .read(&root)
-                .is_ok_and(|reading| reading.state.awaits_acceptance()),
-            has_claude_md: root.join("CLAUDE.md").is_file(),
-            checks: checks.read(&root),
+                .collect();
+            Reading {
+                states,
+                specs_in_progress: sdd::in_progress(&root),
+                rules_changed: accepted
+                    .read(&root)
+                    .is_ok_and(|reading| reading.state.awaits_acceptance()),
+                has_claude_md: root.join("CLAUDE.md").is_file(),
+                checks: checks.read(&root),
+            }
         });
     }
 
@@ -213,6 +228,7 @@ impl Desk {
         }
         if let Some(reading) = self.refreshing.poll() {
             self.states = reading.states;
+            self.count_files(ctx);
             self.specs_in_progress = reading.specs_in_progress;
             self.rules_changed = reading.rules_changed;
             self.has_claude_md = reading.has_claude_md;
@@ -220,6 +236,10 @@ impl Desk {
             self.checks.follow(&self.workspace);
         }
         self.checks.poll(ctx, tools);
+        for one in self.counter.poll() {
+            self.tally.keep(&one.repo, one.files, one.at);
+        }
+        self.changes.poll(&mut self.tally);
         let mut pulled = false;
         for view in self.repos.values_mut() {
             pulled |= view.poll();
@@ -230,6 +250,30 @@ impl Desk {
             self.refresh(ctx);
         }
         tool_failed
+    }
+
+    /// Manda a contar los archivos de los repos con cambios, según su estado recién leído.
+    fn count_files(&mut self, ctx: &Context) {
+        for repo in &self.workspace.repos {
+            match self.states.get(&repo.name) {
+                // `git status` cuenta una carpeta nueva como un solo cambio: se cuentan sus
+                // archivos.
+                Some(RepoState::Ready(status)) if status.changes > 0 => {
+                    let path = self.workspace.path_of(repo);
+                    self.counter.ask(ctx, &repo.name, path);
+                }
+                Some(RepoState::Ready(_) | RepoState::Missing) => {
+                    self.tally.keep(&repo.name, Some(0), self.refreshed_at);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Los archivos sin commit del workspace, según lo último que se supo de cada repo.
+    pub fn uncommitted_files(&self) -> usize {
+        let repos = self.workspace.repos.iter();
+        self.tally.total(repos.map(|repo| repo.name.as_str()))
     }
 
     pub fn waiting(&self) -> usize {

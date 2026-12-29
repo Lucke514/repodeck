@@ -682,8 +682,11 @@ fn it_does_not_open_over_another_window_or_in_the_welcome() {
         expect_part(&mut harness, shown);
         shortcut(&mut harness);
         assert!(!is_open(&harness), "{button}");
-        // En Ajustes queda más abajo de lo que se ve.
-        harness.get_by_label("Cancelar").scroll_to_me();
+        // Ajustes es más alto que la ventana: su «Cancelar» se alcanza desplazando.
+        if button == "Ajustes" {
+            harness.get_by_label("Cancelar").scroll_to_me();
+            harness.run_steps(20);
+        }
         click(&mut harness, "Cancelar");
     }
     // Una pregunta de una pantalla del workspace.

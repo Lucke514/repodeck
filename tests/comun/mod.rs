@@ -2,6 +2,9 @@
 #![allow(dead_code, reason = "cada prueba usa una parte")]
 
 pub mod agentes;
+pub mod avisos;
+#[cfg(target_os = "linux")]
+pub mod escritorio;
 pub mod github;
 pub mod inicio;
 pub mod reglas;
@@ -157,6 +160,15 @@ pub fn expect(harness: &mut Harness<'_, App>, label: &str) {
         has(harness, label)
     });
     assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
+}
+
+/// Como `click`, para lo que puede quedar más abajo de lo que se ve.
+pub fn reach(harness: &mut Harness<'_, App>, label: &str) {
+    expect(harness, label);
+    let found = harness.get_all_by_label(label).next().unwrap();
+    found.scroll_to_me();
+    harness.run_steps(20);
+    click(harness, label);
 }
 
 pub fn click(harness: &mut Harness<'_, App>, label: &str) {

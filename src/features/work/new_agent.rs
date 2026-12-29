@@ -9,7 +9,7 @@ use eframe::egui::{
 };
 use rust_i18n::t;
 
-use super::{Desk, settings};
+use super::{Desk, Parcel, settings};
 use crate::core::conversations::Conversations;
 use crate::core::conversations::{Conversation, now};
 use crate::core::dates;
@@ -54,6 +54,8 @@ pub struct Form {
     defaults: Options,
     /// La ventana ya le dio el foco al pedido.
     is_ready: bool,
+    /// Los comentarios que lleva el pedido.
+    parcel: Option<Parcel>,
 }
 
 impl Form {
@@ -64,6 +66,15 @@ impl Form {
             repo,
             defaults: defaults(provider, &desk.workspace.root),
             ..Self::default()
+        }
+    }
+
+    /// Con el pedido ya escrito: los comentarios de los cambios.
+    pub fn with_comments(desk: &Desk, parcel: Parcel) -> Self {
+        Self {
+            prompt: parcel.message().to_owned(),
+            parcel: Some(parcel),
+            ..Self::new(desk, None)
         }
     }
 
@@ -89,15 +100,12 @@ impl Form {
         Pick { agent, recommended }
     }
 
-    #[expect(
-        dead_code,
-        reason = "para abrir «Nuevo agente» con un pedido ya escrito"
-    )]
-    pub fn set_prompt(&mut self, prompt: String) {
-        self.prompt = prompt;
-    }
-
     fn start(&mut self, desk: &Desk, actions: &mut Vec<Action>) {
+        // Solo se sigue a los que van en el pedido: la persona pudo quitarlos o cambiarlos.
+        let parcel = self.parcel.take();
+        if let Some(parcel) = parcel.and_then(|parcel| parcel.kept_in(&self.prompt)) {
+            actions.push(Action::CommentsLeaving(parcel));
+        }
         actions.push(Action::Agent(AgentAction::StartAgent {
             provider: self.provider,
             place: desk.place(self.repo.as_deref()),

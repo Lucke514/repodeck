@@ -13,7 +13,8 @@ use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
-use super::{Desk, LastSeen, Screen, Seen, Session, View, Work, agent};
+use super::tray::Tray;
+use super::{Desk, LastSeen, Parcel, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
@@ -72,6 +73,8 @@ pub struct Workbench {
     pub catalogs: Catalogs,
     /// Si cada agente se puede usar.
     pub readiness: Statuses,
+    /// La bandeja de los que esperan, si está abierta.
+    pub tray: Option<Tray>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
     /// Lo que se ve de un agente en lugar de la lista de todos.
@@ -80,6 +83,9 @@ pub struct Workbench {
     next_to_verify: usize,
     /// Los agentes y repos que la persona vio.
     pub seen: LastSeen,
+    /// El agente de un aviso pulsado, al que todavía no se va. Se olvida si antes la persona va a
+    /// otra parte.
+    pub awaited: Option<u64>,
 }
 
 /// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
@@ -108,7 +114,7 @@ impl Workbench {
     }
 
     /// En qué workspace está la sesión.
-    pub(super) fn desk_of(&self, id: u64) -> Option<usize> {
+    pub fn desk_of(&self, id: u64) -> Option<usize> {
         let mut desks = self.desks.iter();
         desks.position(|desk| desk.session(id).is_some())
     }
@@ -132,6 +138,7 @@ impl Workbench {
             self.desks.len() - 1
         });
         self.screen = Screen::Desk(index);
+        self.awaited = None;
     }
 
     /// Suma una sesión al workspace a la vista, y la muestra.
@@ -143,6 +150,7 @@ impl Workbench {
         desk.error = None;
         self.screen.leave_overview();
         self.next_id += 1;
+        self.awaited = None;
     }
 
     /// Un error donde la persona está mirando.
@@ -254,6 +262,14 @@ impl Workbench {
         shown.map(|session| session.id).into_iter().collect()
     }
 
+    /// Los agentes que la persona está viendo, también en sus resultados.
+    pub(super) fn seen_now(&self) -> Vec<u64> {
+        let detail = self.detail.as_ref().filter(|_| self.screen.is_overview());
+        let mut seen = self.visible();
+        seen.extend(detail.map(|detail| detail.id));
+        seen
+    }
+
     /// Los agentes y el repo que están a la vista.
     fn on_view(&self) -> Vec<Seen> {
         let mut on_view: Vec<_> = self.visible().into_iter().map(Seen::Agent).collect();
@@ -308,6 +324,7 @@ impl Workbench {
             Action::Nav(NavAction::Close(Closing::Workspace(index))) => Some(*index),
             Action::Nav(NavAction::Select(id))
             | Action::SendFailures(id)
+            | Action::SendComments(Some(id))
             | Action::Checks(ChecksAction::Review(id)) => self.desk_of(*id),
             Action::Agent(
                 AgentAction::StartAgent { .. }
@@ -320,7 +337,8 @@ impl Workbench {
                 ViewAction::ShowRepo(_)
                 | ViewAction::PullRepo(_)
                 | ViewAction::Configure(_)
-                | ViewAction::ShowSpecs,
+                | ViewAction::ShowSpecs
+                | ViewAction::ShowChanges,
             ) => self.front(),
             _ => return Some(action),
         };
@@ -452,6 +470,71 @@ impl Workbench {
             self.agent(ctx, environment, conversations, resume);
         }
         self.navigate(NavAction::Select(id));
+    }
+
+    /// Envía los comentarios del workspace a la vista a ese agente, retomándolo si está cerrado, y
+    /// va a él. Sin uno, abre «Nuevo agente» con el mensaje escrito.
+    pub fn send_comments(
+        &mut self,
+        ctx: &Context,
+        environment: &Environment,
+        conversations: &mut Conversations,
+        to: Option<u64>,
+    ) {
+        let is_waiting = to.is_some_and(|id| self.awaits_git(id));
+        let Some(desk) = self.desk() else { return };
+        let Some(id) = to else {
+            if let Some(parcel) = desk.changes.parcel() {
+                let form = Form::with_comments(desk, parcel);
+                self.dialog = Some(Dialog::New(form));
+            }
+            return;
+        };
+        let session = desk.sessions.iter_mut().find(|session| session.id == id);
+        let Some(session) = session.filter(|_| !is_waiting) else {
+            return;
+        };
+        let Some(text) = desk.changes.send_to(session) else {
+            return;
+        };
+        let Some(agent) = session.agent_mut() else {
+            return;
+        };
+        if agent.terminal.is_running() {
+            agent.say(ctx, &text);
+        } else {
+            let resume = AgentAction::ResumeWith(id, text);
+            self.agent(ctx, environment, conversations, resume);
+        }
+        self.navigate(NavAction::Select(id));
+    }
+
+    /// El agente que se está por abrir lleva estos comentarios.
+    pub fn follow_comments(&mut self, parcel: Parcel) {
+        let next = self.next_id;
+        if let Some(desk) = self.desk() {
+            desk.changes.leave_with(parcel, next);
+        }
+    }
+
+    /// Borra los comentarios que un agente ya recibió.
+    fn confirm_comments(&mut self) {
+        let asked = match &self.dialog {
+            Some(Dialog::Git(gate)) => Some(&**gate),
+            _ => None,
+        };
+        let gates = self.checking.iter().chain(asked);
+        let (mut resuming, mut is_starting) = (Vec::new(), false);
+        for gate in gates {
+            match gate.wanted {
+                AgentAction::ResumeWith(id, _) => resuming.push(id),
+                AgentAction::StartAgent { .. } => is_starting = true,
+                _ => {}
+            }
+        }
+        for desk in &mut self.desks {
+            desk.changes.confirm(&desk.sessions, &resuming, is_starting);
+        }
     }
 
     pub fn attend_commits(&mut self, ctx: &Context, action: CommitsAction) {
@@ -694,6 +777,7 @@ impl Workbench {
 
     /// Lo que se ve a la derecha de la barra lateral.
     pub fn view(&mut self, ctx: &Context, environment: &mut Environment, action: ViewAction) {
+        self.awaited = None;
         match action {
             ViewAction::Configure(section) => {
                 if let Some(desk) = self.desk() {
@@ -705,6 +789,11 @@ impl Workbench {
                 if let Some(desk) = self.desk() {
                     let specs = SpecsView::open(&desk.workspace.root);
                     desk.view = View::Specs(Box::new(specs));
+                }
+            }
+            ViewAction::ShowChanges => {
+                if let Some(desk) = self.desk() {
+                    desk.view = View::Changes;
                 }
             }
             ViewAction::EditFile(path) => {
@@ -783,6 +872,7 @@ impl Workbench {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
         self.start_checks(ctx, tools);
+        self.confirm_comments();
         let on_view = self.on_view();
         self.seen.note(&self.desks, on_view);
         tool_failed

@@ -8,6 +8,7 @@ use egui_kittest::kittest::Queryable;
 
 use super::comun::github::Computer;
 use super::comun::inicio::{fake_claude, workspace};
+
 use super::comun::{Saved, click, expect, git};
 use super::{BRANCH, Screen, ana, open, shot, usual};
 
@@ -157,8 +158,9 @@ fn settings() {
     let mut screen = open(&saved, None, computer.environment());
     click(&mut screen, "Ajustes de Ana Rojas");
     shot(&mut screen, "Ajustes", "@ana en GitHub");
+    // En esta ventana, Ajustes se desplaza hasta llegar al último botón.
     screen.get_by_label(DELETE).scroll_to_me();
-    screen.run_steps(3);
+    screen.run_steps(20);
     click(&mut screen, DELETE);
     shot(
         &mut screen,

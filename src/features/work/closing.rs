@@ -1,7 +1,7 @@
 //! Las preguntas antes de cerrar o reiniciar algo.
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{Context, FontId, RichText, Ui};
+use eframe::egui::{self, Context, FontId, RichText, Ui};
 use rust_i18n::t;
 
 use super::{Desk, Session};
@@ -30,39 +30,90 @@ pub fn interrupted(desks: &[Desk], target: Closing) -> Vec<&Session> {
     sessions.filter(is_cut).collect()
 }
 
+/// Los comentarios sin enviar de un workspace: su nombre y dónde está cada uno.
+pub struct Unsent {
+    workspace: String,
+    places: Vec<String>,
+}
+
+/// Los comentarios que se perderían con un cierre.
+pub fn unsent(desks: &[Desk], target: Closing) -> Vec<Unsent> {
+    let desks = desks.iter().enumerate().filter(|(index, _)| match target {
+        Closing::Session(_) => false,
+        Closing::Workspace(closed) => closed == *index,
+        Closing::App | Closing::Update | Closing::Erase => true,
+    });
+    let unsent = desks.map(|(_, desk)| Unsent {
+        workspace: desk.workspace.name(),
+        places: desk.changes.unsent(),
+    });
+    unsent.filter(|it| !it.places.is_empty()).collect()
+}
+
+/// Si antes de ese cierre hay algo que preguntar.
+pub fn asks(desks: &[Desk], target: Closing) -> bool {
+    !interrupted(desks, target).is_empty() || !unsent(desks, target).is_empty()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Answer {
     Keep,
     Close,
 }
 
-/// Nombra lo que se interrumpe y pregunta. `workspace`, si se cierra uno.
-pub fn dialog(ctx: &Context, busy: &[&Session], workspace: Option<&str>) -> Option<Answer> {
-    let modal = style::modal(ctx, "cerrar", 440.0, |ui| {
-        let count = i18n::count("closing.title", busy.len());
-        heading(
-            ui,
-            match workspace {
-                Some(name) => t!("closing.title_in", title = count, name = name).into_owned(),
-                None => count,
-            },
-        );
-        for session in busy {
-            ui.horizontal(|ui| {
-                session.icon().show(ui);
-                ui.label(style::strong(session.title()));
-                ui.label(session.state().to_lowercase());
-            });
+/// Nombra lo que se interrumpe y lo que se pierde, y pregunta. `workspace`, si se cierra uno.
+pub fn dialog(
+    ctx: &Context,
+    busy: &[&Session],
+    unsent: &[Unsent],
+    workspace: Option<&str>,
+) -> Option<Answer> {
+    // Con los lugares de los comentarios, la ventana mide 520 contando sus márgenes.
+    let width = if unsent.is_empty() { 440.0 } else { 472.0 };
+    let modal = style::modal(ctx, "cerrar", width, |ui| {
+        if busy.is_empty() {
+            // Con un solo workspace, el título dice cuál.
+            let only = match unsent {
+                [one] => Some(one.workspace.as_str()),
+                _ => None,
+            };
+            ui.spacing_mut().item_spacing.y += 3.0;
+            heading(ui, titled(comments_title(unsent), only));
+            places(ui, unsent);
+        } else {
+            heading(
+                ui,
+                titled(i18n::count("closing.title", busy.len()), workspace),
+            );
+            for session in busy {
+                ui.horizontal(|ui| {
+                    session.icon().show(ui);
+                    ui.label(style::strong(session.title()));
+                    ui.label(session.state().to_lowercase());
+                });
+            }
+            ui.add_space(4.0);
+            ui.label(t!("closing.detail"));
+            also_unsent(ui, unsent);
         }
         ui.add_space(4.0);
-        ui.label(t!("closing.detail"));
-        ui.add_space(4.0);
         style::trailing(ui, |ui| {
-            let keep = style::primary(ui, true, t!("closing.keep"));
+            let (keep, close) = if busy.is_empty() {
+                let count = places_in(unsent);
+                let close = i18n::count("closing.lose", count);
+                (t!("confirm.cancel"), close.into())
+            } else {
+                (t!("closing.keep"), t!("closing.close"))
+            };
+            let keep = style::primary(ui, true, keep);
+            // Con comentarios que perder, el teclado parte en lo que no pierde nada.
+            if ui.is_sizing_pass() && !unsent.is_empty() {
+                keep.request_focus();
+            }
             if keep.clicked() {
                 return Some(Answer::Keep);
             }
-            let close = style::danger(ui, t!("closing.close"));
+            let close = style::danger(ui, close);
             close.clicked().then_some(Answer::Close)
         })
     });
@@ -70,8 +121,53 @@ pub fn dialog(ctx: &Context, busy: &[&Session], workspace: Option<&str>) -> Opti
     modal.inner.or(dismissed)
 }
 
+fn titled(title: String, workspace: Option<&str>) -> String {
+    match workspace {
+        Some(name) => t!("closing.title_in", title = title, name = name).into_owned(),
+        None => title,
+    }
+}
+
+fn places_in(unsent: &[Unsent]) -> usize {
+    unsent.iter().map(|it| it.places.len()).sum()
+}
+
+fn comments_title(unsent: &[Unsent]) -> String {
+    i18n::count("closing.comments", places_in(unsent))
+}
+
+/// Dónde está cada comentario y que se pierden.
+fn places(ui: &mut Ui, unsent: &[Unsent]) {
+    let room = ui.ctx().content_rect().height() * 0.3;
+    egui::ScrollArea::vertical()
+        .id_salt("comentarios sin enviar")
+        .max_height(room)
+        .show(ui, |ui| {
+            for it in unsent {
+                if unsent.len() > 1 {
+                    ui.label(style::strong(&it.workspace));
+                }
+                for place in &it.places {
+                    ui.label(style::code(place));
+                }
+            }
+        });
+    ui.add_space(4.0);
+    ui.label(i18n::count("closing.lost", places_in(unsent)));
+}
+
+/// Los comentarios, dentro de una pregunta que ya es por otra cosa.
+fn also_unsent(ui: &mut Ui, unsent: &[Unsent]) {
+    if unsent.is_empty() {
+        return;
+    }
+    style::rule(ui);
+    ui.label(style::strong(comments_title(unsent)));
+    places(ui, unsent);
+}
+
 /// Reiniciar para usar la versión nueva corta lo que esté abierto, de todos los workspaces.
-pub fn update(ctx: &Context, desks: &[Desk]) -> Option<Answer> {
+pub fn update(ctx: &Context, desks: &[Desk], unsent: &[Unsent]) -> Option<Answer> {
     let open = |desks| interrupted(desks, Closing::Update);
     let modal = style::modal(ctx, "actualizar", 480.0, |ui| {
         heading(ui, t!("update.confirm.title").into_owned());
@@ -97,6 +193,7 @@ pub fn update(ctx: &Context, desks: &[Desk]) -> Option<Answer> {
         }
         ui.add_space(4.0);
         ui.label(t!("update.confirm.body"));
+        also_unsent(ui, unsent);
         ui.add_space(4.0);
         style::trailing(ui, |ui| {
             let stay = style::primary(ui, true, t!("update.confirm.stay")).clicked();

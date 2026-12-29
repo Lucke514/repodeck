@@ -20,7 +20,9 @@ use comun::github::{Computer, git_settings};
 use comun::inicio::saved_with;
 use comun::reglas::real_git;
 use comun::taller::Setup;
-use comun::{app_with, claude_row, click, expect, git, has, on_screen, origin, start_agent, wait};
+use comun::{
+    app_with, claude_row, click, expect, git, has, on_screen, origin, reach, start_agent, wait,
+};
 use eframe::egui::{self, Context};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -1026,7 +1028,7 @@ fn aceptar_se_borra_con_borrar_mis_datos() {
     environment.guard = guard::Guard::new("repodeck", &data, None);
     let mut app = app_with(&saved, None, [1280.0, 1000.0], environment);
     click(&mut app, "Ajustes de Ana");
-    click(&mut app, "Borrar mis datos de este computador");
+    reach(&mut app, "Borrar mis datos de este computador");
     click(&mut app, "Borrar mis datos");
     assert!(wait(|| {
         app.step();
@@ -1095,6 +1097,12 @@ impl Agents {
 
     /// El agente deja de trabajar como diga `order`. Al volver ya se sabe qué cambió.
     fn end(&mut self, folder: &str, title: &str, order: &str) {
+        self.stop(folder, title, order);
+        self.until("lo que cambió", |it| !it.is_looking());
+    }
+
+    /// Como `end`, sin esperar a que se compare lo que cambió.
+    fn stop(&mut self, folder: &str, title: &str, order: &str) {
         self.setup.order(folder, order);
         // Se espera la fila nueva: que falte la de antes no dice que haya cambiado. Después del
         // estado va dónde trabaja o, si hay algo que contar, eso.
@@ -1112,7 +1120,6 @@ impl Agents {
             })
         });
         assert!(stopped, "{title} sigue trabajando");
-        self.until("lo que cambió", |it| !it.is_looking());
     }
 
     /// Lo que se dice del agente cuando ya no hay nada en camino.
@@ -1638,31 +1645,161 @@ fn agente_de_otro_repo_que_cambia_el_que_se_verifica_lo_verifica_al_terminar() {
 }
 
 #[test]
-fn agente_con_un_comando_que_cambia_archivos_y_otros_trabajando_no_repite_sin_fin() {
-    let api = [check("api", REWRITES)];
+fn agente_de_otro_repo_que_sigue_enseguida_no_retrasa_la_otra_corrida() {
+    let api = [held("api")];
+    let mut ws = Agents::new(&["api", "web"], &[("api", &api)]);
+    ws.start("Moneda", Some("api"));
+    ws.start("Web", Some("web"));
+    // Mirar el repo tarda mientras exista `freno`.
+    let filter = "while [ -e ../freno ]; do sleep 0.05; done; cat";
+    ws.write("api/.gitattributes", "*.lento filter=lento\n");
+    git(
+        &ws.root.join("api"),
+        &["config", "filter.lento.clean", filter],
+    );
+    ws.work("api", "Moneda");
+    ws.write("api/z.lento", "1\n");
+    ws.end("api", "Moneda", "termina");
+    ws.until_ran(1);
+    ws.work("web", "Web");
+    ws.write("api/z.lento", "2\n");
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+
+    // Termina y sigue con otro pedido antes de que se compare lo que cambió.
+    ws.write("freno", "");
+    ws.stop("web", "Web", "termina");
+    ws.setup.order("web", "trabaja");
+    ws.row("Web", "Trabajando", "web");
+    fs::remove_file(ws.root.join("freno")).unwrap();
+    ws.until_ran(2);
+    ws.until("la segunda", |it| it.summary(0) == Summary::Passed);
+    // Que se corte después no quita lo que ya se verificó.
+    ws.end("web", "Web", "falla TGltaXRl");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+/// Anota que corrió y espera a que exista `seguir-N`, con `N` las veces que ha corrido.
+const HELD_EACH_TIME: &str = "echo api >> ../corridos; n=$(wc -l < ../corridos); \
+                              while [ ! -e ../seguir-$((n)) ]; do sleep 0.05; done";
+
+/// Deja un archivo en el repo, siempre igual, y espera a que exista `seguir`.
+const GENERATES: &str = "echo x > generado; echo api >> ../corridos; \
+                         while [ ! -e ../seguir ]; do sleep 0.05; done";
+
+/// `Moneda`, en `api`, terminó con un cambio y su corrida de `command` partió. `Web` trabaja en
+/// `web`.
+fn running(command: &str) -> Agents {
+    let api = [check("api", command)];
     let mut ws = Agents::new(&["api", "web", "lib"], &[("api", &api)]);
     ws.start("Moneda", Some("api"));
     ws.start("Web", Some("web"));
-    ws.start("Lib", Some("lib"));
     ws.work("api", "Moneda");
     ws.write("api/nuevo", "1\n");
     ws.end("api", "Moneda", "termina");
     ws.until_ran(1);
+    ws
+}
+
+#[test]
+fn agente_de_otro_repo_mientras_el_comando_cambia_archivos_pide_una_corrida_mas() {
+    let mut ws = running(
+        "echo api >> ../corridos; while [ ! -e ../seguir ]; do sleep 0.05; done; echo x > generado",
+    );
     ws.work("web", "Web");
-    ws.write("seguir-1", "");
+    ws.write("seguir", "");
     assert_eq!(ws.settled(0), Summary::Passed);
+    assert!(ws.verification().report("api").unwrap().changed_files);
     ws.end("web", "Web", "termina");
     ws.until_ran(2);
-    ws.work("lib", "Lib");
-    ws.write("seguir-2", "");
+    // No vuelve a escribir algo distinto: se asienta.
     assert_eq!(ws.settled(0), Summary::Passed);
-    // No se sabe si cambió algo además del comando: se deja de dar por verificado, sin correr.
-    ws.end("lib", "Lib", "termina");
-    assert_eq!(ws.settled(0), Summary::None);
+    assert!(!ws.verification().report("api").unwrap().changed_files);
     ws.work("web", "Web");
     ws.end("web", "Web", "termina");
-    assert_eq!(ws.settled(0), Summary::None);
+    assert_eq!(ws.settled(0), Summary::Passed);
     assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_de_otro_repo_en_cada_corrida_no_deja_nada_sin_verificar() {
+    let mut ws = running(HELD_EACH_TIME);
+    ws.start("Lib", Some("lib"));
+    ws.work("web", "Web");
+    ws.write("api/nuevo", "2\n");
+    ws.write("seguir-1", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    // Ya trabaja cuando parte la segunda.
+    ws.work("lib", "Lib");
+    ws.end("web", "Web", "termina");
+    ws.until_ran(2);
+    ws.write("api/nuevo", "3\n");
+    ws.write("seguir-2", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    ws.end("lib", "Lib", "termina");
+    ws.until_ran(3);
+    ws.write("seguir-3", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api", "api"]);
+}
+
+#[test]
+fn agente_de_otro_repo_que_termina_durante_la_corrida_pide_otra() {
+    let mut ws = running(HELD_EACH_TIME);
+    ws.work("web", "Web");
+    ws.write("api/nuevo", "2\n");
+    ws.end("web", "Web", "termina");
+    ws.write("seguir-1", "");
+    ws.until_ran(2);
+    ws.write("seguir-2", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api", "api"]);
+}
+
+#[test]
+fn agente_de_otro_repo_que_deja_lo_que_habia_al_partir_no_pide_otra_corrida() {
+    let mut ws = running(GENERATES);
+    ws.work("web", "Web");
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    fs::remove_file(ws.root.join("api/generado")).unwrap();
+    ws.end("web", "Web", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
+}
+
+#[test]
+fn agente_de_otro_repo_que_se_corta_no_pide_nada_ni_quita_el_resultado() {
+    for during in [true, false] {
+        let mut ws = running(GENERATES);
+        ws.work("web", "Web");
+        ws.write("api/nuevo", "2\n");
+        if during {
+            ws.end("web", "Web", "falla TGltaXRl");
+            ws.write("seguir", "");
+        } else {
+            ws.write("seguir", "");
+            assert_eq!(ws.settled(0), Summary::Passed);
+            ws.end("web", "Web", "falla TGltaXRl");
+        }
+        assert_eq!(ws.settled(0), Summary::Passed, "{during}");
+        assert_eq!(ws.ran(), ["api"], "{during}");
+    }
+}
+
+#[test]
+fn agente_que_no_coincidio_con_la_corrida_no_repite_un_contenido() {
+    let mut ws = running(GENERATES);
+    ws.write("seguir", "");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    // Quien lo deshace trabaja después: queda lo que ya se verificó.
+    ws.write("api/otro", "2\n");
+    ws.work("api", "Moneda");
+    fs::remove_file(ws.root.join("api/otro")).unwrap();
+    ws.end("api", "Moneda", "termina");
+    assert_eq!(ws.settled(0), Summary::Passed);
+    assert_eq!(ws.ran(), ["api"]);
 }
 
 /// Cada corrida cambia un archivo del repo, y espera su señal.
