@@ -223,8 +223,8 @@ fn the_keyboard_and_the_mouse_move_through_it() {
     open(&mut harness);
     assert!(harness.get_by_label(SEARCH).accesskit_node().is_focused());
     // Sus estados ya no cambian solos.
-    expect_row(&mut harness, "Pagos. Sin actividad");
-    expect_row(&mut harness, "Moneda. Sin actividad");
+    expect_row(&mut harness, "Pagos. Claude Code, sin actividad");
+    expect_row(&mut harness, "Moneda. Claude Code, sin actividad");
     let all = rows(&harness);
     assert!(all.len() > 2, "{all:#?}");
     assert_eq!(chosen(&harness), all[0]);
@@ -239,12 +239,12 @@ fn the_keyboard_and_the_mouse_move_through_it() {
     assert_eq!(chosen(&harness), rows(&harness)[0]);
     press(&mut harness, Key::Enter);
     assert!(!is_open(&harness));
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
 
     open(&mut harness);
     pick(&mut harness, "Pagos. ");
     assert!(!is_open(&harness));
-    expect(&mut harness, "web, rama main");
+    expect(&mut harness, "Claude Code en web, rama main");
 }
 
 #[test]
@@ -306,8 +306,11 @@ fn with_nothing_typed_it_lists_who_waits_and_what_was_seen() {
     assert_eq!(
         rows(&harness)[..2],
         [
-            format!("Pagos. Pide permiso, web en dos. {}", keys("1")),
-            "Moneda. Te hizo una pregunta, api en uno".to_owned(),
+            format!(
+                "Pagos. Claude Code, pide permiso, web en dos. {}",
+                keys("1")
+            ),
+            "Moneda. Claude Code, te hizo una pregunta, api en uno".to_owned(),
         ]
     );
     // No se repiten en «Lo último».
@@ -408,7 +411,7 @@ fn a_workspace_is_found_by_its_name_and_enter_shows_its_tab() {
     assert_eq!(chosen(&harness), "uno. 1 agente te espera");
     press(&mut harness, Key::Enter);
     assert!(!is_open(&harness));
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
 }
 
 #[test]
@@ -538,7 +541,7 @@ fn pull_shows_the_repo_and_asks_while_an_agent_works() {
     remote.push("main", "b.txt", &lines(&[(1, "dos")]));
     start(&mut harness, "Moneda", Some("api"));
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     open(&mut harness);
     text(&mut harness, "pull");
     press(&mut harness, Key::Enter);
@@ -585,7 +588,7 @@ fn unsaved_changes_are_asked_about_and_then_it_goes_on() {
     text(&mut harness, "pagos");
     press(&mut harness, Key::Enter);
     click(&mut harness, "Cerrar sin guardar");
-    expect(&mut harness, "web, rama main");
+    expect(&mut harness, "Claude Code en web, rama main");
 
     // Y desde otro workspace, a un repo de este.
     leave_unsaved(&mut harness);
@@ -679,6 +682,8 @@ fn it_does_not_open_over_another_window_or_in_the_welcome() {
         expect_part(&mut harness, shown);
         shortcut(&mut harness);
         assert!(!is_open(&harness), "{button}");
+        // En Ajustes queda más abajo de lo que se ve.
+        harness.get_by_label("Cancelar").scroll_to_me();
         click(&mut harness, "Cancelar");
     }
     // Una pregunta de una pantalla del workspace.
@@ -692,7 +697,7 @@ fn it_does_not_open_over_another_window_or_in_the_welcome() {
     // La pregunta antes de cerrar.
     start(&mut harness, "Moneda", Some("api"));
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     click(&mut harness, "Cerrar ws");
     expect_part(&mut harness, "sin terminar");
     shortcut(&mut harness);
@@ -834,7 +839,7 @@ fn a_question_that_appears_on_top_takes_the_place_of_the_palette() {
     let mut harness = setup.open(&root);
     start(&mut harness, "Moneda", Some("api"));
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
 
     // La pregunta antes de cerrar la app.
     open(&mut harness);
