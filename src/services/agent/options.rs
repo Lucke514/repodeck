@@ -4,7 +4,7 @@ use std::path::Path;
 
 use eframe::egui::Context;
 
-use super::{claude, codex};
+use super::{antigravity, claude, codex};
 use crate::core::provider::Provider;
 use crate::services::task::Task;
 use crate::services::tools::Tools;
@@ -96,15 +96,18 @@ impl Catalog {
     /// Los esfuerzos que se ofrecen con el modelo elegido. Sin uno que esté en la lista, los que
     /// aceptan todos.
     pub fn efforts(&self, provider: Provider, chosen: Option<&str>) -> Vec<Effort> {
+        // En Antigravity el esfuerzo es parte del modelo: aparte solo se elige sin uno.
+        if provider == Provider::Antigravity {
+            return match chosen {
+                Some(_) => Vec::new(),
+                None => Effort::ALL.to_vec(),
+            };
+        }
         if let Some(model) = chosen.and_then(|id| self.find(provider, id)) {
             return model.efforts.clone();
         }
         if self.models.is_empty() {
-            // Antigravity no entrega su lista sin sesión, pero `--effort` vale igual.
-            return match provider {
-                Provider::Antigravity => Effort::ALL.to_vec(),
-                Provider::Claude | Provider::Codex => Vec::new(),
-            };
+            return Vec::new();
         }
         let mut common = Effort::ALL.to_vec();
         common.retain(|effort| {
@@ -120,28 +123,54 @@ impl Catalog {
 pub fn catalog(provider: Provider) -> Catalog {
     match provider {
         Provider::Claude => claude::options::catalog(),
-        // Los de Antigravity solo se pueden preguntar con sesión, y su formato no se conoce.
         Provider::Codex | Provider::Antigravity => Catalog::default(),
     }
 }
 
-/// Los modelos de cada agente. Los de Codex se le preguntan a su programa, una sola vez y cuando
-/// hacen falta; mientras no responde, o si falla, su lista está vacía.
+/// Los modelos de cada agente. Los de Codex y Antigravity se le preguntan a su programa, una sola
+/// vez y cuando hacen falta; mientras no responde, o si falla, su lista está vacía.
 #[derive(Debug)]
 pub struct Catalogs {
     claude: Catalog,
-    codex: Catalog,
-    antigravity: Catalog,
+    codex: Asked,
+    antigravity: Asked,
+}
+
+/// Una lista que se le pregunta al programa.
+#[derive(Debug, Default)]
+struct Asked {
+    catalog: Catalog,
     reading: Option<Task<Catalog>>,
+}
+
+impl Asked {
+    fn load(&mut self, ctx: &Context, tools: &Tools, read: fn(&Tools) -> Catalog) {
+        if self.reading.is_none() {
+            let tools = tools.clone();
+            self.reading = Some(Task::spawn(ctx, move || read(&tools)));
+        }
+    }
+
+    fn retry(&mut self) {
+        let is_done = self.reading.as_ref().is_some_and(|task| !task.is_running());
+        if is_done && self.catalog.models.is_empty() {
+            self.reading = None;
+        }
+    }
+
+    fn poll(&mut self) {
+        if let Some(read) = self.reading.as_mut().and_then(Task::poll) {
+            self.catalog = read;
+        }
+    }
 }
 
 impl Default for Catalogs {
     fn default() -> Self {
         Self {
             claude: catalog(Provider::Claude),
-            codex: catalog(Provider::Codex),
-            antigravity: catalog(Provider::Antigravity),
-            reading: None,
+            codex: Asked::default(),
+            antigravity: Asked::default(),
         }
     }
 }
@@ -150,32 +179,32 @@ impl Catalogs {
     pub fn of(&self, provider: Provider) -> &Catalog {
         match provider {
             Provider::Claude => &self.claude,
-            Provider::Codex => &self.codex,
-            Provider::Antigravity => &self.antigravity,
+            Provider::Codex => &self.codex.catalog,
+            Provider::Antigravity => &self.antigravity.catalog,
         }
     }
 
     /// Pide en segundo plano los de `provider`, si hay que preguntarlos y no se ha hecho.
     pub fn load(&mut self, ctx: &Context, tools: &Tools, provider: Provider) {
-        if provider == Provider::Codex && self.reading.is_none() {
-            let tools = tools.clone();
-            self.reading = Some(Task::spawn(ctx, move || codex::read_catalog(&tools)));
+        match provider {
+            Provider::Claude => {}
+            Provider::Codex => self.codex.load(ctx, tools, codex::read_catalog),
+            Provider::Antigravity => {
+                self.antigravity.load(ctx, tools, antigravity::read_catalog);
+            }
         }
     }
 
-    /// Si la lista de Codex llegó vacía, la próxima `load` la vuelve a pedir. Se llama al abrir
-    /// una ventana, nunca en cada cuadro.
+    /// Si una lista llegó vacía, la próxima `load` la vuelve a pedir. Se llama al abrir una
+    /// ventana, nunca en cada cuadro.
     pub fn retry(&mut self) {
-        let is_done = self.reading.as_ref().is_some_and(|task| !task.is_running());
-        if is_done && self.codex.models.is_empty() {
-            self.reading = None;
-        }
+        self.codex.retry();
+        self.antigravity.retry();
     }
 
     pub fn poll(&mut self) {
-        if let Some(read) = self.reading.as_mut().and_then(Task::poll) {
-            self.codex = read;
-        }
+        self.codex.poll();
+        self.antigravity.poll();
     }
 }
 
@@ -227,10 +256,11 @@ mod tests {
         assert_eq!(empty.efforts(Provider::Claude, Some("opus")), []);
         assert_eq!(empty.efforts(Provider::Codex, None), []);
         assert_eq!(empty.efforts(Provider::Antigravity, None), Effort::ALL);
+        assert_eq!(empty.efforts(Provider::Antigravity, Some("m-low")), []);
     }
 
     #[test]
-    fn an_empty_codex_list_is_asked_again_only_on_request() {
+    fn an_empty_list_is_asked_again_only_on_request() {
         let dir = tempfile::tempdir().unwrap();
         let tools = tools(dir.path());
         let codex = |text| script(&dir.path().join("bin/codex"), text);
@@ -238,7 +268,12 @@ mod tests {
         let mut catalogs = Catalogs::default();
         let read = |catalogs: &mut Catalogs| {
             catalogs.load(&ctx, &tools, Provider::Codex);
-            while catalogs.reading.as_ref().is_some_and(Task::is_running) {
+            while catalogs
+                .codex
+                .reading
+                .as_ref()
+                .is_some_and(Task::is_running)
+            {
                 thread::sleep(Duration::from_millis(10));
                 catalogs.poll();
             }
@@ -250,6 +285,14 @@ mod tests {
         assert_eq!(read(&mut catalogs), 0);
         catalogs.retry();
         assert_eq!(read(&mut catalogs), 1);
+
+        // La de Antigravity se pide aparte: la de Codex ya pedida no la frena.
+        script(&dir.path().join("bin/agy"), r"printf 'a\tA\n'");
+        catalogs.load(&ctx, &tools, Provider::Antigravity);
+        while catalogs.of(Provider::Antigravity).models.is_empty() {
+            thread::sleep(Duration::from_millis(10));
+            catalogs.poll();
+        }
     }
 
     #[test]

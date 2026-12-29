@@ -9,9 +9,8 @@
 Además de Claude Code, RepoDeck abre Codex y Antigravity en un repo o en todo el workspace. Cada uno es su programa
 sin modificar, en su terminal y con tu cuenta.
 
-**Ojo: Antigravity todavía no se ha probado con una cuenta real.** Sin cuenta, el programa real aceptó las opciones y
-entregó sus datos. Lo que pasa con una sesión iniciada solo se probó con un programa de mentira: los estados, retomar,
-los permisos y la firma de sus commits.
+Antigravity 1.6.4 se probó con una cuenta real: sus estados, los permisos de comandos, retomar, sus modelos y las
+variables con que se aplican las reglas de commits.
 
 | Agente | Comando | Versión |
 |---|---|---|
@@ -52,13 +51,13 @@ que habías elegido para el otro se borra.
 |---|---|---|---|
 | Claude Code | Sí | Sí | Pregunta antes, Acepta ediciones, Planifica, Automático |
 | Codex | Los que entrega `codex debug models` | Los que acepta el modelo | Pregunta antes, Acepta ediciones, Automático |
-| Antigravity | No se ofrece | Sí | Pregunta antes, Acepta ediciones, Planifica, Automático |
+| Antigravity | Los que entrega `agy models` | Es parte del modelo. Aparte, solo si no eliges uno | Pregunta antes, Acepta ediciones, Planifica, Automático |
 
 Los permisos no significan lo mismo en los tres:
 
 | Permiso | En Codex | En Antigravity |
 |---|---|---|
-| Pregunta antes | Solo lee. Para cambiar archivos o hacer algo más, pide permiso | Pide permiso antes de editar o correr comandos |
+| Pregunta antes | Solo lee. Para cambiar archivos o hacer algo más, pide permiso | Puede editar archivos del repo sin preguntar. Pide permiso para los comandos |
 | Acepta ediciones | Edita y corre comandos dentro de la carpeta sin preguntar. Para salir de ella, pide permiso | Edita sin preguntar. Lo demás, según tus ajustes de Antigravity |
 | Planifica | No existe | Solo lee y propone un plan antes de cambiar algo |
 | Automático | Trabaja dentro de la carpeta, y Codex revisa solo cada permiso que pida | Necesita el entorno aislado de Antigravity. Si no está disponible, sigue pidiendo permiso |
@@ -71,7 +70,7 @@ De Claude Code ves la conversación y la terminal. De Codex y Antigravity ves so
 sus permisos y sus preguntas. RepoDeck no lee sus conversaciones.
 
 La fila de cada agente dice lo que el programa informa, por ejemplo **Trabajando**, **Pide permiso**, **Terminó** o
-**Se cortó**. Si no informa nada, dice **Abierto**. Si Codex pide confiar en la carpeta, su fila queda esperando y
+**Se cortó**. Si no informa nada, dice **Abierto**. Si Codex o Antigravity pide confiar en la carpeta, su fila queda esperando y
 respondes en la terminal.
 
 En el encabezado, Antigravity informa su modelo, esfuerzo, permisos y contexto usado. De Codex ves lo que elegiste

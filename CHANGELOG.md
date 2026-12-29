@@ -2,7 +2,7 @@
 
 ## Sin publicar
 
-- Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar. Antigravity todavía no se ha probado con una cuenta real.
+- Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar.
 - Al crear un agente, RepoDeck recomienda cuál usar y dice por qué. Tú confirmas.
 - En Ajustes, la sección «Agentes» muestra si cada uno está instalado y con sesión, y permite iniciarla.
 - Se puede usar RepoDeck con uno solo de los tres agentes.

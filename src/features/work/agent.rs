@@ -6,6 +6,7 @@ use eframe::egui::{self, Align, Id, Layout, Popup, ProgressBar, RichText, TextWr
 use rust_i18n::t;
 
 use super::{Desk, Session, check_results, conversation, settings};
+use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::agent::readiness::{Readiness, Statuses, dotted};
 use crate::services::agent::{Activity, Catalogs, Session as AgentSession};
@@ -192,6 +193,8 @@ fn facts(
         }),
     };
     let running = agent.terminal.is_running();
+    // El nombre del modelo de Antigravity ya dice el esfuerzo.
+    let is_in_model = agent.provider() == Provider::Antigravity && current.model.is_some();
     let effort = current.effort.map(settings::effort);
     let mode = current.mode.map(settings::mode);
     if is_half {
@@ -212,11 +215,18 @@ fn facts(
         notes(ui, id, agent, actions);
         return;
     }
-    let settings = [
-        (t!("settings.model"), model),
-        (t!("settings.effort_title"), effort.unwrap_or_else(unknown)),
-        (t!("settings.mode_title"), mode.unwrap_or_else(unknown)),
-    ];
+    let effort = (!is_in_model).then(|| {
+        let effort = effort.unwrap_or_else(unknown);
+        (t!("settings.effort_title"), effort)
+    });
+    let settings: Vec<_> = [
+        Some((t!("settings.model"), model)),
+        effort,
+        Some((t!("settings.mode_title"), mode.unwrap_or_else(unknown))),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
     let used = agent.facts().context;
     let mut row = |ui: &mut Ui, settings: &[(Cow<'_, str>, String)]| {
         for (name, value) in settings {
@@ -237,9 +247,10 @@ fn facts(
         }
     };
     let gap = ui.spacing().item_spacing.x;
-    let widths = settings
-        .each_ref()
-        .map(|(name, value)| style::selector_widths(ui, name, value));
+    let widths: Vec<_> = settings
+        .iter()
+        .map(|(name, value)| style::selector_widths(ui, name, value))
+        .collect();
     let whole: f32 = widths.iter().map(|[whole, _]| whole + gap).sum();
     let context = used.map_or(0.0, |used| context_width(ui, used) + gap);
     let views = agent

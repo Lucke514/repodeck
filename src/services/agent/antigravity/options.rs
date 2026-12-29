@@ -2,9 +2,26 @@
 
 use serde_json::{Map, Value};
 
-use crate::services::agent::{Mode, Options};
+use crate::services::agent::{Catalog, Mode, ModelChoice, Options};
 
-/// Cómo se llama cada modo. El normal, que pregunta antes, no tiene nombre.
+/// Los modelos de `agy models`, uno por línea: identificador, tabulador y nombre. El esfuerzo es
+/// parte del modelo.
+pub fn catalog(output: &[u8]) -> Catalog {
+    let output = String::from_utf8_lossy(output);
+    let models = output.lines().filter_map(|line| {
+        let (id, name) = line.split_once('\t')?;
+        Some(ModelChoice {
+            id: id.trim().to_owned(),
+            name: Some(name.trim().to_owned()),
+            efforts: Vec::new(),
+        })
+    });
+    Catalog {
+        models: models.collect(),
+    }
+}
+
+/// Cómo se llama cada modo. El normal, que pregunta antes de los comandos, no tiene nombre.
 fn mode_code(mode: Mode) -> Option<&'static str> {
     match mode {
         Mode::Ask => None,
@@ -24,10 +41,10 @@ pub fn mode_from_code(code: &str) -> Option<Mode> {
 /// nunca.
 pub fn arguments(options: &Options) -> Vec<String> {
     let mut arguments = Vec::new();
+    // El esfuerzo es parte del modelo: con uno elegido no se pasa aparte.
     if let Some(model) = &options.model {
         arguments.extend(["--model".to_owned(), model.clone()]);
-    }
-    if let Some(effort) = options.effort {
+    } else if let Some(effort) = options.effort {
         arguments.extend(["--effort".to_owned(), effort.code().to_owned()]);
     }
     if let Some(code) = options.mode.and_then(mode_code) {
@@ -87,7 +104,15 @@ mod tests {
         };
         assert_eq!(
             arguments(&chosen).join(" "),
-            "--model gemini-a --effort high --mode accept-edits"
+            "--model gemini-a --mode accept-edits"
+        );
+        let without_model = Options {
+            model: None,
+            ..chosen
+        };
+        assert_eq!(
+            arguments(&without_model).join(" "),
+            "--effort high --mode accept-edits"
         );
         assert_eq!(settings(&chosen)["toolPermission"], "request-review");
         assert_eq!(settings(&chosen).get("agentMode"), None);
@@ -95,6 +120,23 @@ mod tests {
         assert!(!arguments(&chosen).contains(&"--mode".to_owned()));
         assert_eq!(settings(&chosen)["toolPermission"], "request-review");
         assert_eq!(settings(&chosen)["agentMode"], "");
+    }
+
+    #[test]
+    fn each_line_of_the_list_is_a_model() {
+        let read = catalog(b"m-low\tM (Low)\n\nFetching...\nm-high\tM (High)\n");
+        let said: Vec<_> = read
+            .models
+            .iter()
+            .map(|model| (&*model.id, model.name.as_deref(), model.efforts.len()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                ("m-low", Some("M (Low)"), 0),
+                ("m-high", Some("M (High)"), 0)
+            ]
+        );
     }
 
     #[test]

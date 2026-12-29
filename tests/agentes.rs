@@ -6,6 +6,7 @@ mod comun;
 use std::fs;
 use std::path::Path;
 use std::sync::{PoisonError, RwLock};
+use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 use egui_kittest::Harness;
@@ -180,7 +181,7 @@ fn codex_abre_y_espera_a_la_persona_para_confiar_en_la_carpeta() {
     codex.until(&mut session, |session| session.activity() == waits);
     for _ in 0..20 {
         session.poll(&codex.ctx);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(session.activity(), waits);
     assert!(session.demand().is_none() && session.ask().is_none());
@@ -357,8 +358,8 @@ fn antigravity_abre_con_el_pedido_en_la_carpeta_elegida() {
     let agy = Agent::antigravity();
     let before = contents(&agy.root);
     let options = Options {
-        model: Some("gemini-a".into()),
-        effort: Some(Effort::High),
+        model: Some("gemini-4-neon-high".into()),
+        effort: None,
         mode: Some(Mode::Auto),
     };
     let mut session = agy.open(options, prompt("agrega el campo moneda"));
@@ -367,7 +368,7 @@ fn antigravity_abre_con_el_pedido_en_la_carpeta_elegida() {
     assert_eq!(session.id().map(str::len), Some(36));
     assert_eq!(session.title(), "agrega el campo moneda");
     assert_eq!(session.facts().context, Some(42));
-    assert_eq!(session.current().effort, Some(Effort::High));
+    assert_eq!(session.current().effort, None);
     assert_eq!(session.current().mode, Some(Mode::Auto));
     assert!(!session.has_conversation());
     assert!(!session.is_input_empty());
@@ -375,8 +376,8 @@ fn antigravity_abre_con_el_pedido_en_la_carpeta_elegida() {
 
     let said = agy.arguments();
     assert_eq!(said[0], "--no-server");
-    assert!(pair(&said, "--model", "gemini-a"));
-    assert!(pair(&said, "--effort", "high"));
+    assert!(pair(&said, "--model", "gemini-4-neon-high"));
+    assert!(!said.contains(&"--effort".to_owned()));
     assert!(pair(&said, "--mode", "auto"));
     assert!(pair(&said, "-i", "agrega el campo moneda"));
     assert!(!said.iter().any(|argument| argument.contains("dangerously")));
@@ -414,7 +415,7 @@ fn antigravity_abre_y_espera_a_la_persona_para_confiar_en_la_carpeta() {
     agy.until(&mut session, |session| session.activity() == waits);
     for _ in 0..20 {
         session.poll(&agy.ctx);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(session.activity(), waits);
     assert!(session.demand().is_none() && session.ask().is_none());
@@ -576,13 +577,63 @@ fn antigravity_retoma_solo_con_el_identificador_de_la_conversacion_a_la_vista() 
 #[test]
 fn antigravity_retoma_una_perdida_sin_confundirla_con_otro_error() {
     let agy = Agent::antigravity();
-    let lost = format!("conversation \"{SAVED_ID}\" not found");
-    for (message, forgotten) in [(&*lost, true), ("model \"x\" not found", false)] {
-        agy.flag("falla", message);
-        let mut session = agy.open(Options::default(), resume(SAVED_ID));
-        agy.until(&mut session, |session| session.activity() == Activity::Cut);
-        assert_eq!(session.is_forgotten(), forgotten, "{message}");
+    agy.flag("falla", "model \"x\" not found");
+    let mut failed = agy.open(Options::default(), resume(SAVED_ID));
+    agy.until(&mut failed, |session| session.activity() == Activity::Cut);
+    assert!(!failed.is_forgotten());
+    fs::remove_file(agy.setup.computer.path("falla")).unwrap();
+
+    // El de verdad no termina: avisa y sigue abierto con una conversación nueva.
+    agy.flag("perdida", "");
+    let mut session = agy.open(Options::default(), resume(SAVED_ID));
+    agy.until(&mut session, Session::is_forgotten);
+    for _ in 0..20 {
+        session.poll(&agy.ctx);
+        std::thread::sleep(Duration::from_millis(20));
     }
+    assert_eq!(session.activity(), Activity::Cut);
+    assert!(!session.terminal.is_running());
+    assert_eq!(session.id(), Some(SAVED_ID));
+    assert_eq!(session.title(), "Moneda");
+
+    // Empezar de nuevo abre una conversación sin retomar la perdida.
+    session.start_over();
+    agy.until(&mut session, |session| session.facts().model.is_some());
+    assert!(!session.is_forgotten());
+    assert!(!agy.arguments().contains(&SAVED_ID.to_owned()));
+}
+
+#[test]
+fn antigravity_retoma_sin_dar_por_perdida_por_lo_que_se_escribe_despues() {
+    let agy = Agent::antigravity();
+    let mut session = agy.open(Options::default(), resume(SAVED_ID));
+    agy.until(&mut session, |session| session.facts().session.is_some());
+    let lost = format!("warning: conversation \"{SAVED_ID}\" not found\r");
+    session.terminal.send(lost.into_bytes());
+    agy.until(&mut session, |session| {
+        session.terminal.text().contains("not found")
+    });
+    session.poll(&agy.ctx);
+    assert!(!session.is_forgotten());
+    assert!(session.terminal.is_running());
+}
+
+#[test]
+fn antigravity_abre_y_pide_iniciar_sesion_solo_si_dura() {
+    let agy = Agent::antigravity();
+    let waits = Activity::Waiting(Need::SignIn);
+    let mut session = agy.open(Options::default(), prompt("moneda"));
+    let shown = wait(|| {
+        session.poll(&agy.ctx);
+        assert_ne!(session.activity(), waits);
+        session.activity() == Activity::Idle && session.facts().model.is_some()
+    });
+    assert!(shown);
+
+    let asked = Instant::now();
+    agy.order("acceso");
+    agy.until(&mut session, |session| session.activity() == waits);
+    assert!(asked.elapsed() >= Duration::from_secs(1));
 }
 
 #[test]
@@ -638,7 +689,11 @@ fn antigravity_retoma_con_los_permisos_que_se_eligen() {
     let agy = Agent::antigravity();
     let saved = saved(&agy.root, Provider::Antigravity, "es");
     let mut harness = resumed(&agy, &saved);
-    click(&mut harness, "Modelo Gemini A");
+    click(&mut harness, "Modelo Gemini Neon (Low)");
+    expect(&mut harness, "Gemini Neon (High)");
+    // El esfuerzo va en el modelo: no se ofrece aparte.
+    assert!(!has(&harness, "Esfuerzo") && !has(&harness, "Alto"));
+    click(&mut harness, "Gemini Neon (High)");
     click(&mut harness, "Acepta ediciones");
     expect(
         &mut harness,
@@ -650,5 +705,8 @@ fn antigravity_retoma_con_los_permisos_que_se_eligen() {
         pair(&agy.arguments(), "--mode", "accept-edits")
     });
     assert!(applied, "{:?}", agy.arguments());
-    assert!(pair(&agy.arguments(), "--conversation", SAVED_ID));
+    let said = agy.arguments();
+    assert!(pair(&said, "--conversation", SAVED_ID));
+    assert!(pair(&said, "--model", "gemini-4-neon-high"));
+    assert!(!said.contains(&"--effort".to_owned()));
 }

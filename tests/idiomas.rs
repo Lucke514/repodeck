@@ -643,7 +643,7 @@ fn a_session_of_another_agent_never_says_claude() {
         (
             Provider::Antigravity,
             "agy-api",
-            "conversation \"SAVED\" not found",
+            "warning: conversation \"SAVED\" not found",
         ),
     ];
     for (code, texts) in textos::all() {

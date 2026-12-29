@@ -27,8 +27,7 @@ historial; el workspace los ignora en git.
 - Clona los repos que falten y los actualiza solo en fast-forward.
 - Tiene varios workspaces abiertos, cada uno con sus agentes, en la raíz o dentro de un repo, y dice cuál te
   espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
-- Abre Claude Code, Codex o Antigravity y te recomienda cuál usar. Antigravity todavía no se ha probado con una
-  cuenta real. Más en [Codex y Antigravity](docs/codex-antigravity.md).
+- Abre Claude Code, Codex o Antigravity y te recomienda cuál usar. Más en [Codex y Antigravity](docs/codex-antigravity.md).
 - Se usa en español o en inglés.
 - Avisa cuando hay una versión nueva y se actualiza con un botón.
 

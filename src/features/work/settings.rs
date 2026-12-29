@@ -1,6 +1,6 @@
 //! El modelo, el esfuerzo y los permisos: cómo se nombran y cómo se eligen.
 
-use eframe::egui::{Align, Context, Layout, RichText, Ui, vec2};
+use eframe::egui::{Align, Context, Layout, RichText, ScrollArea, Ui, vec2};
 use rust_i18n::t;
 
 use crate::core::provider::Provider;
@@ -131,7 +131,13 @@ pub fn dialog(
         );
         ui.label(t!("settings.detail"));
         ui.add_space(6.0);
-        choose(ui, provider, catalog, options);
+        // Con muchos modelos se desplazan los ajustes: los botones quedan siempre a la vista.
+        let room = ui.ctx().content_rect().height() - 260.0;
+        ScrollArea::vertical()
+            .max_height(room)
+            .min_scrolled_height(room)
+            .auto_shrink([false, true])
+            .show(ui, |ui| choose(ui, provider, catalog, options));
         ui.add_space(4.0);
         ui.separator();
         let agent = provider.short_name();

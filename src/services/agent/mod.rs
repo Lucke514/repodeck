@@ -194,7 +194,7 @@ impl Session {
             Link::Claude(link) => link.hear(&self.terminal),
             Link::Codex(link) => link.hear(&titles),
             Link::Antigravity(link) => {
-                let (notices, facts) = link.hear();
+                let (notices, facts) = link.hear(ctx, &self.terminal);
                 said = facts;
                 notices
             }
@@ -204,6 +204,10 @@ impl Session {
         }
         for notice in notices {
             self.hear(notice);
+        }
+        // Sigue abierto con una conversación nueva, que no es la que se pidió.
+        if self.is_lost() && self.terminal.is_running() {
+            self.stop();
         }
         if let Link::Claude(link) = &mut self.link
             && link.is_due()
@@ -421,7 +425,14 @@ impl Session {
         self.facts = facts;
     }
 
+    fn is_lost(&self) -> bool {
+        matches!(&self.link, Link::Antigravity(link) if link.is_lost())
+    }
+
     pub fn activity(&self) -> Activity {
+        if self.is_lost() {
+            return Activity::Cut;
+        }
         match self.terminal.status() {
             Status::Exited(Some(0)) => return Activity::Closed,
             Status::Exited(_) => return Activity::Cut,
@@ -432,6 +443,9 @@ impl Session {
             Some(State::Idle) => Activity::Idle,
             Some(State::Working) => Activity::Working,
             Some(State::Done) => Activity::Done,
+            Some(State::Blocked(Need::SignIn)) if matches!(&self.link, Link::Antigravity(link) if link.hides_sign_in()) => {
+                Activity::Open
+            }
             Some(State::Blocked(need)) => Activity::Waiting(need),
             Some(State::Error) => Activity::Cut,
         }
@@ -464,9 +478,7 @@ impl Session {
             && match self.link {
                 Link::Claude(_) => claude::is_forgotten(&self.terminal.text()),
                 Link::Codex(_) => codex::is_forgotten(&self.terminal.text()),
-                Link::Antigravity(_) => self
-                    .id()
-                    .is_some_and(|id| antigravity::is_forgotten(&self.terminal.text(), id)),
+                Link::Antigravity(_) => self.is_lost(),
             }
     }
 
@@ -510,17 +522,18 @@ impl Session {
     /// Lo que rige: lo que informa el agente y, mientras no informe, lo que se eligió.
     pub fn current(&self) -> Options {
         let model = match (&self.facts.model, &self.options.model) {
-            // No consta que `--model` acepte el identificador que informa Antigravity.
-            (_, chosen) if self.provider == Provider::Antigravity => chosen.clone(),
             (Some(model), Some(chosen)) if is_model(self.provider, &model.id, chosen) => {
                 Some(chosen.clone())
             }
             (Some(model), _) => Some(model.id.clone()),
             (None, chosen) => chosen.clone(),
         };
+        // En Antigravity el esfuerzo es parte del modelo.
+        let is_in_model = self.provider == Provider::Antigravity && model.is_some();
+        let effort = self.facts.effort.or(self.options.effort);
         Options {
             model,
-            effort: self.facts.effort.or(self.options.effort),
+            effort: effort.filter(|_| !is_in_model),
             mode: self.mode.or(self.options.mode),
         }
     }
@@ -677,20 +690,23 @@ mod tests {
     }
 
     #[test]
-    fn antigravity_keeps_only_the_model_the_person_chose() {
+    fn antigravity_keeps_the_informed_model_without_a_separate_effort() {
         let dir = tempfile::tempdir().unwrap();
         let mut session = session(dir.path());
         session.provider = Provider::Antigravity;
+        session.options.effort = Some(Effort::High);
+        assert_eq!(session.current().effort, Some(Effort::High));
         session.learn(Facts {
             model: Some(Model {
-                id: "informado".into(),
-                name: "Informado".into(),
+                id: "informado-low".into(),
+                name: "Informado (Low)".into(),
             }),
+            effort: Some(Effort::Low),
             ..Facts::default()
         });
-        assert_eq!(session.current().model, None);
-        session.options.model = Some("elegido".into());
-        assert_eq!(session.current().model.as_deref(), Some("elegido"));
+        let current = session.current();
+        assert_eq!(current.model.as_deref(), Some("informado-low"));
+        assert_eq!(current.effort, None);
     }
 
     #[test]
