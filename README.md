@@ -28,6 +28,8 @@ historial; el workspace los ignora en git.
 - Tiene varios workspaces abiertos, cada uno con sus agentes, en la raíz o dentro de un repo, y dice cuál te
   espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
 - Abre Claude Code, Codex o Antigravity y te recomienda cuál usar. Más en [Codex y Antigravity](docs/codex-antigravity.md).
+- Con un atajo, lleva a un agente, repo o workspace y hace acciones comunes. Más en
+  [Paleta de comandos](docs/paleta.md).
 - Se usa en español o en inglés.
 - Avisa cuando hay una versión nueva y se actualiza con un botón.
 
@@ -131,6 +133,7 @@ que ya hayas elegido otra cosa en tu configuración personal.
 
 | macOS | Linux | |
 |---|---|---|
+| ⌘K | Ctrl+Shift+K | Paleta de comandos |
 | ⌘T | Ctrl+Shift+T | Nuevo agente |
 | ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
 | ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente |

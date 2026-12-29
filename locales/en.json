@@ -1573,6 +1573,23 @@
     "line_empty": "without the agent's signature, the message is empty",
     "fix": "Fix those commits and push again."
   },
+  "palette": {
+    "search": "Search for an agent, a repo or an action",
+    "recent": "Recent",
+    "actions": "Actions",
+    "workspaces": "Workspaces",
+    "move": "↑↓ Move",
+    "open": "Enter Open",
+    "close": "Esc Close",
+    "nothing": "Nothing matches “%{query}”",
+    "suggestion": "Try the name of an agent, a repo or an action.",
+    "agent": "%{state}, %{place} in %{workspace}",
+    "in": "in %{workspace}",
+    "new_agent_in": "New agent in %{repo}",
+    "terminal": "Open a terminal",
+    "terminal_in": "Open a terminal in %{repo}",
+    "pull_in": "Pull in %{repo}"
+  },
   "list": {
     "and": "%{first} and %{last}"
   }

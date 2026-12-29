@@ -9,6 +9,7 @@ use repodeck::core::workspace::Workspace;
 
 use super::comun::agentes::{install, saved};
 use super::comun::reglas::real_git;
+use super::comun::repos::Remote;
 use super::comun::taller::{Setup, asks, sample, talk};
 use super::comun::{Saved, click, expect, git, start_agent, wait};
 use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, themed, usual};
@@ -302,4 +303,81 @@ fn choosing_the_agent() {
     shot(&mut screen, "AgentesInicio", workspace);
     click(&mut screen, "Nuevo agente");
     shot(&mut screen, "AgentesNuevo", "Codex, Recomendado");
+}
+
+/// Los tableros de la paleta: en reposo, buscando, sin coincidencias y con un workspace.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_palette() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let design = design(&setup);
+    put(&design.api.repo, "src/pedidos/total.ts", "export {};\n");
+    let platform = setup.workspace("plataforma", &["pagos"]);
+    let store = setup.workspace("tienda", &["catalogo"]);
+    let checkout = Remote::new(
+        setup.dir.path().join("origenes/checkout"),
+        store.join("checkout"),
+    );
+    for name in ["a.txt", "b.txt"] {
+        put(&checkout.repo, name, "reintentos\n");
+        commit(&checkout.repo, "feat: reintentos");
+    }
+    fs::write(store.join("workspace.repos"), "catalogo u\ncheckout u\n").unwrap();
+
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(store), environment);
+    start_agent(&mut screen, "Reintentos del checkout", Some("checkout"));
+    setup.arguments(&mut screen, "checkout", 1);
+    // Un aviso sin motivo: «Te espera».
+    let waits = "dice \u{1b}]7501;state=blocked:app=claude-code\u{7}";
+    setup.order("checkout", waits);
+    expect(&mut screen, "tienda, 1 agente te espera");
+    for root in [platform, design.root.clone()] {
+        setup.computer.will_pick(&root);
+        click(&mut screen, "Abrir otro workspace");
+        click(&mut screen, "Abrir otra carpeta");
+    }
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    start_agent(&mut screen, "Pruebas de pago", Some("web"));
+    setup.order("web", "trabaja");
+    start_agent(&mut screen, "Textos de la portada", Some("landing"));
+    setup.order("landing", "pregunta");
+    expect(&mut screen, "mi-workspace, 1 agente te espera");
+    click_part(&mut screen, "web. feature/moneda");
+    click(&mut screen, "Pruebas de pago. Claude Code, trabajando, web");
+    click(
+        &mut screen,
+        "Moneda en los pedidos. Claude Code, sin actividad, api",
+    );
+    setup.order("api", DATA);
+    talk(&setup, &sample(&design.root));
+    setup.order("api", "permiso");
+    let page = design.root.join("web/app/pedidos/page.tsx");
+    let page = serde_json::json!({"file_path": page, "old_string": "a", "new_string": "b"});
+    setup.order("api", &asks("Edit", &page));
+    expect(&mut screen, "mi-workspace, 2 agentes te esperan");
+
+    let mods = if cfg!(target_os = "macos") {
+        egui::Modifiers::COMMAND
+    } else {
+        egui::Modifiers::CTRL | egui::Modifiers::SHIFT
+    };
+    for (name, typed, proof) in [
+        ("PropuestaPaleta", "", "Lo último"),
+        ("PropuestaPaletaBusqueda", "api", "Pull en api"),
+        ("PropuestaPaletaVacia", "facturas", "Nada coincide"),
+        ("PropuestaPaletaWorkspaces", "tienda", "Workspaces"),
+    ] {
+        screen.key_press_modifiers(mods, egui::Key::K);
+        screen.run_steps(4);
+        if !typed.is_empty() {
+            screen.event(egui::Event::Text(typed.to_owned()));
+            screen.run_steps(3);
+        }
+        shot(&mut screen, name, proof);
+        screen.key_press(egui::Key::Escape);
+        screen.run_steps(3);
+    }
 }

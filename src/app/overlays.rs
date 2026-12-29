@@ -1,22 +1,25 @@
 //! Lo que va encima de la pantalla: las ventanas y la bienvenida.
 
-use eframe::egui::{self, Context, Ui};
+use eframe::egui::{self, Context, Key, KeyboardShortcut, Memory, Ui};
 use rust_i18n::t;
 
 use super::App;
 use crate::core::provider::Provider;
 use crate::features::action::{Action, Closing, NavAction};
+use crate::features::palette::{self, Palette};
 use crate::features::publish::creation::{Answer, Pending};
 use crate::features::publish::dialog::{self as publish_dialog, Publish};
 use crate::features::repo::picker::{Picker, Request};
 use crate::features::settings::{self as preferences_screen, Settings};
 use crate::features::welcome;
+use crate::features::work::shortcut_mods;
 
 /// La ventana que la persona abrió sobre la pantalla. Hay una a la vez.
 pub(super) enum Overlay {
     Settings(Box<Settings>),
     Picker(Box<Picker>),
     Publish(Box<Publish>),
+    Palette(Palette),
 }
 
 impl App {
@@ -45,10 +48,84 @@ impl App {
         }
         self.overlay = None;
         self.preferences.apply(ctx);
+        self.give_back(ctx);
+    }
+
+    /// Deja pendiente devolver el teclado a donde estaba antes de abrir la ventana.
+    fn give_back(&mut self, ctx: &Context) {
         if let Some((_, frames)) = &mut self.opener {
             *frames = 2;
         }
         ctx.request_repaint();
+    }
+
+    /// El atajo de la paleta y, con ella abierta, sus teclas. Va antes de dibujar, para que nada
+    /// de esto llegue a una terminal ni a un cuadro de texto.
+    pub(super) fn palette_keys(&mut self, ctx: &Context) {
+        let shortcut = KeyboardShortcut::new(shortcut_mods(), Key::K);
+        let pressed = ctx.input_mut(|input| input.consume_shortcut(&shortcut));
+        // Lo que aparece encima manda. Al pedir cerrar la ventana, también la pregunta de un panel.
+        let is_under = self.bench.dialog.is_some()
+            || self.creation.is_asking()
+            || ctx.input(|input| input.viewport().close_requested());
+        if is_under && matches!(self.overlay, Some(Overlay::Palette(_))) {
+            self.close_palette(ctx);
+        }
+        match &mut self.overlay {
+            Some(Overlay::Palette(_)) if pressed => self.close_palette(ctx),
+            Some(Overlay::Palette(palette)) => palette.take_keys(ctx),
+            None if pressed => self.open_palette(ctx),
+            _ => {}
+        }
+    }
+
+    /// No se abre en la bienvenida ni con otra ventana, diálogo o pregunta encima.
+    fn open_palette(&mut self, ctx: &Context) {
+        let covered = self.welcome.is_some()
+            || self.bench.dialog.is_some()
+            || self.creation.is_asking()
+            || ctx.memory(|memory| memory.top_modal_layer().is_some());
+        if covered {
+            return;
+        }
+        // Si todavía se estaba devolviendo el teclado, es a ese control.
+        let pending = self.opener.map(|(control, _)| control);
+        let focused = ctx.memory(Memory::focused).or(pending);
+        self.opener = focused.map(|control| (control, 0));
+        self.bench.card = None;
+        self.overlay = Some(Overlay::Palette(Palette::default()));
+    }
+
+    fn close_palette(&mut self, ctx: &Context) {
+        self.overlay = None;
+        self.give_back(ctx);
+    }
+
+    pub(super) fn show_palette(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let Some(Overlay::Palette(palette)) = &mut self.overlay else {
+            return;
+        };
+        let shown = palette::Shown {
+            desks: &self.bench.desks,
+            front: self.bench.front(),
+            seen: self.bench.seen.list(),
+        };
+        match palette.show(ctx, &shown) {
+            None => {}
+            Some(palette::Request::Close) => self.close_palette(ctx),
+            Some(palette::Request::Settings) => {
+                self.overlay = None;
+                let opener = self.opener.take().map(|(control, _)| control);
+                self.open_settings(ctx, opener);
+            }
+            // Lo elegido decide a dónde va el teclado.
+            Some(palette::Request::Do(chosen)) => {
+                self.overlay = None;
+                self.opener = None;
+                actions.extend(chosen);
+                ctx.request_repaint();
+            }
+        }
     }
 
     /// Devuelve el teclado cuando el fondo ya no está tapado por Ajustes: recién al segundo cuadro.

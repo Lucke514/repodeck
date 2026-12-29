@@ -356,6 +356,7 @@ impl eframe::App for App {
             self.bench.readiness.check(&ctx, &self.environment.tools);
         }
         self.return_focus(&ctx);
+        self.palette_keys(&ctx);
         if self.welcome.is_some() {
             self.show_welcome(ui);
         } else {
@@ -383,6 +384,7 @@ impl eframe::App for App {
             self.show_picker(&ctx);
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
+            self.show_palette(&ctx, &mut actions);
             // «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
             let waits = self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)));
             if !waits {
