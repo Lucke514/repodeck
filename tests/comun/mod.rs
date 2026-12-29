@@ -1,6 +1,7 @@
 //! Lo que comparten las pruebas de punta a punta.
 #![allow(dead_code, reason = "cada prueba usa una parte")]
 
+pub mod agentes;
 pub mod avisos;
 #[cfg(target_os = "linux")]
 pub mod escritorio;
@@ -22,6 +23,7 @@ use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::{App, Environment};
+use repodeck::core::provider::Provider;
 use repodeck::services::guard::Guard;
 
 /// Los datos guardados de la app, en memoria.
@@ -160,6 +162,15 @@ pub fn expect(harness: &mut Harness<'_, App>, label: &str) {
     assert!(found, "falta «{label}» entre {:#?}", on_screen(harness));
 }
 
+/// Como `click`, para lo que puede quedar más abajo de lo que se ve.
+pub fn reach(harness: &mut Harness<'_, App>, label: &str) {
+    expect(harness, label);
+    let found = harness.get_all_by_label(label).next().unwrap();
+    found.scroll_to_me();
+    harness.run_steps(20);
+    click(harness, label);
+}
+
 pub fn click(harness: &mut Harness<'_, App>, label: &str) {
     expect(harness, label);
     // Lo que llega de otro hilo puede mover el botón: el clic espera a que se quede quieto.
@@ -185,6 +196,15 @@ pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {
         })
         .flatten()
         .collect()
+}
+
+/// La fila de un agente de Claude Code: su título, su nombre y lo que sigue, que parte con su
+/// estado.
+pub fn claude_row(title: &str, detail: &str) -> String {
+    let mut letters = detail.chars();
+    let first = letters.next().into_iter().flat_map(char::to_lowercase);
+    let detail: String = first.chain(letters).collect();
+    format!("{title}. {}, {detail}", Provider::Claude.name())
 }
 
 /// Empieza un agente desde la ventana, con este pedido, en un repo o en todo el workspace.
@@ -217,6 +237,11 @@ pub fn choose(harness: &mut Harness<'_, App>, list: &str, option: &str) {
         .unwrap()
         .click();
     harness.run_steps(3);
+    // Los modelos de algunos agentes llegan de su programa, con la lista ya abierta.
+    wait(|| {
+        harness.step();
+        has(harness, option)
+    });
     harness.get_all_by_label(option).last().unwrap().click();
     harness.run_steps(3);
 }

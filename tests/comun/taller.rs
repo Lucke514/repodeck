@@ -15,6 +15,8 @@ const SIZE: [f32; 2] = [1280.0, 800.0];
 
 /// Anota con qué lo abren y después hace lo que diga `orden-<carpeta>`, una palabra por vez.
 const FAKE: &str = r#"
+# Preguntan si está listo: como uno con sesión.
+case "$1" in --version|auth) exit 0 ;; esac
 here=$(basename "$PWD")
 printf '%s\n' "$@" > ROOT/args-$here.tmp; echo "clave=${REPODECK_KEY:+si}" >> ROOT/args-$here.tmp
 mv ROOT/args-$here.tmp ROOT/args-$here
@@ -37,6 +39,7 @@ while :; do
         termina) say done ;;
         permiso) say blocked ":kind=permission" ;;
         pregunta) say blocked ":kind=question" ;;
+        olvida) say clear ;;
         falla) say error ":msg=$rest" ;;
         titulo) printf '\033]0;✳ %s\007' "$rest" ;;
         datos) printf '%s' "$rest" > "$line" ;;

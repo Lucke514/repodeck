@@ -28,7 +28,7 @@ fn away(setup: &Setup) -> Harness<'static, App> {
     let root = setup.workspace("ws", &["api"]);
     let mut harness = setup.open(&root);
     start_agent(&mut harness, "Moneda", Some("api"));
-    expect(&mut harness, "Moneda. Sin actividad, api");
+    expect(&mut harness, "Moneda. Claude Code, sin actividad, api");
     focus(&mut harness, false);
     harness
 }
@@ -135,10 +135,10 @@ fn one_notice_says_how_the_checks_went() {
         accepted.accept(&root, "api", &list).unwrap();
         let mut harness = setup.open(&root);
         start_agent(&mut harness, "Moneda", Some("api"));
-        expect(&mut harness, "Moneda. Sin actividad, api");
+        expect(&mut harness, "Moneda. Claude Code, sin actividad, api");
         focus(&mut harness, false);
         setup.order("api", "trabaja");
-        expect(&mut harness, "Moneda. Trabajando, api");
+        expect(&mut harness, "Moneda. Claude Code, trabajando, api");
         let looked = wait(|| {
             harness.step();
             let checks = harness.state_mut().verification(&root).unwrap();
@@ -160,12 +160,12 @@ fn what_the_person_stops_or_closes_leaves_no_notice() {
     let mut harness = setup.open(&root);
     start_agent(&mut harness, "Moneda", Some("api"));
     start_agent(&mut harness, "Pagos", Some("web"));
-    expect(&mut harness, "Pagos. Sin actividad, web");
+    expect(&mut harness, "Pagos. Claude Code, sin actividad, web");
     focus(&mut harness, false);
     setup.order("api", "permiso");
     up(&mut harness, &setup, &["Pide permiso, api en ws"]);
     setup.order("web", "trabaja");
-    expect(&mut harness, "Pagos. Trabajando, web");
+    expect(&mut harness, "Pagos. Claude Code, trabajando, web");
     // Va a la lista de todos, donde no los está viendo. Todo sin volver al primer plano.
     click(&mut harness, &button(1));
     click(&mut harness, "Ver todos los agentes");
@@ -173,12 +173,12 @@ fn what_the_person_stops_or_closes_leaves_no_notice() {
     click(&mut harness, "Detener, Moneda");
     up(&mut harness, &setup, &[]);
     click(&mut harness, "Ir, Pagos");
-    expect(&mut harness, "Pagos. Trabajando, web");
+    expect(&mut harness, "Pagos. Claude Code, trabajando, web");
     harness.key_press_modifiers(mods(), Key::W);
     harness.run_steps(4);
     click(&mut harness, "Detener y cerrar");
     harness.run_steps(6);
-    assert!(!has(&harness, "Pagos. Trabajando, web"));
+    assert!(!has(&harness, "Pagos. Claude Code, trabajando, web"));
     assert_eq!(setup.computer.notices.shown().len(), 1);
 }
 
@@ -195,7 +195,7 @@ fn one_cut_with_a_change_of_settings_pending_is_said_to_be_cut() {
     let setup = Setup::new();
     let mut harness = away(&setup);
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     change_model(&mut harness);
     setup.order("api", "falla se rompió");
     setup.arguments(&mut harness, "api", 2);
@@ -209,7 +209,7 @@ fn restarting_a_working_agent_says_nothing() {
     let setup = Setup::new();
     let mut harness = away(&setup);
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     click(&mut harness, "Reiniciar");
     harness
         .get_all_by_label("Reiniciar")
@@ -217,7 +217,7 @@ fn restarting_a_working_agent_says_nothing() {
         .unwrap()
         .click();
     setup.arguments(&mut harness, "api", 2);
-    expect(&mut harness, "Moneda. Sin actividad, api");
+    expect(&mut harness, "Moneda. Claude Code, sin actividad, api");
     thread::sleep(Duration::from_millis(2500));
     harness.run_steps(6);
     assert!(
@@ -237,7 +237,7 @@ fn a_mute_agent_is_never_announced() {
     setup.arguments(&mut harness, "api", 1);
     focus(&mut harness, false);
     setup.order("api", "sale 3");
-    expect(&mut harness, "Moneda. Se cortó, api");
+    expect(&mut harness, "Moneda. Claude Code, se cortó, api");
     harness.run_steps(4);
     assert!(setup.computer.notices.shown().is_empty());
 }
@@ -246,7 +246,7 @@ fn a_mute_agent_is_never_announced() {
 fn pressing_a_notice_brings_the_app_and_that_agent() {
     let setup = Setup::new();
     let mut harness = two_waiting(&setup);
-    expect(&mut harness, "web, rama main");
+    expect(&mut harness, "Claude Code en web, rama main");
     focus(&mut harness, false);
     // El de «uno», con «dos» a la vista y la paleta abierta.
     harness.key_press_modifiers(mods(), Key::K);
@@ -260,7 +260,7 @@ fn pressing_a_notice_brings_the_app_and_that_agent() {
         sent.contains(&ViewportCommand::Minimized(false)),
         "{sent:?}"
     );
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
     assert!(!has(&harness, "Esc Cerrar"), "{:#?}", on_screen(&harness));
     assert!(!is_open(&harness));
 }
@@ -274,7 +274,7 @@ fn pressing_the_notice_of_a_closed_agent_only_brings_the_app() {
         harness.step();
         assert!(commands(&harness).contains(&ViewportCommand::Focus));
         harness.run_steps(3);
-        assert!(has(&harness, "web, rama main"));
+        assert!(has(&harness, "Claude Code en web, rama main"));
     }
 }
 
@@ -397,7 +397,7 @@ fn a_notice_waits_for_the_window_on_top_to_close() {
     press_notice(&mut harness, &setup, 0);
     // Ni se cambia lo de abajo ni se pierde lo escrito.
     assert!(
-        has(&harness, "web, rama main"),
+        has(&harness, "Claude Code en web, rama main"),
         "{:#?}",
         on_screen(&harness)
     );
@@ -406,7 +406,7 @@ fn a_notice_waits_for_the_window_on_top_to_close() {
     assert_eq!(field.value().as_deref(), Some("algo a medias"));
     drop(fields);
     click(&mut harness, "Cancelar");
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
 }
 
 #[test]
@@ -422,7 +422,7 @@ fn the_last_notice_pressed_is_the_one_that_counts() {
         click(&mut harness, "Cancelar");
         harness.run_steps(4);
         assert!(
-            has(&harness, "web, rama main"),
+            has(&harness, "Claude Code en web, rama main"),
             "{:#?}",
             on_screen(&harness)
         );
@@ -440,7 +440,7 @@ fn a_window_that_takes_the_person_elsewhere_drops_the_notice() {
     harness.run_steps(8);
     assert!(has(&harness, "Todos los agentes, 2 agentes te esperan"));
     assert!(
-        !has(&harness, "api, rama main"),
+        !has(&harness, "Claude Code en api, rama main"),
         "{:#?}",
         on_screen(&harness)
     );
@@ -488,7 +488,7 @@ fn a_question_about_unsaved_changes_drops_the_notice() {
         on_screen(&harness)
     );
     assert!(
-        !has(&harness, "api, rama main"),
+        !has(&harness, "Claude Code en api, rama main"),
         "{:#?}",
         on_screen(&harness)
     );

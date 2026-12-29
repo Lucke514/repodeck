@@ -57,6 +57,11 @@ impl Guard {
         )
     }
 
+    /// El programa de RepoDeck, para lo que otros corren por él.
+    pub(super) fn program(&self) -> &Path {
+        &self.program
+    }
+
     pub fn accepted(&self) -> AcceptedRules {
         AcceptedRules::new(&self.data)
     }
@@ -71,6 +76,20 @@ impl Guard {
         reading.map_or(true, |reading| reading.state.has_rules())
     }
 
+    /// Las que reciben las terminales del workspace `root`.
+    pub(super) fn variables(&self, root: &Path) -> Vec<(String, String)> {
+        let count = self.config_count.as_deref();
+        variables(&self.program, root, &self.data, count)
+    }
+
+    /// Los nombres de la configuración que la app heredó por `GIT_CONFIG_COUNT`. El filtro de Codex
+    /// quita las variables con `KEY`, así que hay que dárselos. Los valores le llegan solos y no se
+    /// incluyen: pueden traer secretos, y los argumentos de un programa los ve todo el computador.
+    pub(super) fn inherited(&self) -> Vec<(String, String)> {
+        let var = |name: &str| std::env::var(name).ok();
+        inherited(self.config_count.as_deref(), var)
+    }
+
     /// Abre en `cwd` una terminal del workspace `root`. Las variables van siempre, haya reglas o
     /// no: así, activarlas rige también en lo que ya está abierto.
     pub fn spawn(
@@ -80,8 +99,7 @@ impl Guard {
         root: &Path,
         cwd: &Path,
     ) -> io::Result<Terminal> {
-        let count = self.config_count.as_deref();
-        for (name, value) in variables(&self.program, root, &self.data, count) {
+        for (name, value) in self.variables(root) {
             command = command.env(&name, &value);
         }
         Terminal::spawn(ctx, command, cwd)
@@ -93,9 +111,15 @@ pub fn git_version(output: &str) -> Option<[u32; 3]> {
     let said = output
         .lines()
         .find_map(|line| line.strip_prefix("git version "))?;
-    let mut parts = said.split_whitespace().next()?.split('.');
+    let (major, minor, patch) = dotted(said.split_whitespace().next()?)?;
+    Some([major, minor, patch.unwrap_or(0)])
+}
+
+/// Los números de una versión como `2.50.1.rc1`. El tercero falta en `3.0`.
+pub(crate) fn dotted(word: &str) -> Option<(u32, u32, Option<u32>)> {
+    let mut parts = word.split('.');
     let mut next = || parts.next().and_then(|part| part.parse().ok());
-    Some([next()?, next()?, next().unwrap_or(0)])
+    Some((next()?, next()?, next()))
 }
 
 /// Las variables de una terminal. `config_count` es el `GIT_CONFIG_COUNT` que ya tenía: lo que la
@@ -122,6 +146,17 @@ pub fn variables(
     variables.push((ROOT_VAR.into(), path(root)));
     variables.push((DATA_VAR.into(), path(data)));
     variables
+}
+
+fn inherited(
+    config_count: Option<&str>,
+    var: impl Fn(&str) -> Option<String>,
+) -> Vec<(String, String)> {
+    let count: u32 = config_count.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let named = |name: String| var(&name).map(|value| (name, value));
+    (0..count)
+        .map_while(|n| named(format!("GIT_CONFIG_KEY_{n}")))
+        .collect()
 }
 
 /// Cómo parte el nombre de cada hook que agregan las variables.
@@ -224,5 +259,19 @@ mod tests {
             let count = get(&variables(invalid), "GIT_CONFIG_COUNT");
             assert_eq!(count.as_deref(), Some("8"), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn the_inherited_names_go_without_their_values() {
+        let var = |name: &str| (!name.ends_with('2')).then(|| format!("de {name}"));
+        let names = |count| {
+            let pairs = inherited(count, var).into_iter();
+            pairs.map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(Some("1")), ["GIT_CONFIG_KEY_0"]);
+        // Sin el que falta, no se sigue.
+        assert_eq!(names(Some("9")), ["GIT_CONFIG_KEY_0", "GIT_CONFIG_KEY_1"]);
+        assert!(names(None).is_empty());
+        assert!(names(Some("no")).is_empty());
     }
 }

@@ -158,7 +158,10 @@ fn claude_opens_with_the_colors_of_the_theme() {
     let args = computer.path("args");
     computer.program(
         "claude",
-        &format!("printf '%s\\n' \"$@\" > {}; sleep 30", args.display()),
+        &format!(
+            "case \"$1\" in --version|auth) exit 0 ;; esac; printf '%s\\n' \"$@\" > {}; sleep 30",
+            args.display()
+        ),
     );
     for (theme, variant) in [("Dracula", "dark-ansi"), ("Catppuccin Latte", "light-ansi")] {
         let _ = std::fs::remove_file(&args);

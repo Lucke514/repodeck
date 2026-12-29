@@ -185,7 +185,7 @@ pub struct Terminal {
     pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
     pub(crate) pty: EventLoopSender,
     events: Receiver<Event>,
-    reports: Receiver<Report>,
+    reports: Receiver<Option<Report>>,
     ended: Option<Receiver<()>>,
     pub(crate) size: Arc<Mutex<WindowSize>>,
     pub(crate) status: Status,
@@ -266,11 +266,16 @@ impl Terminal {
         })
     }
 
-    /// Procesa lo que llegó del PTY desde la última vez.
-    pub fn poll(&mut self) {
+    /// Procesa lo que llegó del PTY desde la última vez. Entrega todos los títulos que puso el
+    /// programa, en orden: `title` se queda solo con el último.
+    pub fn poll(&mut self) -> Vec<String> {
+        let mut titles = Vec::new();
         while let Ok(event) = self.events.try_recv() {
             match event {
-                Event::Title(title) => self.title = Some(title),
+                Event::Title(title) => {
+                    titles.push(title.clone());
+                    self.title = Some(title);
+                }
                 Event::ResetTitle => self.title = None,
                 Event::ClipboardStore(_, text) => self.clipboard = Some(text),
                 Event::ChildExit(status) => self.status = Status::Exited(status.code()),
@@ -279,11 +284,12 @@ impl Terminal {
             }
         }
         if let Some(report) = self.reports.try_iter().last() {
-            self.report = Some(report);
+            self.report = report;
         }
+        titles
     }
 
-    /// El último estado que informó el programa, si entiende el protocolo.
+    /// El último estado que informó el programa, si entiende el protocolo y no lo borró.
     pub fn report(&self) -> Option<&Report> {
         self.report.as_ref()
     }

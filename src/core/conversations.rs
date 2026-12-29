@@ -27,32 +27,41 @@ pub struct Conversation {
 
 /// De la más reciente a la más antigua.
 #[derive(Debug, Default)]
-pub struct Conversations(pub(crate) Vec<Conversation>);
+pub struct Conversations {
+    pub(crate) known: Vec<Conversation>,
+    /// Las que esta versión no entiende, como las de un agente que todavía no conoce. No se
+    /// ofrecen, y se vuelven a guardar tal cual.
+    pub(crate) unread: Vec<String>,
+}
 
 impl Conversations {
     /// Suma una conversación, o pone al día la que ya estaba.
     pub fn note(&mut self, conversation: Conversation) {
-        self.0.retain(|known| known.id != conversation.id);
-        self.0.insert(0, conversation);
-        self.0.truncate(MAX);
+        self.known.retain(|known| known.id != conversation.id);
+        self.known.insert(0, conversation);
+        self.known.truncate(MAX);
     }
 
     pub fn forget(&mut self, id: &str) {
-        self.0.retain(|known| known.id != id);
+        self.known.retain(|known| known.id != id);
     }
 
     pub fn of_workspace<'a>(
         &'a self,
         root: &'a Path,
     ) -> impl Iterator<Item = &'a Conversation> + 'a {
-        self.0.iter().filter(move |known| known.workspace == root)
+        self.known
+            .iter()
+            .filter(move |known| known.workspace == root)
     }
 
     pub fn of_folder<'a>(
         &'a self,
         folder: &'a Path,
     ) -> impl Iterator<Item = &'a Conversation> + 'a {
-        self.0.iter().filter(move |known| known.folder == folder)
+        self.known
+            .iter()
+            .filter(move |known| known.folder == folder)
     }
 }
 
