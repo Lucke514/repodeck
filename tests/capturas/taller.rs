@@ -347,10 +347,10 @@ fn the_palette() {
         egui::Modifiers::CTRL | egui::Modifiers::SHIFT
     };
     for (name, typed, proof) in [
-        ("PropuestaPaleta", "", "Lo último"),
-        ("PropuestaPaletaBusqueda", "api", "Pull en api"),
-        ("PropuestaPaletaVacia", "facturas", "Nada coincide"),
-        ("PropuestaPaletaWorkspaces", "tienda", "Workspaces"),
+        ("Paleta", "", "Lo último"),
+        ("PaletaBusqueda", "api", "Pull en api"),
+        ("PaletaVacia", "facturas", "Nada coincide"),
+        ("PaletaWorkspaces", "tienda", "Workspaces"),
     ] {
         screen.key_press_modifiers(mods, egui::Key::K);
         screen.run_steps(4);
@@ -372,11 +372,7 @@ fn the_notices_tray() {
     let setup = Setup::new();
     let mut screen = three_waiting(&setup);
     click(&mut screen, "Todos los agentes, 3 agentes te esperan");
-    shot(
-        &mut screen,
-        "PropuestaAvisoBandeja",
-        "Ver todos los agentes",
-    );
+    shot(&mut screen, "AvisoBandeja", "Ver todos los agentes");
 }
 
 /// Los avisos en Ajustes, y cuando el sistema no los puede mostrar en cada uno.
@@ -398,7 +394,7 @@ fn the_notices_settings() {
         screen.run_steps(20);
     };
     scroll(&mut screen, "Borrar mis datos de este computador");
-    shot(&mut screen, "PropuestaAvisoAjustes", "Avisos del sistema");
+    shot(&mut screen, "AvisoAjustes", "Avisos del sistema");
     for (language, suffix, erase, desktop) in [
         (
             "es",
@@ -416,7 +412,7 @@ fn the_notices_settings() {
             notices.set_support(support);
             screen.run_steps(3);
             scroll(&mut screen, erase);
-            let name = format!("PropuestaAvisoBloqueado{system}{suffix}");
+            let name = format!("AvisoBloqueado{system}{suffix}");
             shot(&mut screen, &name, proof);
         }
     }

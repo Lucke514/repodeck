@@ -144,17 +144,13 @@ fn reviewing_the_changes() {
 
     click_part(&mut screen, "Cambios. 4 archivos");
     click_part(&mut screen, "pedidos.service.ts. +");
-    shot(&mut screen, "PropuestaRevision", "Comentar la línea 26");
+    shot(&mut screen, "Revision", "Comentar la línea 26");
     click_part(&mut screen, "Comentar la línea 26: + ");
     write(
         &mut screen,
         "Si el pedido no trae moneda, usa la del cliente.",
     );
-    shot(
-        &mut screen,
-        "PropuestaRevisionComentario",
-        "Agregar comentario",
-    );
+    shot(&mut screen, "RevisionComentario", "Agregar comentario");
     click(&mut screen, "Agregar comentario");
     click_part(&mut screen, "Comentar la línea 29: + ");
     write(&mut screen, "El mensaje debe decir qué pedido falló.");
@@ -166,34 +162,22 @@ fn reviewing_the_changes() {
     click_part(&mut screen, "pedidos.service.ts. +");
 
     pick(&mut screen, "Revisar dependencias. ");
-    shot(
-        &mut screen,
-        "PropuestaRevisionEnviar",
-        "Enviar 3 comentarios",
-    );
+    shot(&mut screen, "RevisionEnviar", "Enviar 3 comentarios");
     click_part(&mut screen, "Enviar a: ");
-    shot(
-        &mut screen,
-        "PropuestaRevisionDestino",
-        "Nuevo agente, Enviar a",
-    );
+    shot(&mut screen, "RevisionDestino", "Nuevo agente, Enviar a");
     screen.key_press(eframe::egui::Key::Escape);
     screen.run_steps(3);
 
     pick(&mut screen, "Moneda en los pedidos. ");
     let changed = "<Total valor={pedido.total} moneda={moneda} />\n";
     put(&design.web.repo, PAGE, &page(changed));
-    shot(&mut screen, "PropuestaRevisionOcupado", "La línea cambió");
+    shot(&mut screen, "RevisionOcupado", "La línea cambió");
 
     put(&design.web.repo, PAGE, &page(added));
     pick(&mut screen, "Revisar dependencias. ");
     screen.set_size(eframe::egui::vec2(760.0, 460.0));
     screen.run_steps(5);
-    shot(
-        &mut screen,
-        "PropuestaRevisionAngosta",
-        "Enviar 3 comentarios",
-    );
+    shot(&mut screen, "RevisionAngosta", "Enviar 3 comentarios");
 
     screen.set_size(super::SIZE.into());
     // Sin agentes trabajando: la pregunta habla solo de los comentarios.
@@ -202,7 +186,7 @@ fn reviewing_the_changes() {
     }
     screen.run_steps(10);
     click(&mut screen, "Cerrar mi-workspace");
-    shot(&mut screen, "PropuestaRevisionCerrar", "se pierden");
+    shot(&mut screen, "RevisionCerrar", "se pierden");
 }
 
 #[test]
@@ -216,7 +200,7 @@ fn states_of_the_review() {
     click(&mut screen, "Cambios");
     shot(
         &mut screen,
-        "PropuestaRevisionEstadosSinCambios",
+        "RevisionEstadosSinCambios",
         "Todo está en commits",
     );
 
@@ -239,5 +223,5 @@ fn states_of_the_review() {
         .output()
         .unwrap();
     assert!(!merge.status.success());
-    shot(&mut screen, "PropuestaRevisionEstados", "Ver infra");
+    shot(&mut screen, "RevisionEstados", "Ver infra");
 }
