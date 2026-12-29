@@ -5,6 +5,7 @@ mod containers;
 mod files;
 mod inputs;
 mod marks;
+mod scroll;
 mod text;
 
 use eframe::egui::style::Spacing;
@@ -18,8 +19,8 @@ pub use buttons::{
     tab, way, wide, width_of,
 };
 pub use containers::{
-    Row, beside, blank, card, entry, floating, modal, notice, rule, rule_across, top_modal,
-    trailing, warning_box,
+    Row, beside, blank, card, entry, floating, modal, notice, rule, rule_across, scroll_in_modal,
+    top_modal, trailing, warning_box,
 };
 pub use files::{
     code_block, command, diff_lines, diff_view, draft_view, file_view, markdown, marked_file,
@@ -32,6 +33,7 @@ pub use marks::{
     avatar, caution_icon, check, check_icon, counter, dot, error_icon, field_name, focus_ring,
     name, named_for, quiet_check_icon, scroll_keys, waiting, warning, warning_icon, working_icon,
 };
+pub use scroll::{CHANNEL, CHANNELS, own_fills, scroll_in_margin};
 pub use text::{brief, code, heading, line, marked, message, strong, text_width, title, warned};
 
 const RADIUS: CornerRadius = CornerRadius::same(6);
@@ -52,6 +54,7 @@ fn measure(spacing: &mut Spacing) {
     spacing.item_spacing = vec2(8.0, 8.0);
     spacing.button_padding = vec2(14.0, 6.0);
     spacing.interact_size.y = 30.0;
+    scroll::measure(spacing);
 }
 
 fn font_of(ui: &Ui) -> FontId {

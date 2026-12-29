@@ -112,7 +112,9 @@ fn paint(mut visuals: Visuals, c: &Colors) -> Visuals {
     visuals.panel_fill = c.panel;
     visuals.window_fill = c.card;
     visuals.window_stroke = Stroke::new(1.0, c.line);
-    visuals.extreme_bg_color = c.field;
+    // La pista de la barra de desplazamiento. Los campos tienen su propio color.
+    visuals.extreme_bg_color = c.line.gamma_multiply(0.5);
+    visuals.text_edit_bg_color = Some(c.field);
     visuals.faint_bg_color = c.card;
     visuals.selection.bg_fill = c.selected;
     visuals.selection.stroke = Stroke::new(1.0, c.accent);
@@ -132,6 +134,10 @@ fn paint(mut visuals: Visuals, c: &Colors) -> Visuals {
         state.corner_radius = CornerRadius::same(6);
         state.expansion = 0.0;
     }
+    // La barra de desplazamiento toma su color de aquí. Los botones usan `weak_bg_fill`.
+    widgets.inactive.bg_fill = c.control_line;
+    widgets.hovered.bg_fill = c.muted;
+    widgets.active.bg_fill = c.muted;
     visuals
 }
 
