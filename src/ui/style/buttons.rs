@@ -1,9 +1,11 @@
 //! Botones.
 
+use std::sync::Arc;
+
 use eframe::egui::text::LayoutJob;
 use eframe::egui::{
-    Align, Button, Color32, FontId, Key, Layout, Painter, Popup, Rect, Response, RichText, Sense,
-    Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Align, Button, Color32, FontId, Galley, Key, Layout, Painter, Popup, Rect, Response, RichText,
+    Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 
 use super::{ICON, RADIUS, check, focus_ring, font_of, line, strong};
@@ -17,14 +19,20 @@ const COMPACT: f32 = 26.0;
 pub const MORE: f32 = HEIGHT + 8.0;
 
 /// Dibuja un botón que solo muestra borde con el puntero encima o con el foco, y de qué color.
-fn borderless(ui: &mut Ui, enabled: bool, line: Color32, button: Button<'_>) -> Response {
+fn borderless(
+    ui: &mut Ui,
+    enabled: bool,
+    line: Color32,
+    height: f32,
+    button: Button<'_>,
+) -> Response {
     let before = ui.visuals().widgets.clone();
     let widgets = &mut ui.visuals_mut().widgets;
     widgets.inactive.bg_stroke = Stroke::NONE;
     for state in [&mut widgets.hovered, &mut widgets.active] {
         state.bg_stroke = Stroke::new(1.5, line);
     }
-    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, HEIGHT));
+    let button = button.corner_radius(RADIUS).min_size(vec2(0.0, height));
     let response = ui.add_enabled(enabled, button);
     ui.visuals_mut().widgets = before;
     response
@@ -32,10 +40,14 @@ fn borderless(ui: &mut Ui, enabled: bool, line: Color32, button: Button<'_>) -> 
 
 /// La acción principal de una pantalla. Hay una sola.
 pub fn primary(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> Response {
+    primary_of(ui, enabled, text.into(), HEIGHT)
+}
+
+fn primary_of(ui: &mut Ui, enabled: bool, text: String, height: f32) -> Response {
     if enabled {
         let text = RichText::new(text).color(colors().on_accent);
         let button = Button::new(text).fill(colors().accent);
-        return borderless(ui, true, colors().strong, button);
+        return borderless(ui, true, colors().strong, height, button);
     }
     ui.add_enabled(
         false,
@@ -43,20 +55,65 @@ pub fn primary(ui: &mut Ui, enabled: bool, text: impl Into<String>) -> Response 
             .fill(Color32::TRANSPARENT)
             .stroke(Stroke::new(1.0, colors().control_line))
             .corner_radius(RADIUS)
-            .min_size(vec2(0.0, HEIGHT)),
+            .min_size(vec2(0.0, height)),
     )
 }
 
 pub fn secondary(ui: &mut Ui, text: impl Into<String>) -> Response {
+    secondary_of(ui, text.into(), HEIGHT)
+}
+
+fn secondary_of(ui: &mut Ui, text: String, height: f32) -> Response {
     let button = Button::new(strong(text)).fill(colors().button);
-    borderless(ui, true, colors().accent, button)
+    borderless(ui, true, colors().accent, height, button)
+}
+
+/// El alto de los botones que van dentro de un texto, como los de un comentario.
+pub const INLINE: f32 = 30.0;
+
+/// Un botón principal y uno secundario de alto `INLINE`, en una fila que se llena desde la derecha.
+/// Responde cuál se pulsó: el principal, el secundario o ninguno.
+pub fn inline_pair(ui: &mut Ui, enabled: bool, main: String, other: String) -> (bool, bool) {
+    ui.spacing_mut().interact_size.y = INLINE;
+    let main = primary_of(ui, enabled, main, INLINE).clicked();
+    (main, secondary_of(ui, other, INLINE).clicked())
+}
+
+/// Un botón secundario para agregar algo, con su signo.
+pub fn add(ui: &mut Ui, text: impl Into<String>) -> Response {
+    let text = text.into();
+    let font = font_of(ui);
+    let color = colors().strong;
+    let shown = line(ui, &text, font, color, ui.available_width() - ICON - 36.0);
+    let size = vec2(14.0 + ICON + 8.0 + shown.size().x + 14.0, HEIGHT);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, text.clone()));
+    ui.painter().rect_filled(rect, RADIUS, colors().button);
+    if response.hovered() || response.has_focus() {
+        let lit = Stroke::new(1.5, colors().accent);
+        ui.painter()
+            .rect_stroke(rect, RADIUS, lit, StrokeKind::Inside);
+    }
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    let middle = rect.center().y;
+    let center = pos2(rect.left() + 14.0 + ICON / 2.0, middle);
+    Icon::Add.paint(
+        ui.painter(),
+        Rect::from_center_size(center, Vec2::splat(ICON)),
+        color,
+    );
+    let at = pos2(center.x + ICON / 2.0 + 8.0, middle - shown.size().y / 2.0);
+    ui.painter().galley(at, shown, color);
+    response
 }
 
 /// Una acción que descarta o corta algo.
 pub fn danger(ui: &mut Ui, text: impl Into<String>) -> Response {
     let text = RichText::new(text).color(colors().error);
     let button = Button::new(text).fill(colors().button);
-    borderless(ui, true, colors().accent, button)
+    borderless(ui, true, colors().accent, HEIGHT, button)
 }
 
 /// Un botón chico con borde y sin fondo, para algo al lado de un texto.
@@ -334,13 +391,26 @@ pub fn quiet(ui: &mut Ui, text: impl Into<String>) -> Response {
     )
 }
 
+/// Los textos de un selector, cortados si no caben en `width`.
+fn selector_texts(ui: &Ui, name: &str, value: &str, width: f32) -> [Arc<Galley>; 2] {
+    let font = font_of(ui);
+    let name = line(ui, name, font.clone(), colors().text, 200.0);
+    let room = (width - name.size().x - ICON - 36.0).clamp(40.0, 400.0);
+    [name, line(ui, value, font, colors().strong, room)]
+}
+
+/// Lo que ocupa un selector sin cortar su valor, y lo menos que puede ocupar.
+pub fn selector_widths(ui: &Ui, name: &str, value: &str) -> [f32; 2] {
+    [f32::INFINITY, 0.0].map(|room| {
+        let texts = selector_texts(ui, name, value, room);
+        texts.iter().map(|text| text.size().x).sum::<f32>() + ICON + 36.0
+    })
+}
+
 /// Un botón que muestra un ajuste y lleva a cambiarlo.
 pub fn selector(ui: &mut Ui, name: &str, value: &str) -> Response {
-    let font = font_of(ui);
-    let name_text = line(ui, name, font.clone(), colors().text, 200.0);
-    let room = (ui.available_width() - name_text.size().x - ICON - 36.0).clamp(60.0, 400.0);
-    let value_text = line(ui, value, font, colors().strong, room);
     let gap = if name.is_empty() { 0.0 } else { 8.0 };
+    let [name_text, value_text] = selector_texts(ui, name, value, ui.available_width());
     let width = name_text.size().x + gap + value_text.size().x + ICON + 28.0;
     let (rect, response) = ui.allocate_exact_size(vec2(width, 32.0), Sense::click());
     let enabled = ui.is_enabled();

@@ -4,7 +4,7 @@ use eframe::egui::{self, TextureHandle, Ui};
 
 use super::dialog::Dialog;
 use super::profile_card::{self, Card};
-use super::{Desk, View, Workbench, agent, new_agent, repo, sidebar};
+use super::{Desk, View, Workbench, agent, new_agent, repo, review, sidebar};
 use crate::core::conversations::Conversations;
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
@@ -116,6 +116,7 @@ pub fn show(
             let last = conversations.of_workspace(&root);
             new_agent::start_view(ui, desk, last, actions);
         }
+        View::Changes => review::show(ui, desk, bench.seen.list(), actions),
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
         View::Specs(view) => match view.show(ui) {
             Some(specs::Request::Close) => desk.show_last(),
@@ -149,8 +150,8 @@ fn show_pair(
         others: &[],
     };
     for (id, half) in [(pair.0, left), (pair.1, right)] {
-        let mut desks = bench.desks.iter_mut();
-        if let Some(desk) = desks.find(|desk| desk.session(id).is_some()) {
+        if let Some(index) = bench.desk_of(id) {
+            let desk = &mut bench.desks[index];
             let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
             ui.scope_builder(half, |ui| agent::show(ui, desk, id, &look, actions));
         }
@@ -209,6 +210,7 @@ fn show_panel(
         reviewed,
     };
     let request = panel.show(ui, &mut host);
+    let wrote_checks = panel.take_checks_written();
     // La barra lateral lo sabe al momento, sin esperar a releer el workspace.
     desk.rules_changed = panel.rules_pending().unwrap_or(desk.rules_changed);
     if panel.take_rules_turned_on() {
@@ -243,5 +245,9 @@ fn show_panel(
             actions.push(Action::Agent(AgentAction::Run { label, argv }));
         }
         None => {}
+    }
+    // Lo aceptado corre lo pendiente, y el aviso de la barra lateral se quita.
+    if wrote_checks {
+        desk.reread(ui.ctx());
     }
 }

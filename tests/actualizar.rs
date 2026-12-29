@@ -326,6 +326,39 @@ fn an_open_terminal_is_never_cut_without_asking() {
 }
 
 #[test]
+fn updating_asks_before_losing_comments() {
+    let mut window = window(true, true);
+    let api = window.root.join("api");
+    comun::origin(&api);
+    fs::write(api.join("a.txt"), "uno\n").unwrap();
+    fs::write(window.root.join("workspace.repos"), "api u\n").unwrap();
+    window.click("Refrescar");
+    window.click("Cambios. 1 archivo");
+    window.click("Comentar la línea 1: + uno");
+    window.expect("Comentario");
+    window
+        .harness
+        .get_by_label("Comentario")
+        .type_text("cambia");
+    window.click("Agregar comentario");
+
+    window.click("Actualizar a 0.2.0");
+    window.click("Reiniciar para actualizar");
+    window.expect("Hay 1 comentario sin enviar en ws");
+    window.click("Cancelar");
+    assert_eq!(window.reopen.requested(), None);
+
+    // Con algo abierto, una sola pregunta dice las dos cosas.
+    window.click("Abrir una terminal en el workspace");
+    window.click("Reiniciar para actualizar");
+    window.expect("Se corta 1 terminal.");
+    window.expect("Hay 1 comentario sin enviar");
+    window.expect("api/a.txt:1");
+    window.click("Reiniciar y actualizar");
+    assert!(window.reopen.requested().is_some());
+}
+
+#[test]
 fn updating_never_drops_unsaved_changes() {
     let mut window = window(true, true);
     window.click("Configurar");

@@ -1,10 +1,10 @@
 //! Los archivos sin commit a la izquierda y el código del elegido al lado.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use eframe::egui::{
-    self, Color32, CornerRadius, EventFilter, FontId, Id, Key, Rect, Response, RichText, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    self, Color32, CornerRadius, EventFilter, FontId, Id, Key, Painter, Rect, Response, RichText,
+    Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
@@ -20,7 +20,7 @@ use crate::ui::theme::colors;
 const MIN_HEIGHT: f32 = 320.0;
 const LIST_WIDTH: f32 = 236.0;
 const FILE_HEIGHT: f32 = 54.0;
-const LINE_HEIGHT: f32 = 20.0;
+pub(crate) const LINE_HEIGHT: f32 = 20.0;
 const NUMBER_WIDTH: f32 = 44.0;
 const SIGN_WIDTH: f32 = 18.0;
 
@@ -93,10 +93,7 @@ fn summary(ui: &mut Ui, review: &Review) {
             } else {
                 // De derecha a izquierda.
                 ui.label(i18n::count("repo.in_files", count));
-                let mono =
-                    |text: String, color| RichText::new(text).monospace().size(13.0).color(color);
-                ui.label(mono(format!("−{}", text::number(removed)), colors().error));
-                ui.label(mono(format!("+{}", text::number(added)), colors().ok));
+                totals(ui, added, removed);
             }
         }
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -110,8 +107,24 @@ fn summary(ui: &mut Ui, review: &Review) {
     });
 }
 
+/// Las líneas agregadas y quitadas, en una fila que se llena desde la derecha.
+pub(crate) fn totals(ui: &mut Ui, added: u64, removed: u64) {
+    let mono = |text: String, color| RichText::new(text).monospace().size(13.0).color(color);
+    let mut both = [
+        mono(format!("+{}", text::number(added)), colors().ok),
+        mono(format!("−{}", text::number(removed)), colors().error),
+    ];
+    // Se leen en el mismo orden en las filas que parten por la derecha.
+    if ui.layout().prefer_right_to_left() {
+        both.reverse();
+    }
+    for text in both {
+        ui.label(text);
+    }
+}
+
 /// Sin nada sin commit.
-fn clean(ui: &mut Ui, rect: Rect) {
+pub(crate) fn clean(ui: &mut Ui, rect: Rect) {
     let middle = Rect::from_center_size(rect.center(), vec2(rect.width() - 40.0, 48.0));
     ui.scope_builder(UiBuilder::new().max_rect(middle), |ui| {
         ui.vertical_centered(|ui| {
@@ -159,75 +172,115 @@ fn files(ui: &mut Ui, review: &Review, selected: &mut Option<PathBuf>) {
         .auto_shrink([false, false])
         .show_rows(ui, FILE_HEIGHT, entries.len(), |ui, range| {
             for entry in &entries[range] {
-                if file_row(ui, entry, shown == Some(entry.path)).clicked() {
+                let size = vec2(ui.available_width(), FILE_HEIGHT);
+                let (_, rect) = ui.allocate_space(size);
+                let look = FileRow {
+                    path: entry.path,
+                    note: &entry.note,
+                    on: shown == Some(entry.path),
+                    comments: 0,
+                };
+                if look
+                    .show(ui, rect, Id::unique(("archivo", entry.path)))
+                    .clicked()
+                {
                     *selected = Some(entry.path.clone());
                 }
             }
         });
 }
 
-fn counts(added: u64, removed: u64) -> String {
+pub(crate) fn counts(added: u64, removed: u64) -> String {
     format!("+{} −{}", text::number(added), text::number(removed))
 }
 
-fn file_row(ui: &mut Ui, entry: &Entry<'_>, on: bool) -> Response {
-    let size = vec2(ui.available_width(), FILE_HEIGHT);
-    let (_, rect) = ui.allocate_space(size);
-    let id = Id::unique(("archivo", entry.path));
-    let response = ui.interact(rect, id, Sense::click());
-    let path = shown_path(entry.path);
-    let label = format!("{path}. {}", entry.note);
-    response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, &*label));
-    // La primera fila sigue la esquina redondeada de la caja.
-    let corners = CornerRadius {
-        nw: if rect.top() <= ui.clip_rect().top() + 1.0 {
-            9
-        } else {
-            0
-        },
-        ..CornerRadius::ZERO
-    };
-    if on {
-        ui.painter().rect_filled(rect, corners, colors().selected);
-    } else if response.hovered() {
-        ui.painter().rect_filled(rect, corners, colors().button);
-    }
-    let line = Stroke::new(1.0, colors().line);
-    ui.painter()
-        .hline(rect.x_range(), rect.bottom() - 0.5, line);
-    style::focus_ring(ui, rect, &response);
+/// La fila de un archivo en una lista.
+pub(crate) struct FileRow<'a> {
+    pub path: &'a Path,
+    pub note: &'a str,
+    pub on: bool,
+    /// Cuántos comentarios tiene.
+    pub comments: usize,
+}
 
-    let name = entry.path.file_name().unwrap_or_default().to_string_lossy();
-    let folder = entry.path.parent().map(shown_path).unwrap_or_default();
-    let body = FontId::proportional(14.0);
-    let mono = FontId::monospace(13.0);
-    let (left, right) = (rect.left() + 12.0, rect.right() - 12.0);
-    let name = style::line(ui, &name, body.clone(), colors().strong, right - left);
-    ui.painter()
-        .galley(pos2(left, rect.top() + 9.0), name, colors().strong);
-    let note = style::line(ui, &entry.note, mono, colors().text, right - left);
-    let note_left = right - note.size().x;
-    ui.painter()
-        .galley(pos2(note_left, rect.top() + 30.0), note, colors().text);
-    let room = note_left - 8.0 - left;
-    if room > 12.0 {
-        let folder = style::line(ui, &folder, body, colors().text, room);
+impl FileRow<'_> {
+    pub(crate) fn show(&self, ui: &mut Ui, rect: Rect, id: Id) -> Response {
+        let response = ui.interact(rect, id, Sense::click());
+        let path = shown_path(self.path);
+        let mut label = format!("{path}. {}", self.note);
+        if self.comments > 0 {
+            let comments = i18n::count("review.file_comments", self.comments);
+            label = format!("{label}. {comments}");
+        }
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, self.on, &*label));
+        // La primera fila sigue la esquina redondeada de la caja.
+        let corners = CornerRadius {
+            nw: if rect.top() <= ui.clip_rect().top() + 1.0 {
+                9
+            } else {
+                0
+            },
+            ..CornerRadius::ZERO
+        };
+        if self.on {
+            ui.painter().rect_filled(rect, corners, colors().selected);
+        } else if response.hovered() {
+            ui.painter().rect_filled(rect, corners, colors().button);
+        }
+        let line = Stroke::new(1.0, colors().line);
         ui.painter()
-            .galley(pos2(left, rect.top() + 29.0), folder, colors().text);
+            .hline(rect.x_range(), rect.bottom() - 0.5, line);
+        style::focus_ring(ui, rect, &response);
+
+        let name = self.path.file_name().unwrap_or_default().to_string_lossy();
+        let folder = self.path.parent().map(shown_path).unwrap_or_default();
+        let body = FontId::proportional(14.0);
+        let mono = FontId::monospace(13.0);
+        let (left, right) = (rect.left() + 12.0, rect.right() - 12.0);
+        // Lo escrito queda al medio de la fila, sea cual sea su alto.
+        let top = rect.top() + (rect.height() - FILE_HEIGHT) / 2.0;
+        let mut name_width = right - left;
+        if self.comments > 0 {
+            name_width -= 26.0;
+            style::counter(ui.painter(), pos2(right - 9.0, top + 17.0), self.comments);
+        }
+        let name = style::line(ui, &name, body.clone(), colors().strong, name_width);
+        ui.painter()
+            .galley(pos2(left, top + 9.0), name, colors().strong);
+        let note = style::line(ui, self.note, mono, colors().text, right - left);
+        let note_left = right - note.size().x;
+        ui.painter()
+            .galley(pos2(note_left, top + 30.0), note, colors().text);
+        let room = note_left - 8.0 - left;
+        if room > 12.0 {
+            let folder = style::line(ui, &folder, body, colors().text, room);
+            ui.painter()
+                .galley(pos2(left, top + 29.0), folder, colors().text);
+        }
+        response.on_hover_text(path)
     }
-    response.on_hover_text(path)
 }
 
 fn shown(ui: &mut Ui, view: &RepoView, review: &Review, actions: &mut Vec<Action>) {
     let Some((path, content)) = &review.shown else {
         return;
     };
-    let rect = ui.max_rect();
+    let body = code_bar(ui, ui.max_rect(), &shown_path(path));
+    match content {
+        Content::Rows(rows) => {
+            let inside = UiBuilder::new().max_rect(body);
+            ui.scope_builder(inside, |ui| code(ui, rows, review, view));
+        }
+        other => no_code(ui, body, other, &view.path.join(path), actions),
+    }
+}
+
+/// La barra con el nombre del archivo que se ve. Responde lo que queda para su contenido.
+pub(crate) fn code_bar(ui: &mut Ui, rect: Rect, name: &str) -> Rect {
     let (bar, body) = rect.split_top_bottom_at_y(rect.top() + 36.0);
-    let name = shown_path(path);
     let text = style::line(
         ui,
-        &name,
+        name,
         FontId::monospace(13.0),
         colors().strong,
         bar.width() - 28.0,
@@ -236,14 +289,19 @@ fn shown(ui: &mut Ui, view: &RepoView, review: &Review, actions: &mut Vec<Action
     ui.painter().galley(at, text, colors().strong);
     let line = Stroke::new(1.0, colors().line);
     ui.painter().hline(bar.x_range(), bar.bottom(), line);
-    let body = body.with_min_y(body.top() + 1.0);
+    body.with_min_y(body.top() + 1.0)
+}
 
+/// Por qué no se ve el código de `file`, y cómo abrirlo.
+pub(crate) fn no_code(
+    ui: &mut Ui,
+    body: Rect,
+    content: &Content,
+    file: &Path,
+    actions: &mut Vec<Action>,
+) {
     let (title, detail) = match content {
-        Content::Rows(rows) => {
-            let inside = UiBuilder::new().max_rect(body);
-            ui.scope_builder(inside, |ui| code(ui, rows, review, view));
-            return;
-        }
+        Content::Rows(_) => return,
         Content::Binary {
             image,
             before,
@@ -259,7 +317,6 @@ fn shown(ui: &mut Ui, view: &RepoView, review: &Review, actions: &mut Vec<Action
         ),
         Content::Nothing => (t!("repo.no_lines"), t!("repo.no_lines_detail")),
     };
-    let file = view.path.join(path);
     let middle = Rect::from_center_size(body.center(), vec2(body.width() - 48.0, 90.0));
     ui.scope_builder(UiBuilder::new().max_rect(middle), |ui| {
         ui.vertical_centered(|ui| {
@@ -269,7 +326,7 @@ fn shown(ui: &mut Ui, view: &RepoView, review: &Review, actions: &mut Vec<Action
             if file.exists() {
                 ui.spacing_mut().interact_size.y = 34.0;
                 if style::secondary(ui, t!("repo.open_in_editor")).clicked() {
-                    actions.push(Action::View(ViewAction::EditFile(file.clone())));
+                    actions.push(Action::View(ViewAction::EditFile(file.to_owned())));
                 }
             }
         });
@@ -300,15 +357,15 @@ fn binary(image: bool, before: Option<u64>, after: Option<u64>) -> (Words, Words
 }
 
 /// Cómo se ve una línea: el número, el signo, el texto, el fondo y el color.
-struct Look<'a> {
+pub(crate) struct Look<'a> {
     number: Option<usize>,
-    sign: &'static str,
-    text: std::borrow::Cow<'a, str>,
+    pub(crate) sign: &'static str,
+    pub(crate) text: std::borrow::Cow<'a, str>,
     background: Color32,
     color: Color32,
 }
 
-fn look<'a>(row: &'a Row, mine: &str, theirs: &str) -> Look<'a> {
+pub(crate) fn look<'a>(row: &'a Row, mine: &str, theirs: &str) -> Look<'a> {
     let colors = colors();
     let plain = |number, text: &'a str| Look {
         number,
@@ -370,8 +427,8 @@ fn sides(review: &Review, view: &RepoView) -> (String, String) {
     }
 }
 
-fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
-    let (mine, theirs) = sides(review, view);
+/// Lo que ocupa de ancho la línea más larga.
+pub(crate) fn rows_width(ui: &Ui, rows: &[Row]) -> f32 {
     let font = FontId::monospace(13.0);
     let char_width = ui.fonts_mut(|fonts| fonts.glyph_width(&font, 'm'));
     let longest = rows
@@ -384,23 +441,17 @@ fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
         })
         .max()
         .unwrap_or(0);
-    let width = NUMBER_WIDTH + SIGN_WIDTH + longest as f32 * char_width + 16.0;
+    NUMBER_WIDTH + SIGN_WIDTH + longest as f32 * char_width + 16.0
+}
 
-    // Con el foco, las flechas desplazan el código.
-    let id = Id::unique("codigo-que-cambio");
-    let area = ui.max_rect();
+/// El código en `area`, que toma el foco para que las flechas lo desplacen. Responde cuánto mover
+/// en este cuadro con `scroll_with_delta`.
+pub(crate) fn arrow_scroll(ui: &mut Ui, id: Id, area: Rect) -> (Response, Vec2) {
     let region = ui.interact(area, id, Sense::focusable_noninteractive());
     region.widget_info(|| WidgetInfo::labeled(Role::ScrollView, true, t!("repo.code")));
     let mut scroll = Vec2::ZERO;
     if region.has_focus() {
-        ui.memory_mut(|memory| {
-            let arrows = EventFilter {
-                horizontal_arrows: true,
-                vertical_arrows: true,
-                ..EventFilter::default()
-            };
-            memory.set_focus_lock_filter(id, arrows);
-        });
+        lock_arrows(ui, id);
         ui.input(|input| {
             for (key, step) in [
                 (Key::ArrowUp, vec2(0.0, 3.0)),
@@ -414,6 +465,47 @@ fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
             }
         });
     }
+    (region, scroll)
+}
+
+/// Las flechas no mueven el foco mientras lo tenga `id`.
+pub(crate) fn lock_arrows(ui: &Ui, id: Id) {
+    ui.memory_mut(|memory| {
+        let arrows = EventFilter {
+            horizontal_arrows: true,
+            vertical_arrows: true,
+            ..EventFilter::default()
+        };
+        memory.set_focus_lock_filter(id, arrows);
+    });
+}
+
+/// Una línea del código, en `rect`.
+pub(crate) fn paint_line(painter: &Painter, rect: Rect, look: &Look<'_>) {
+    let font = FontId::monospace(13.0);
+    painter.rect_filled(rect, 0.0, look.background);
+    let put = |x: f32, align, text: &str, color| {
+        let at = pos2(rect.left() + x, rect.center().y);
+        painter.text(at, align, text, font.clone(), color);
+    };
+    if let Some(number) = look.number {
+        let text = number.to_string();
+        let right = egui::Align2::RIGHT_CENTER;
+        put(NUMBER_WIDTH - 10.0, right, &text, colors().text);
+    }
+    let left = egui::Align2::LEFT_CENTER;
+    put(NUMBER_WIDTH, left, look.sign, look.color);
+    put(NUMBER_WIDTH + SIGN_WIDTH, left, &look.text, look.color);
+}
+
+fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
+    let (mine, theirs) = sides(review, view);
+    let width = rows_width(ui, rows);
+
+    // Con el foco, las flechas desplazan el código.
+    let id = Id::unique("codigo-que-cambio");
+    let area = ui.max_rect();
+    let (region, scroll) = arrow_scroll(ui, id, area);
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::both()
         .id_salt("lineas")
@@ -431,20 +523,7 @@ fn code(ui: &mut Ui, rows: &[Row], review: &Review, view: &RepoView) {
                     let label = format!("{} {}", look.sign, look.text);
                     WidgetInfo::labeled(Role::Label, true, label.trim())
                 });
-                let painter = ui.painter();
-                painter.rect_filled(rect, 0.0, look.background);
-                let put = |x: f32, align, text: &str, color| {
-                    let at = pos2(rect.left() + x, rect.center().y);
-                    painter.text(at, align, text, font.clone(), color);
-                };
-                if let Some(number) = look.number {
-                    let text = number.to_string();
-                    let right = egui::Align2::RIGHT_CENTER;
-                    put(NUMBER_WIDTH - 10.0, right, &text, colors().text);
-                }
-                let left = egui::Align2::LEFT_CENTER;
-                put(NUMBER_WIDTH, left, look.sign, look.color);
-                put(NUMBER_WIDTH + SIGN_WIDTH, left, &look.text, look.color);
+                paint_line(ui.painter(), rect, &look);
             }
         });
     style::focus_ring(ui, area, &region);

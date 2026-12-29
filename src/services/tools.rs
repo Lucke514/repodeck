@@ -6,14 +6,14 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::core::provider::Provider;
 use crate::services::guard;
 use crate::services::terminal::{self, login_shell, user_shell};
 
 /// Separa lo que el shell imprime al abrirse de la salida del programa.
-const MARK: &str = "__repodeck_7c1e4f__";
+pub(crate) const MARK: &str = "__repodeck_7c1e4f__";
 const SCRIPT: &str = "printf '%s\\n' __repodeck_7c1e4f__; \
                       printf '%s\\n' __repodeck_7c1e4f__ >&2; exec \"$@\"";
 
@@ -30,6 +30,13 @@ const QUIET: [(&str, &str); 7] = [
     ("GCM_INTERACTIVE", "never"),
     ("NO_COLOR", "1"),
 ];
+
+/// Deja un vigilante en el grupo y sigue como el programa que recibe en `$0`, sin entrada. El
+/// vigilante espera que se cierre el pipe, y corta su propio grupo: mientras él exista, ese número
+/// no puede ser de otro, y se va con el grupo. Parte desde un subshell que termina, para no quedar
+/// como hijo del programa.
+const WATCHED: &str = "exec 3<&0; ( { read -r _; kill -9 0; } <&3 >/dev/null 2>&1 & ); \
+                       exec \"$0\" \"$@\" </dev/null 3<&-";
 
 /// Los programas que RepoDeck necesita.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,34 +132,62 @@ impl Tools {
         self.stream(argv, |_| true)
     }
 
+    /// Abre el shell de la persona, que corre `script` con `argv`: en su propia sesión, sin entrada,
+    /// sin preguntas y con las dos salidas por leer. `prepare` ajusta lo demás.
+    pub(crate) fn start(
+        &self,
+        script: &str,
+        argv: &[&str],
+        prepare: impl FnOnce(&mut Command),
+    ) -> io::Result<Group> {
+        let (program, args) = login_shell(&self.shell, script, argv);
+        let mut command = Command::new(program);
+        command.args(args).stdin(Stdio::null());
+        spawn(command, prepare)
+    }
+
+    /// Como `start`, pero el grupo también se corta si RepoDeck muere sin cerrarlo. Antes del
+    /// shell de la persona parte un vigilante que lee un pipe de RepoDeck.
+    pub(crate) fn start_watched(
+        &self,
+        script: &str,
+        argv: &[&str],
+        prepare: impl FnOnce(&mut Command),
+    ) -> io::Result<Group> {
+        let (program, args) = login_shell(&self.shell, script, argv);
+        let mut command = Command::new("/bin/sh");
+        // El otro extremo queda en el `Child` del grupo, sin que nadie escriba.
+        command
+            .args(["-c", WATCHED, &program])
+            .args(args)
+            .stdin(Stdio::piped());
+        spawn(command, prepare)
+    }
+
+    /// Como `run`, pero sin pasar de `deadline`.
+    pub fn run_until(&self, argv: &[&str], deadline: Instant) -> Result<Output, Failure> {
+        self.read_lines(argv, Some(deadline), |_| true)
+    }
+
     /// Corre un programa y entrega cada línea de su salida apenas llega. Si `on_line` responde
     /// `false`, lo corta.
     pub fn stream(
         &self,
         argv: &[&str],
+        on_line: impl FnMut(&str) -> bool,
+    ) -> Result<Output, Failure> {
+        self.read_lines(argv, None, on_line)
+    }
+
+    fn read_lines(
+        &self,
+        argv: &[&str],
+        deadline: Option<Instant>,
         mut on_line: impl FnMut(&str) -> bool,
     ) -> Result<Output, Failure> {
-        let (program, args) = login_shell(&self.shell, SCRIPT, argv);
-        let mut command = Command::new(program);
-        command
-            .args(args)
-            .envs(QUIET)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
-        // una, y así se puede cortar junto con lo que haya lanzado.
-        // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
-        unsafe {
-            command.pre_exec(|| match libc::setsid() {
-                -1 => Err(io::Error::last_os_error()),
-                _ => Ok(()),
-            });
-        }
-        let child = command
-            .spawn()
+        let mut child = self
+            .start(SCRIPT, argv, |_| {})
             .map_err(|err| Failure::Shell(err.to_string()))?;
-        let mut child = Group(child);
 
         let (sender, receiver) = channel();
         read(child.0.stdout.take(), Chunk::Out, sender.clone());
@@ -162,7 +197,8 @@ impl Tools {
         // Desde dónde falta entregar líneas. Nada, hasta que aparece la marca.
         let mut next: Option<usize> = None;
         loop {
-            match receiver.recv_timeout(self.silence) {
+            let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+            match receiver.recv_timeout(left.map_or(self.silence, |it| it.min(self.silence))) {
                 Ok(Chunk::Out(bytes)) => {
                     out.extend(bytes);
                     next = next.or_else(|| after_mark(&out));
@@ -222,6 +258,24 @@ impl Tools {
     }
 }
 
+fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result<Group> {
+    command
+        .envs(QUIET)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    prepare(&mut command);
+    // Sesión propia: un shell interactivo le quitaría la terminal a quien abrió RepoDeck desde
+    // una, y así se puede cortar junto con lo que haya lanzado.
+    // SAFETY: setsid se puede llamar entre fork y exec, y no toca memoria.
+    unsafe {
+        command.pre_exec(|| match libc::setsid() {
+            -1 => Err(io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    command.spawn().map(Group)
+}
+
 /// Cómo saber si un programa está y funciona. El `git` de Apple es un señuelo hasta que se instalan
 /// sus herramientas, y llamarlo antes abre un diálogo del sistema.
 fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
@@ -236,7 +290,7 @@ fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
 }
 
 /// Dónde empieza lo que escribió el programa: después de la línea de la marca.
-fn after_mark(output: &[u8]) -> Option<usize> {
+pub(crate) fn after_mark(output: &[u8]) -> Option<usize> {
     let line = [MARK.as_bytes(), b"\n"].concat();
     output
         .windows(line.len())
@@ -266,15 +320,40 @@ fn read(
 }
 
 /// Un proceso que encabeza su propia sesión. Al soltarlo se corta con todo lo que lanzó.
-struct Group(Child);
+pub(crate) struct Group(pub(crate) Child);
+
+impl Group {
+    /// Si el proceso que encabeza ya terminó. No lo recoge: su número sigue siendo suyo y el grupo
+    /// todavía se puede cortar.
+    pub(crate) fn has_ended(&self) -> bool {
+        let id = libc::id_t::from(self.0.id());
+        // SAFETY: `siginfo_t` es una estructura de C que vale llena de ceros.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let options = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        // SAFETY: `info` es válido mientras dura la llamada.
+        let failed = unsafe { libc::waitid(libc::P_PID, id, &mut info, options) } != 0;
+        // SAFETY: después de `waitid`, el número es cero si nada terminó.
+        failed || unsafe { info.si_pid() } != 0
+    }
+
+    /// Corta el grupo entero. Solo antes de recoger al que lo encabeza.
+    pub(crate) fn kill(&self) {
+        kill_group(self.0.id());
+    }
+}
+
+/// Corta el grupo que encabeza el proceso `id`, que todavía no se ha recogido.
+pub(crate) fn kill_group(id: u32) {
+    if let Ok(pid) = libc::pid_t::try_from(id) {
+        // SAFETY: sin recoger al proceso, su número no se ha reutilizado.
+        unsafe { libc::kill(-pid, libc::SIGKILL) };
+    }
+}
 
 impl Drop for Group {
     fn drop(&mut self) {
         if let Ok(None) = self.0.try_wait() {
-            if let Ok(pid) = libc::pid_t::try_from(self.0.id()) {
-                // SAFETY: el proceso sigue sin recogerse, así que su número no se ha reutilizado.
-                unsafe { libc::kill(-pid, libc::SIGKILL) };
-            }
+            self.kill();
             let _ = self.0.wait();
         }
     }

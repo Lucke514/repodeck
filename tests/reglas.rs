@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use comun::reglas::{Guarded, Hooked, empty, plain, plain_command, real_git};
 use comun::repos::text;
 use comun::taller::Setup;
-use comun::{Saved, app_with, click, contents, expect, has, on_screen, start_agent, wait};
+use comun::{
+    Saved, app_with, click, contents, expect, has, median_and_p95, on_screen, start_agent, wait,
+};
 use eframe::egui::Key;
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
@@ -1597,14 +1599,6 @@ fn timed(mut command: Command) -> Duration {
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{said}");
     took
-}
-
-/// La mediana y el percentil 95 (el de la posición más cercana).
-fn median_and_p95(mut times: Vec<Duration>) -> (Duration, Duration) {
-    times.sort();
-    let half = times.len() / 2;
-    let median = (times[half] + times[(times.len() - 1) / 2]) / 2;
-    (median, times[(times.len() * 95).div_ceil(100) - 1])
 }
 
 /// Deja 20 archivos cambiados y preparados.

@@ -3,7 +3,7 @@
 # Plan: Reglas de commits
 
 > Spec: [spec.md](./spec.md)
-> Status: approved
+> Status: implemented
 > Last updated: 2026-12-28
 
 ## Approach

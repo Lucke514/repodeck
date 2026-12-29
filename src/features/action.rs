@@ -8,6 +8,7 @@ use crate::core::provider::Provider;
 use crate::core::rules::history::Cut;
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
+use crate::features::work::Parcel;
 use crate::services::agent::{Options, Place, Start};
 use crate::services::update::Updater;
 use crate::ui::update_view::{self, Press};
@@ -21,6 +22,14 @@ pub enum Action {
     View(ViewAction),
     /// Los commits de un agente que no cumplen.
     Commits(CommitsAction),
+    /// Las verificaciones de un agente.
+    Checks(ChecksAction),
+    /// Enviarle a un agente lo que falló en sus verificaciones. Aparte: puede abrir sesiones.
+    SendFailures(u64),
+    /// Enviar los comentarios de los cambios a ese agente o, sin uno, a uno nuevo.
+    SendComments(Option<u64>),
+    /// Un agente nuevo parte con los comentarios en su pedido.
+    CommentsLeaving(Parcel),
     PickRepos,
     /// Iniciar Git o publicar el workspace.
     Publish(StateRequest),
@@ -85,17 +94,29 @@ pub enum CommitsAction {
         id: u64,
         from_row: bool,
     },
-    /// Dejar la pantalla y volver a la lista de todos los agentes.
-    Close,
     AskUndo(u64),
     /// Con lo que se mostró al preguntar.
     Undo(u64, Vec<Cut>),
 }
 
+pub enum ChecksAction {
+    /// Ver los resultados. `from_row` si se llegó desde el agente: al volver se ve él.
+    Show {
+        id: u64,
+        from_row: bool,
+    },
+    VerifyNow(u64),
+    /// Ir a «Verificaciones» de su workspace.
+    Review(u64),
+}
+
 pub enum ViewAction {
     ShowRepo(String),
+    /// Ver un repo y traer sus cambios, como con su botón.
+    PullRepo(String),
     Configure(Section),
     ShowSpecs,
+    ShowChanges,
     EditFile(PathBuf),
     /// Releer los repos del workspace.
     Refresh,

@@ -47,6 +47,7 @@ impl App {
         self.welcome = Some(Welcome::start(ctx, &self.environment.tools));
         // Si no se puede, se avisa al mirar qué quedó.
         let _ = self.environment.guard.accepted().erase();
+        let _ = self.environment.guard.accepted_checks().erase();
         self.erasing = true;
         ctx.request_repaint();
     }
@@ -74,9 +75,11 @@ impl App {
             return;
         };
         let mut left: Vec<_> = keys_left(file).into_iter().map(str::to_owned).collect();
-        let accepted = self.environment.guard.accepted().path();
-        if accepted.exists() {
-            left.push(accepted.display().to_string());
+        let guard = &self.environment.guard;
+        for accepted in [guard.accepted().path(), guard.accepted_checks().path()] {
+            if accepted.exists() {
+                left.push(accepted.display().to_string());
+            }
         }
         if let Some(welcome) = &mut self.welcome
             && !left.is_empty()

@@ -4,18 +4,22 @@ mod comun;
 #[path = "comun/textos.rs"]
 mod textos;
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use eframe::egui::{self, Key, Rect, accesskit::Role, pos2};
+use eframe::egui::{self, Key, Modifiers, Rect, accesskit::Role, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
 use repodeck::services::accepted_rules::AcceptedRules;
 
 use comun::github::Computer;
-use comun::{Saved, app, app_with, click, contents, expect, git, has, on_screen, origin};
+use comun::taller::Setup;
+use comun::{
+    Saved, app, app_with, click, contents, expect, git, has, on_screen, origin, start_agent, wait,
+};
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
 const MIN_SIZE: [f32; 2] = [760.0, 460.0];
@@ -150,6 +154,35 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
         assert_no_spanish(&harness);
     }
 
+    // La paleta, sin nada escrito, con algo y sin coincidencias.
+    let mods = if cfg!(target_os = "macos") {
+        Modifiers::COMMAND
+    } else {
+        Modifiers::CTRL | Modifiers::SHIFT
+    };
+    harness.key_press_modifiers(mods, Key::K);
+    harness.run_steps(4);
+    for (typed, label) in [
+        ("", "Recent"),
+        ("alfa", "Pull in alfa"),
+        ("zzz", "Nothing matches “alfazzz”"),
+    ] {
+        harness.event(egui::Event::Text(typed.to_owned()));
+        harness.run_steps(3);
+        let found = harness.query_all_by_label_contains(label).next();
+        assert!(found.is_some(), "falta «{label}»");
+        assert_no_spanish(&harness);
+    }
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    harness.key_press_modifiers(mods, Key::K);
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("ws".to_owned()));
+    expect(&mut harness, "ws. 6 repos");
+    assert_no_spanish(&harness);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+
     // Un agente nuevo, uno que corre y el aviso al cerrar.
     click(&mut harness, "New agent");
     expect(&mut harness, "Where it works");
@@ -159,6 +192,107 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
     expect(&mut harness, "repos.sh pull. Working, the whole workspace");
     click(&mut harness, "Close ws");
     expect(&mut harness, "1 agent isn't done in ws");
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn the_uncommitted_changes_screen_is_translated() {
+    let _lock = one_at_a_time();
+    let dir = tempfile::tempdir().unwrap();
+    let root = workspace(dir.path());
+    fs::write(root.join("beta/a"), "one\n").unwrap();
+    let mut harness = app(&Saved::with_language("en"), Some(root), SIZE);
+    click(&mut harness, "Changes. 4 files");
+    expect(&mut harness, "Uncommitted changes");
+    expect(&mut harness, "in 4 files across 2 repos");
+    click(&mut harness, "Comment on line 1: + one");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    harness
+        .get_by_role(Role::MultilineTextInput)
+        .type_text("fix");
+    harness.run_steps(3);
+    click(&mut harness, "Add comment");
+    expect(&mut harness, "a. +1 −0. 1 comment");
+    expect(&mut harness, "beta/a:1. fix");
+    assert_no_spanish(&harness);
+
+    // El pie, la lista de destinos y la pregunta al cerrar.
+    expect(&mut harness, "Send to");
+    click(&mut harness, "Send to: New agent");
+    expect(&mut harness, "New agent, Send to");
+    assert_no_spanish(&harness);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
+    click(&mut harness, "Edit: beta/a:1");
+    expect(&mut harness, "Cancel");
+    assert_no_spanish(&harness);
+    click(&mut harness, "Cancel");
+    expect(&mut harness, "Remove: beta/a:1");
+    click(&mut harness, "Close ws");
+    expect(&mut harness, "1 unsent comment in ws");
+    expect(&mut harness, "If you close, it's lost.");
+    expect(&mut harness, "Close and lose it");
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn the_tray_of_waiting_agents_is_translated() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&Saved::with_language("en"), &root);
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    harness.run_steps(3);
+    harness.get_all_by_label("Start").last().unwrap().click();
+    harness.run_steps(3);
+    // Trabaja en todo el workspace: su carpeta es esa.
+    setup.order("ws", "permiso");
+    click(&mut harness, "All agents, 1 agent is waiting for you");
+    for label in ["Waiting for you", "Go, Claude", "View all agents"] {
+        expect(&mut harness, label);
+    }
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn the_notices_and_their_settings_are_translated() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&Saved::with_language("en"), &root);
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    harness.run_steps(3);
+    harness.get_all_by_label("Start").last().unwrap().click();
+    harness.run_steps(3);
+    harness.input_mut().focused = false;
+    for (order, body) in [
+        ("permiso", "Needs permission, all of ws"),
+        ("termina", "Finished, all of ws"),
+    ] {
+        setup.order("ws", order);
+        let told = wait(|| {
+            harness.step();
+            let up = setup.computer.notices.up();
+            up.iter().any(|notice| notice.body == body)
+        });
+        assert!(told, "{:?}", setup.computer.notices.up());
+    }
+    harness.input_mut().focused = true;
+    // El ícono del perfil abre Ajustes desde el inicio.
+    click(&mut harness, "RepoDeck");
+    click(&mut harness, "Settings");
+    for label in [
+        "System notifications",
+        "On",
+        "When RepoDeck is in the background.",
+        "When they're waiting for me",
+        "When they finish",
+    ] {
+        expect(&mut harness, label);
+    }
     assert_no_spanish(&harness);
 }
 
@@ -502,6 +636,86 @@ fn buttons_fit_at_the_minimum_size() {
             window,
             &own(&harness, &["confirm.cancel", "new_agent.start"]),
         );
+    }
+}
+
+/// Los controles de la fila de ajustes del agente a la vista.
+fn header(harness: &Harness<'_, App>, texts: &BTreeMap<String, String>) -> Vec<(String, Rect)> {
+    let settings = [
+        "settings.model",
+        "settings.effort_title",
+        "settings.mode_title",
+    ];
+    let settings = settings.map(|key| format!("{} ", texts[key]));
+    let views = ["chat.title", "work.terminal"].map(|key| texts[key].clone());
+    harness
+        .root()
+        .children_recursive()
+        .filter_map(|node| {
+            let kit = node.accesskit_node();
+            let text = kit.label()?;
+            let is_control = match kit.role() {
+                Role::Button => settings.iter().any(|name| text.starts_with(name)),
+                Role::RadioButton => views.contains(&text),
+                _ => false,
+            };
+            is_control.then(|| (text, node.rect()))
+        })
+        .collect()
+}
+
+/// Que las filas de controles del encabezado no se toquen, en cada idioma.
+fn assert_header_fits(harness: &mut Harness<'_, App>, state: &str) {
+    /// El borde del selector de vista, que rodea sus dos opciones.
+    const BORDER: f32 = 3.0;
+    let window = Rect::from_min_size(pos2(0.0, 0.0), MIN_SIZE.into());
+    for (code, texts) in textos::all() {
+        rust_i18n::set_locale(&code);
+        harness.run_steps(4);
+        let state = format!("{code}, {state}");
+        let seen = header(harness, &texts);
+        assert_eq!(seen.len(), 5, "{state}: {seen:?}");
+        assert_buttons_fit(&state, window, &seen);
+        let (settings, views) = seen.split_at(3);
+        for (setting, above) in settings {
+            for (view, below) in views {
+                let below = below.expand(BORDER);
+                let apart = (below.left() - above.right()).max(below.top() - above.bottom());
+                assert!(
+                    apart >= 7.5,
+                    "{state}: «{view}» queda a {apart} de «{setting}»"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_agent_header_fits_at_the_minimum_size() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open(&root);
+    start_agent(&mut harness, "hola", Some("api"));
+    setup.arguments(&mut harness, "api", 1);
+    harness.set_size(MIN_SIZE.into());
+    assert_header_fits(&mut harness, "recién abierto");
+    let models = [
+        ("Opus 5.6", "high"),
+        ("Opus 5.6", "xhigh"),
+        ("Opus 5.6 (1M context)", "xhigh"),
+        ("us.anthropic.claude-opus-5-6-v1:0", "high"),
+    ];
+    for (index, (model, effort)) in models.into_iter().enumerate() {
+        let used = 40 + index;
+        let data = serde_json::json!({
+            "model": {"id": "claude-opus-5-6", "display_name": model},
+            "effort": {"level": effort},
+            "context_window": {"used_percentage": used},
+        });
+        setup.order("api", &format!("datos {data}"));
+        expect(&mut harness, &format!("{used}%"));
+        assert_header_fits(&mut harness, model);
     }
 }
 

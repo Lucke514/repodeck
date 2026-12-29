@@ -1,6 +1,9 @@
 //! Lo que comparten las pruebas de punta a punta.
 #![allow(dead_code, reason = "cada prueba usa una parte")]
 
+pub mod avisos;
+#[cfg(target_os = "linux")]
+pub mod escritorio;
 pub mod github;
 pub mod inicio;
 pub mod reglas;
@@ -234,4 +237,12 @@ pub fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
         }
     }
     files
+}
+
+/// La mediana y el percentil 95 (el de la posición más cercana).
+pub fn median_and_p95(mut times: Vec<Duration>) -> (Duration, Duration) {
+    times.sort();
+    let half = times.len() / 2;
+    let median = (times[half] + times[(times.len() - 1) / 2]) / 2;
+    (median, times[(times.len() * 95).div_ceil(100) - 1])
 }

@@ -112,6 +112,7 @@ pub struct Session {
 }
 
 struct Reopening {
+    before: Activity,
     stopping: Stopping,
     since: Instant,
     start: Start,
@@ -158,8 +159,9 @@ impl Session {
         })
     }
 
-    /// Pone al día lo que informó el agente, y hace los cambios que esperaban.
-    pub fn poll(&mut self, ctx: &Context) {
+    /// Pone al día lo que informó el agente, y hace los cambios que esperaban. Si la reabre para
+    /// aplicar uno, entrega lo que hacía justo antes: después ya no se puede saber.
+    pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
         self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
         let notices = match &mut self.link {
@@ -187,16 +189,19 @@ impl Session {
             }
         }
         let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
+        let mut before_change = None;
         if !busy
             && self.reopening.is_none()
             && let Some(options) = self.pending.take()
         {
+            before_change = Some(self.activity());
             self.reopen(options, self.same());
         }
         if self.is_draft_refused() && self.reopening.is_none() {
             self.reopen(self.options.clone(), Start::New(String::new()));
         }
         self.finish_reopening(ctx);
+        before_change
     }
 
     /// Una versión que no acepta un pedido ya escrito: termina apenas se abre.
@@ -251,6 +256,39 @@ impl Session {
     pub fn demand(&self) -> Option<Demand> {
         match &self.link {
             Link::Claude(link) => link.dialogue.demand(),
+        }
+    }
+
+    /// Si se sabe que enviarle algo no borra nada: la línea donde se escribe está a la vista y no
+    /// tiene nada a medio escribir.
+    pub fn is_input_empty(&self) -> bool {
+        !self.has_typed() && self.input().is_some()
+    }
+
+    /// Hay algo a medio escribir en su terminal que un envío borraría. El pedido con que se abrió
+    /// no cuenta mientras siga igual: también está en la conversación.
+    pub fn has_typed(&self) -> bool {
+        if !self.terminal.is_running() {
+            return false;
+        }
+        let Some(typed) = self.input().filter(|typed| !typed.is_empty()) else {
+            return false;
+        };
+        let Some(draft) = self.draft.as_deref().filter(|_| !self.talked) else {
+            return true;
+        };
+        // La terminal parte las líneas donde no caben.
+        let joined = |text: &str| text.split_whitespace().collect::<String>();
+        let (seen, draft) = (joined(&typed.text), joined(draft));
+        let is_part = typed.is_cut && !seen.is_empty() && draft.contains(&seen);
+        let is_same = seen == draft || is_part;
+        !is_same
+    }
+
+    /// La línea donde se escribe, si está a la vista.
+    fn input(&self) -> Option<claude::Typed> {
+        match self.link {
+            Link::Claude(_) => claude::input(&self.terminal.solid_text()),
         }
     }
 
@@ -421,6 +459,11 @@ impl Session {
         self.reopening.is_some()
     }
 
+    /// Si se está reabriendo, lo que hacía cuando se pidió.
+    pub fn reopening(&self) -> Option<Activity> {
+        self.reopening.as_ref().map(|reopening| reopening.before)
+    }
+
     /// Cambia los ajustes solo de esta sesión, cuando el agente termine lo que está haciendo.
     pub fn change(&mut self, options: Options) {
         self.pending = Some(options);
@@ -462,7 +505,10 @@ impl Session {
 
     fn reopen(&mut self, options: Options, start: Start) {
         self.options = options;
+        // Antes de detenerlo: después ya no se puede saber.
+        let before = self.activity();
         self.reopening = Some(Reopening {
+            before,
             stopping: self.terminal.stop(),
             since: Instant::now(),
             start,

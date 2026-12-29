@@ -5,52 +5,24 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 
 use jsonc_parser::ast::{ObjectProp, Value as Node};
-use jsonc_parser::common::Ranged;
-use jsonc_parser::cst::{CstArray, CstObject, CstRootNode};
+use jsonc_parser::cst::CstArray;
 use jsonc_parser::errors::ParseErrorKind;
-use jsonc_parser::{CollectOptions, ParseOptions, parse_to_ast};
-use serde_json::{Map, Value, json};
+use jsonc_parser::{CollectOptions, parse_to_ast};
+use serde_json::Value;
 
 use super::{
     Overrides, ProtectedBranches, RuleSet, Rules, Signature, Types, is_branch_name, is_type_name,
 };
-use crate::core::claude_settings::{find, input};
+use crate::core::claude_settings::input;
+use crate::core::shared_file::{self, Reader};
+
+pub use crate::core::shared_file::Mistake;
 
 /// Dónde está, desde la raíz del workspace.
 pub const PATH: &str = ".repodeck/rules.json";
 
-/// El archivo está mal escrito: no es JSON, o tiene una clave o un valor que no se entiende.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mistake {
-    /// Contando desde 1.
-    pub line: usize,
-}
-
-/// Comentarios y comas al final de una lista; lo demás, como en JSON.
-fn options() -> ParseOptions {
-    ParseOptions {
-        allow_comments: true,
-        allow_trailing_commas: true,
-        allow_loose_object_property_names: false,
-        allow_missing_commas: false,
-        allow_single_quoted_strings: false,
-        allow_hexadecimal_numbers: false,
-        allow_unary_plus_numbers: false,
-        allow_bare_decimal_point_numbers: false,
-        allow_non_finite_numbers: false,
-        allow_extended_string_escapes: false,
-    }
-}
-
 pub fn parse(text: &str) -> Result<Rules, Mistake> {
-    let parsed =
-        parse_to_ast(text, &CollectOptions::default(), &options()).map_err(|err| Mistake {
-            line: err.line_display(),
-        })?;
-    let reader = Reader { text };
-    let Some(root) = parsed.value else {
-        return Err(Mistake { line: 1 });
-    };
+    let (reader, root) = shared_file::parse(text)?;
     let mut rules = Rules::default();
     let mut shared = Overrides::default();
     for prop in reader.fields(&root)? {
@@ -61,13 +33,13 @@ pub fn parse(text: &str) -> Result<Rules, Mistake> {
                 .map(|repo| {
                     let mut own = Overrides::default();
                     for prop in reader.fields(&repo.value)? {
-                        reader.rule(prop, &mut own, true)?;
+                        rule(&reader, prop, &mut own, true)?;
                     }
                     Ok((repo.name.as_str().to_owned(), own))
                 })
                 .collect::<Result<BTreeMap<_, _>, _>>()?;
         } else {
-            reader.rule(prop, &mut shared, false)?;
+            rule(&reader, prop, &mut shared, false)?;
         }
     }
     rules.shared = RuleSet {
@@ -81,173 +53,99 @@ pub fn parse(text: &str) -> Result<Rules, Mistake> {
 
 /// El texto y las reglas de un archivo. Uno que no sea UTF-8 está mal escrito, como cualquier otro.
 pub fn decode(bytes: Vec<u8>) -> (String, Result<Rules, Mistake>) {
-    match String::from_utf8(bytes) {
-        Ok(text) => {
-            let rules = parse(&text);
-            (text, rules)
-        }
-        Err(err) => {
-            let valid = err.utf8_error().valid_up_to();
-            let bytes = err.into_bytes();
-            let line = bytes[..valid].iter().filter(|&&byte| byte == b'\n').count() + 1;
-            let text = String::from_utf8_lossy(&bytes).into_owned();
-            (text, Err(Mistake { line }))
-        }
-    }
+    shared_file::decode(bytes, parse)
 }
 
 /// Si el error de un archivo mal escrito es que falta una coma.
 pub fn misses_comma(text: &str) -> bool {
-    let parsed = parse_to_ast(text, &CollectOptions::default(), &options());
+    let parsed = parse_to_ast(text, &CollectOptions::default(), &shared_file::options());
     parsed.is_err_and(|err| matches!(err.kind(), ParseErrorKind::ExpectedComma))
 }
 
-struct Reader<'a> {
-    text: &'a str,
+/// Una regla, del workspace o de un repo. `null` la apaga.
+fn rule(
+    reader: &Reader,
+    prop: &ObjectProp,
+    into: &mut Overrides,
+    repo: bool,
+) -> Result<(), Mistake> {
+    let value = &prop.value;
+    let on = !matches!(value, Node::NullKeyword(_));
+    match prop.name.as_str() {
+        "signature" => {
+            into.signature = Some(on.then(|| signature(reader, value)).transpose()?);
+        }
+        "types" => into.types = Some(on.then(|| types(reader, value)).transpose()?),
+        "maxFiles" => into.max_files = Some(on.then(|| max_files(reader, value)).transpose()?),
+        "protectedBranches" => {
+            let branches = on.then(|| branches(reader, value, repo));
+            into.protected_branches = Some(branches.transpose()?);
+        }
+        _ => return Err(reader.mistake(&prop.name)),
+    }
+    Ok(())
 }
 
-impl Reader<'_> {
-    fn mistake(&self, at: &impl Ranged) -> Mistake {
-        let before = &self.text[..at.start()];
-        Mistake {
-            line: before.matches('\n').count() + 1,
-        }
+fn signature(reader: &Reader, node: &Node) -> Result<Signature, Mistake> {
+    match node {
+        Node::StringLit(text) if text.value == "remove" => Ok(Signature::Remove),
+        other => Err(reader.mistake(other)),
     }
+}
 
-    fn fields<'n, 'v>(&self, node: &'n Node<'v>) -> Result<&'n [ObjectProp<'v>], Mistake> {
-        match node {
-            Node::Object(object) => Ok(&object.properties),
-            other => Err(self.mistake(other)),
-        }
+fn types(reader: &Reader, node: &Node) -> Result<Types, Mistake> {
+    let types: Types = names(reader, node, is_type_name)?;
+    // Sin tipos, ningún mensaje podría pasar.
+    if types.is_empty() {
+        return Err(reader.mistake(node));
     }
+    Ok(types)
+}
 
-    /// Una regla, del workspace o de un repo. `null` la apaga.
-    fn rule(&self, prop: &ObjectProp, into: &mut Overrides, repo: bool) -> Result<(), Mistake> {
-        let value = &prop.value;
-        let on = !matches!(value, Node::NullKeyword(_));
+/// Una lista de nombres válidos.
+fn names<T>(reader: &Reader, node: &Node, is_valid: fn(&str) -> bool) -> Result<T, Mistake>
+where
+    T: FromIterator<String>,
+{
+    let Node::Array(list) = node else {
+        return Err(reader.mistake(node));
+    };
+    let name = |item: &Node| match item {
+        Node::StringLit(text) if is_valid(&text.value) => Ok(text.value.to_string()),
+        other => Err(reader.mistake(other)),
+    };
+    list.elements.iter().map(name).collect()
+}
+
+fn max_files(reader: &Reader, node: &Node) -> Result<NonZeroU32, Mistake> {
+    match node {
+        Node::NumberLit(number) => number.value.parse().map_err(|_| reader.mistake(node)),
+        other => Err(reader.mistake(other)),
+    }
+}
+
+/// `workspace` habla del repo del workspace: en la excepción de un repo no significa nada.
+fn branches(reader: &Reader, node: &Node, repo: bool) -> Result<ProtectedBranches, Mistake> {
+    let mut branches = ProtectedBranches::default();
+    for prop in reader.fields(node)? {
+        let on = || match &prop.value {
+            Node::BooleanLit(value) => Ok(value.value),
+            other => Err(reader.mistake(other)),
+        };
         match prop.name.as_str() {
-            "signature" => {
-                into.signature = Some(on.then(|| self.signature(value)).transpose()?);
-            }
-            "types" => into.types = Some(on.then(|| self.types(value)).transpose()?),
-            "maxFiles" => into.max_files = Some(on.then(|| self.max_files(value)).transpose()?),
-            "protectedBranches" => {
-                let branches = on.then(|| self.branches(value, repo));
-                into.protected_branches = Some(branches.transpose()?);
-            }
-            _ => return Err(self.mistake(&prop.name)),
-        }
-        Ok(())
-    }
-
-    fn signature(&self, node: &Node) -> Result<Signature, Mistake> {
-        match node {
-            Node::StringLit(text) if text.value == "remove" => Ok(Signature::Remove),
-            other => Err(self.mistake(other)),
+            "main" => branches.main = on()?,
+            "workspace" if !repo => branches.workspace = on()?,
+            "others" => branches.others = names(reader, &prop.value, is_branch_name)?,
+            _ => return Err(reader.mistake(&prop.name)),
         }
     }
-
-    fn types(&self, node: &Node) -> Result<Types, Mistake> {
-        let types: Types = self.names(node, is_type_name)?;
-        // Sin tipos, ningún mensaje podría pasar.
-        if types.is_empty() {
-            return Err(self.mistake(node));
-        }
-        Ok(types)
-    }
-
-    /// Una lista de nombres válidos.
-    fn names<T>(&self, node: &Node, is_valid: fn(&str) -> bool) -> Result<T, Mistake>
-    where
-        T: FromIterator<String>,
-    {
-        let Node::Array(list) = node else {
-            return Err(self.mistake(node));
-        };
-        let name = |item: &Node| match item {
-            Node::StringLit(text) if is_valid(&text.value) => Ok(text.value.to_string()),
-            other => Err(self.mistake(other)),
-        };
-        list.elements.iter().map(name).collect()
-    }
-
-    fn max_files(&self, node: &Node) -> Result<NonZeroU32, Mistake> {
-        match node {
-            Node::NumberLit(number) => number.value.parse().map_err(|_| self.mistake(node)),
-            other => Err(self.mistake(other)),
-        }
-    }
-
-    /// `workspace` habla del repo del workspace: en la excepción de un repo no significa nada.
-    fn branches(&self, node: &Node, repo: bool) -> Result<ProtectedBranches, Mistake> {
-        let mut branches = ProtectedBranches::default();
-        for prop in self.fields(node)? {
-            let on = || match &prop.value {
-                Node::BooleanLit(value) => Ok(value.value),
-                other => Err(self.mistake(other)),
-            };
-            match prop.name.as_str() {
-                "main" => branches.main = on()?,
-                "workspace" if !repo => branches.workspace = on()?,
-                "others" => branches.others = self.names(&prop.value, is_branch_name)?,
-                _ => return Err(self.mistake(&prop.name)),
-            }
-        }
-        Ok(branches)
-    }
+    Ok(branches)
 }
 
 /// El texto del archivo con estas reglas. `text` es el que hay, si existe: se conserva todo lo que
 /// no cambia de significado.
 pub fn edited(text: Option<&str>, rules: &Rules) -> Result<String, Mistake> {
-    let old = text.map(parse).transpose()?.unwrap_or_default();
-    let new = rules.clone().normalized();
-    if old == new
-        && let Some(text) = text
-    {
-        return Ok(text.to_owned());
-    }
-    let broken = || Mistake { line: 1 };
-    let root = CstRootNode::parse(text.unwrap_or("{}\n"), &options()).map_err(|_| broken())?;
-    let object = root.object_value().ok_or_else(broken)?;
-    sync(&object, &map(&old), &map(&new));
-    Ok(root.to_string())
-}
-
-fn map(rules: &Rules) -> Map<String, Value> {
-    match json!(rules) {
-        Value::Object(map) => map,
-        _ => Map::new(),
-    }
-}
-
-/// Cambia en el archivo solo las claves que difieren entre `old` y `new`.
-fn sync(object: &CstObject, old: &Map<String, Value>, new: &Map<String, Value>) {
-    let added = new.keys().filter(|key| !old.contains_key(*key));
-    for key in old.keys().chain(added) {
-        let (was, now) = (old.get(key), new.get(key));
-        if was == now {
-            continue;
-        }
-        let Some(now) = now else {
-            // Si está repetida, quitar solo la que rige haría regir la anterior.
-            while let Some(found) = find(object, key) {
-                found.remove();
-            }
-            continue;
-        };
-        let Some(found) = find(object, key) else {
-            object.append(key, input(now));
-            continue;
-        };
-        match (was, now, found.object_value(), found.array_value()) {
-            (Some(Value::Object(was)), Value::Object(now), Some(inner), _) => {
-                sync(&inner, was, now);
-            }
-            (_, Value::Array(now), _, Some(list)) => sync_list(&list, now),
-            _ => found.set_value(input(now)),
-        }
-    }
+    shared_file::edited(text, parse, &rules.clone().normalized(), sync_list)
 }
 
 /// Quita y agrega elementos, sin tocar los que se quedan ni lo que los rodea.

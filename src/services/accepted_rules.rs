@@ -222,12 +222,7 @@ impl AcceptedRules {
     /// Olvida lo aceptado en todos los workspaces. Sus archivos no se tocan.
     pub fn erase(&self) -> Result<(), String> {
         for path in [self.path(), self.guarded_list()] {
-            match fs::remove_file(&path) {
-                Err(err) if err.kind() != io::ErrorKind::NotFound => {
-                    return Err(cannot(&path, &err));
-                }
-                _ => {}
-            }
+            config_file::remove(&path)?;
         }
         Ok(())
     }
@@ -247,12 +242,7 @@ impl AcceptedRules {
     }
 
     fn load(&self) -> Result<Store, String> {
-        let path = self.path();
-        let Some(text) = config_file::read(&path)? else {
-            return Ok(Store::default());
-        };
-        serde_json::from_str(&text)
-            .map_err(|err| t!("error.read", path = path.display(), err = err).into_owned())
+        config_file::read_json(&self.path())
     }
 
     fn store(&self, store: &Store) -> Result<(), String> {
@@ -266,10 +256,7 @@ impl AcceptedRules {
         let guarded: String = guarded.map(|key| format!("{key}\n")).collect();
         config_file::write(&self.guarded_list(), &guarded)?;
 
-        let path = self.path();
-        let text = serde_json::to_string_pretty(store)
-            .map_err(|err| t!("error.write", path = path.display(), err = err).into_owned())?;
-        config_file::write(&path, &text)
+        config_file::write_json(&self.path(), store)
     }
 
     fn remember(&self, root: &Path, file: Option<String>) -> Result<(), String> {

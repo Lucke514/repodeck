@@ -19,11 +19,19 @@ historial; el workspace los ignora en git.
   SDD) y muestra sus specs. Más en [Configurar un workspace](docs/configurar.md).
 - Hace cumplir las reglas del equipo en los commits y las subidas que se hacen desde la app. Más en
   [Reglas de commits](docs/reglas-commits.md).
+- Corre las pruebas u otros comandos de cada repo cuando un agente termina, después de que los aceptas. Más en
+  [Verificaciones de cada repo](docs/verificaciones-agente.md).
+- Avisa con una notificación del sistema cuando un agente te espera o termina y estás en otra app. Más en
+  [Avisos](docs/avisos.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
 - Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
   dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
+- Junta los cambios sin commit de todos los repos para comentarlos por línea y enviarlos a un agente. Más en
+  [Cambios sin commit](docs/revision-cambios.md).
+- Con un atajo, lleva a un agente, repo o workspace y hace acciones comunes. Más en
+  [Paleta de comandos](docs/paleta.md).
 - Se usa en español o en inglés.
 - Avisa cuando hay una versión nueva y se actualiza con un botón.
 
@@ -65,7 +73,8 @@ sh dev.sh [workspace]           # levanta la app y la recarga al guardar
 cargo run --release             # versión optimizada
 cargo test
 cargo clippy --workspace --all-targets
-cargo test --test claude_real -- --ignored   # con Claude Code instalado; no usa tu cuenta
+cargo test --test claude_real -- --ignored --skip three_comments   # con Claude Code instalado; no usa tu cuenta
+cargo test --test claude_real three_comments -- --ignored --nocapture   # con tu sesión de Claude Code; gasta de tu plan
 cargo test --test github gh_real -- --ignored   # con tu sesión de gh; solo lee tu cuenta
 ```
 
@@ -86,7 +95,7 @@ mi-workspace/
   repos.sh          clone, pull y status, también sin la app
   CLAUDE.md         instrucciones compartidas para Claude
   .claude/          ajustes compartidos de Claude Code, en settings.json
-  .repodeck/        reglas de commits, en rules.json, si las activas
+  .repodeck/        reglas de commits (rules.json) y verificaciones (checks.json), si las usas
   specs/            especificaciones por estado: backlog, in-progress y archive
   api/  web/ ...    los repos, ignorados por el .gitignore
 ```
@@ -125,6 +134,7 @@ que ya hayas elegido otra cosa en tu configuración personal.
 
 | macOS | Linux | |
 |---|---|---|
+| ⌘K | Ctrl+Shift+K | Paleta de comandos |
 | ⌘T | Ctrl+Shift+T | Nuevo agente |
 | ⌘W | Ctrl+Shift+W | Cerrar el agente a la vista |
 | ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente |
