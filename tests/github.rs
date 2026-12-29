@@ -4,7 +4,7 @@ mod comun;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{Key, accesskit::Role};
 use egui_kittest::Harness;
@@ -420,7 +420,7 @@ fn a_thousand_repos_load_without_stopping_the_window() {
     click(&mut harness, "Agregar repo");
     expect(&mut harness, "Trayendo tus repos, van 300");
     // Sigue dibujando mientras falta el resto.
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     harness.run_steps(30);
     assert!(start.elapsed() < Duration::from_secs(3));
     assert!(has(&harness, "Trayendo tus repos, van 300"));
@@ -669,6 +669,12 @@ fn the_panel_works_with_the_keyboard_alone() {
 #[test]
 fn a_tool_that_disappears_is_named_when_it_is_used() {
     let computer = Computer::signed_in();
+    let asked = computer.path("asked");
+    let note = format!(
+        "case \"$*\" in *claude*) echo >> {} ;; esac; ",
+        asked.display()
+    );
+    computer.shell(&note);
     let root = workspace(&computer);
     let mut harness = open(&computer, &spanish(), Some(root));
     // Desaparece con el formulario ya listo: si se sabe antes, no deja empezar.
@@ -677,6 +683,16 @@ fn a_tool_that_disappears_is_named_when_it_is_used() {
         harness.step();
         let start = harness.query_all_by_label("Empezar").last();
         start.is_some_and(|start| !start.accesskit_node().is_disabled())
+    }));
+    // Al abrirse, la ventana vuelve a preguntar por los agentes: espera a que termine.
+    let mut last = (0, Instant::now());
+    assert!(wait(|| {
+        harness.step();
+        let count = fs::read(&asked).map_or(0, |text| text.len());
+        if count != last.0 {
+            last = (count, Instant::now());
+        }
+        last.1.elapsed() > Duration::from_secs(2)
     }));
     computer.install("claude", false);
     harness.get_all_by_label("Empezar").last().unwrap().click();
@@ -697,7 +713,7 @@ fn gh_real() {
     assert_eq!(tools.missing().unwrap(), []);
     let account = github::account(&tools).unwrap();
     assert!(!account.login.is_empty());
-    let start = std::time::Instant::now();
+    let start = Instant::now();
     let mut count = 0;
     github::repos(&tools, |repo| {
         assert!(repo.clone_url.starts_with("https://github.com/"));

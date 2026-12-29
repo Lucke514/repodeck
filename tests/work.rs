@@ -16,7 +16,7 @@ use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 use repodeck::core::provider::Provider;
 
-use comun::agentes::{SAVED_ID, arguments, install, saved};
+use comun::agentes::{SAVED_ID, install, opened, saved};
 use comun::reglas::real_git;
 use comun::taller::{Setup, asks, result, sample, talk, used};
 use comun::{
@@ -1377,7 +1377,7 @@ fn nombra_al_agente_de_cada_conversacion_y_retoma_ese() {
         expect_part(&mut harness, "cada agente vuelve con todo lo conversado");
         click(&mut harness, "Retomar, Moneda");
         expect(&mut harness, &format!("{name} en api, rama main"));
-        let said = arguments(&setup, program, "api");
+        let said = opened(&mut harness, &setup, program, "api");
         assert!(said.iter().any(|argument| argument == SAVED_ID), "{said:?}");
     }
 }
@@ -1405,7 +1405,7 @@ fn nombra_al_agente_que_perdio_la_conversacion_y_abre_otra_con_el() {
         expect(&mut harness, &format!("{name} en api, rama main"));
         expect_part(&mut harness, &format!(". {name}, sin actividad, api"));
         // Es el mismo agente, sin la conversación de antes.
-        let said = arguments(&setup, program, "api");
+        let said = opened(&mut harness, &setup, program, "api");
         assert!(
             !said.iter().any(|argument| argument == SAVED_ID),
             "{said:?}"

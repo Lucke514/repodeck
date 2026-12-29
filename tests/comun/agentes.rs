@@ -5,10 +5,12 @@
 use std::fs;
 use std::path::Path;
 
+use egui_kittest::Harness;
+use repodeck::app::App;
 use repodeck::core::provider::Provider;
 
-use super::Saved;
 use super::taller::Setup;
+use super::{Saved, wait};
 
 /// El que guarda la prueba de retomar.
 pub const SAVED_ID: &str = "01a2beae-0d9b-7573-aafc-f7f91901d0ad";
@@ -211,6 +213,22 @@ pub fn arguments(setup: &Setup, program: &str, folder: &str) -> Vec<String> {
     let path = setup.computer.path(&format!("{program}-{folder}"));
     let text = fs::read_to_string(path).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
+}
+
+/// Como `arguments`, pero espera a que se abra: la cabecera sale antes que el programa.
+pub fn opened(
+    harness: &mut Harness<'_, App>,
+    setup: &Setup,
+    program: &str,
+    folder: &str,
+) -> Vec<String> {
+    let mut said = Vec::new();
+    wait(|| {
+        harness.step();
+        said = arguments(setup, program, folder);
+        !said.is_empty()
+    });
+    said
 }
 
 /// Una conversación de `provider` en `api`, como queda guardada, para quien usa la app en `code`.
