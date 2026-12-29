@@ -20,6 +20,8 @@ mod entrada;
 mod github;
 #[path = "capturas/repo.rs"]
 mod repo;
+#[path = "capturas/revision.rs"]
+mod revision;
 #[path = "capturas/specs.rs"]
 mod specs;
 #[path = "capturas/taller.rs"]

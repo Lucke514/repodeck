@@ -50,36 +50,36 @@
 
 ## T5 — Elegir el agente y enviar
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R6, R7, E4, E5
 - **Files**: `src/features/work/review.rs`, `src/features/work/workbench.rs`, `src/features/action.rs`, `tests/revision.rs`
 - **Do**: El pie de C3, la lista de C4 y el motivo de C5.
 - **Acceptance**: Con un agente de mentira se comprueba el mensaje recibido, y que un envío que no llega conserva los comentarios.
 - **Verify**: `cargo test --test revision`
-- **Notes**: —
+- **Notes**: El envío está en `review/send.rs`. Que llegó se sabe por la conversación del agente; se esperan 20 s. Con un agente de mentira, en `tests/revision/envio.rs`.
 
 ## T6 — Los estados y la ventana mínima
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R2, R5, E1, E2, E3, E8
 - **Files**: `src/features/work/review.rs`, `tests/revision.rs`
 - **Do**: Los tableros C6 y C7, cuando estén aprobados.
 - **Acceptance**: Cada estado dibujado tiene su prueba.
 - **Verify**: `cargo test --test revision`
-- **Notes**: —
+- **Notes**: Cambiar y quitar un comentario quedaron probados dibujando.
 
 ## T7 — Preguntar antes de perderlos
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R8
 - **Files**: `src/features/work/closing.rs`, `src/app/dispatch.rs`, `src/app/overlays.rs`, `tests/revision.rs`
 - **Do**: La pregunta del tablero C8, cuando esté aprobado.
 - **Acceptance**: Cerrar el workspace o la app con comentarios sin enviar pregunta y dice cuántos son.
 - **Verify**: `cargo test --test revision`
-- **Notes**: —
+- **Notes**: La pregunta está en `closing::dialog` y también sale al actualizar y al borrar los datos.
 
 ## T8 — Documentar, comparar con el diseño y probar con Claude Code
 
@@ -90,4 +90,4 @@
 - **Do**: La página, el registro de cambios, las capturas y la prueba de SC1 con Claude Code real, que se corre a mano.
 - **Acceptance**: La documentación coincide con la app, y las capturas con sus tableros.
 - **Verify**: `cargo test --test capturas -- --ignored revision`
-- **Notes**: —
+- **Notes**: Hechas las capturas (`tests/capturas/revision.rs`) y escrita la prueba de SC1, sin correr. Falta la documentación.
