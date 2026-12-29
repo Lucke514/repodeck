@@ -13,6 +13,7 @@ use repodeck::core::rules::{RuleSet, Rules};
 use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::notices::Click;
 
+use super::comun::agentes::{arguments, install};
 use super::comun::taller::Setup;
 use super::comun::{Saved, choose, click, expect, has, reach, start_agent, wait};
 use super::{click_part, comment, expect_gone, expect_part, is_focused, press, tab_to, write};
@@ -114,6 +115,16 @@ impl Shop {
         let event =
             serde_json::json!({"hook_event_name": "UserPromptSubmit", "transcript_path": path});
         self.order(folder, &format!("avisa {event}"));
+    }
+
+    /// Espera a que `program` se abra en el workspace con ese comentario en su pedido.
+    fn gets(&mut self, program: &str, text: &str) {
+        let (setup, harness) = (&self.setup, &mut self.harness);
+        let quoted = format!("> {text}");
+        assert!(wait(|| {
+            harness.step();
+            arguments(setup, program, "ws").contains(&quoted)
+        }));
     }
 
     fn disabled(&mut self, button: &str) -> bool {
@@ -434,6 +445,51 @@ fn a_new_agent_opens_with_the_message_written_and_takes_the_comments_when_it_get
 
     shop.receives("ws", &prompt);
     expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+}
+
+#[test]
+fn a_codex_o_antigravity_se_les_envia_al_abrirlos_y_cuenta_cuando_trabajan() {
+    for (name, program, orders) in [("Codex", "codex", "ws"), ("Antigravity", "agy", "agy-ws")] {
+        let mut shop = shop();
+        install(&shop.setup);
+        shop.review();
+        shop.comment_api("cambia");
+        click(&mut shop.harness, "Enviar 1 comentario");
+        click(&mut shop.harness, &format!("{name}, Listo"));
+        click(&mut shop.harness, "Empezar");
+        shop.gets(program, "cambia");
+        click_part(&mut shop.harness, "Cambios. 2 archivos");
+        // Abrirse con el mensaje no basta.
+        expect(&mut shop.harness, SENDING);
+        expect(&mut shop.harness, "api/a.txt:1. cambia");
+        shop.order(orders, "trabaja");
+        expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+        shop.order(orders, "termina");
+
+        // Abierto, no se sabe qué hay escrito en su terminal.
+        shop.comment_api("otra vez");
+        shop.pick(&format!("{name}, "));
+        let why = format!(
+            "A {name} no se le puede enviar mientras está abierto. Elige otro agente o uno nuevo."
+        );
+        expect(&mut shop.harness, &why);
+        assert!(shop.disabled("Enviar 1 comentario"));
+
+        // Cerrado, se retoma con ellos. Lo que hizo antes no cuenta.
+        shop.order(orders, "sale 0");
+        expect_gone(&mut shop.harness, &why);
+        // Con un comentario y un título largo, el botón se ve entero.
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let button = shop.harness.get_by_label("Enviar 1 comentario").rect();
+        assert!(window.contains_rect(button), "{button:?}");
+        click(&mut shop.harness, "Enviar 1 comentario");
+        shop.gets(program, "otra vez");
+        click_part(&mut shop.harness, "Cambios. 2 archivos");
+        expect(&mut shop.harness, SENDING);
+        expect(&mut shop.harness, "api/a.txt:1. otra vez");
+        shop.order(orders, "trabaja");
+        expect_gone(&mut shop.harness, "api/a.txt:1. otra vez");
+    }
 }
 
 #[test]

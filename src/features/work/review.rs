@@ -1302,6 +1302,8 @@ fn comment_list(ui: &mut Ui, view: &mut ChangesView, rows: usize, is_narrow: boo
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         egui::ScrollArea::vertical()
             .id_salt("pie")
+            // Con un solo comentario mide menos que el mínimo de egui y empujaría el botón afuera.
+            .min_scrolled_height(0.0)
             .auto_shrink([false, false])
             .show_viewport(ui, |ui, viewport| {
                 let origin = ui.min_rect().min;

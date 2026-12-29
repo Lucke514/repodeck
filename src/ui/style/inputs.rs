@@ -239,12 +239,24 @@ pub fn list(
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside);
     }
     let inside = before.clone();
-    let response = list
-        .show_ui(ui, |ui| {
+    let show = |ui: &mut Ui| {
+        let shown = list.show_ui(ui, |ui| {
             ui.set_style(inside);
             options(ui);
-        })
-        .response;
+        });
+        shown.response
+    };
+    let response = match look {
+        // Un texto largo se corta en el ancho pedido: sin esto usa todo el que haya.
+        Closed::Field(width) | Closed::Several(width) => {
+            let within = |ui: &mut Ui| {
+                ui.set_max_width(width.min(ui.available_width()));
+                show(ui)
+            };
+            ui.scope(within).inner
+        }
+        Closed::Button => show(ui),
+    };
     ui.set_style(before);
     response
 }
