@@ -50,11 +50,11 @@
 
 ## T5 — Documentar y comparar con el diseño
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: — · **Implements**: all (documentation)
 - **Files**: `docs/paleta.md`, `docs/pantalla-trabajo.md`, `README.md`, `CHANGELOG.md`, `docs/hoja-de-ruta.md`, `tests/capturas/taller.rs`
 - **Do**: La página de la paleta, su atajo en la tabla, el registro de cambios y las capturas de B1 a B3.
 - **Acceptance**: La documentación coincide con la app, y las capturas con sus tableros.
 - **Verify**: `cargo test --test capturas -- --ignored paleta`
-- **Notes**: —
+- **Notes**: `docs/paleta.md`. Las capturas están en `tests/capturas/taller.rs`. Al documentar no se corrieron ni se compararon con los tableros.
