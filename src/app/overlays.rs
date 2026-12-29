@@ -62,6 +62,13 @@ impl App {
     pub(super) fn palette_keys(&mut self, ctx: &Context) {
         let shortcut = KeyboardShortcut::new(shortcut_mods(), Key::K);
         let pressed = ctx.input_mut(|input| input.consume_shortcut(&shortcut));
+        // Lo que aparece encima manda. Al pedir cerrar la ventana, también la pregunta de un panel.
+        let is_under = self.bench.dialog.is_some()
+            || self.creation.is_asking()
+            || ctx.input(|input| input.viewport().close_requested());
+        if is_under && matches!(self.overlay, Some(Overlay::Palette(_))) {
+            self.close_palette(ctx);
+        }
         match &mut self.overlay {
             Some(Overlay::Palette(_)) if pressed => self.close_palette(ctx),
             Some(Overlay::Palette(palette)) => palette.take_keys(ctx),
