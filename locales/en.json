@@ -892,7 +892,7 @@
     "copy_output": "Copy output",
     "not_accepted": "You haven’t accepted this command.",
     "stale": "This result is from before the repo’s latest changes.",
-    "changed_files": "Files in the repo changed during the check. The result counts and it won’t run again by itself.",
+    "changed_files": "Files in the repo changed during the check. The result counts.",
     "running": "Running",
     "so_far": "· %{took} so far",
     "took": "· took %{took}"

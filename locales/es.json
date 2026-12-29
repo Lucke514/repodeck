@@ -892,7 +892,7 @@
     "copy_output": "Copiar salida",
     "not_accepted": "Falta que aceptes este comando.",
     "stale": "Este resultado es de antes de los últimos cambios del repo.",
-    "changed_files": "Al verificar cambiaron archivos del repo. El resultado vale y no vuelve a correr solo.",
+    "changed_files": "Al verificar cambiaron archivos del repo. El resultado vale.",
     "running": "Corriendo",
     "so_far": "· lleva %{took}",
     "took": "· tardó %{took}"

@@ -111,14 +111,14 @@
 
 ## G1 — Cumplir E3 y E4 si otro agente trabaja en otro repo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: E3, E4
 - **Files**: `src/features/work/checks.rs`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
 - **Do**: Contar solo a quienes trabajan en ese repo, como dice la spec. Si otro agente trabajaba en otra parte, el resultado vale, y al terminar su turno se verifica de nuevo solo si el repo cambió mientras trabajaba (R3).
 - **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; un comando que cambia archivos mientras otro agente trabaja en otro repo muestra su resultado al terminar; lo que un agente cambia en un repo ajeno durante una corrida se verifica cuando termina.
 - **Verify**: `cargo test --test verificaciones agente`
-- **Notes**: 2026-12-28, en el commit que marca esta tarea. Se sigue solo a los agentes de ese repo, a los de todo el workspace y a los que ya lo cambiaron. Si un resultado se tomó mientras el contenido cambiaba y después otro agente resulta haberlo cambiado, se corre una sola vez más; si vuelve a pasar durante esa vuelta, queda sin darse por bueno y no corre solo. Reabierta en la pasada 2: sigue en G8 y G9.
+- **Notes**: 2026-12-29, en el commit que marca esta tarea. Cerrada con G8 y G9: solo el agente del repo o de todo el workspace quita el valor a un resultado; lo que cambia otro se verifica al terminar su turno.
 
 ## G2 — Volver a correr lo que se detuvo
 
@@ -199,14 +199,14 @@
 
 ## G9 — Decidir qué pasa si no se sabe quién cambió el repo
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5, C7 · **Implements**: R3, R4, E3, E4
 - **Files**: `specs/in-progress/verificaciones-agente/spec.md`, `src/features/work/checks.rs`, `src/features/work/check_results.rs`, `locales/es.json`, `locales/en.json`, `tests/verificaciones.rs`, `docs/verificaciones-agente.md`
 - **Do**: Cumplir R3 y E4 como quedaron el 2026-12-29 (decisión del usuario): el resultado se muestra y se verifica otra vez al terminar ese agente. Quitar la segunda vez única y el resultado en duda.
 - **Acceptance**: Spec, guía, código y pruebas dicen lo mismo; la fila no calla un fallo; los avisos de la pantalla no se contradicen.
 - **Verify**: `cargo test --test verificaciones`
-- **Notes**: —
+- **Notes**: 2026-12-29, en el commit que marca esta tarea. Cada resultado recuerda con qué contenido partió y qué turnos se cruzaron. Uno de ellos que termina bien con el repo cambiado pide otra corrida, salvo que haya quedado como al partir. Se quitaron la segunda vez única y el resultado en duda. Un resultado de antes de un cambio ya no muestra además «El resultado vale».
 
 ## G10 — Un agente cortado no quita el resultado de otro
 
@@ -221,14 +221,14 @@
 
 ## G11 — Probar lo que ninguna prueba nota
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5, C7 · **Implements**: R4, E3, E4, E6
 - **Files**: `tests/verificaciones.rs`, `tests/verificaciones/resultados.rs`, `src/services/agent/claude/screen.rs`
 - **Do**: Cubrir al que ya trabajaba cuando parte la corrida, el turno que termina durante ella, la huella más nueva al comparar y la línea de escritura que no se reconoce. Contar como escrita una línea recortada.
 - **Acceptance**: Cada prueba falla al quitar lo que comprueba.
 - **Verify**: `cargo test --test verificaciones && cargo test --lib screen`
-- **Notes**: 2026-12-28. Cubiertos el que ya trabajaba al partir, la huella más nueva al comparar, la línea que no se reconoce y la línea recortada, que cuenta como escrita. Falta el turno que termina durante la corrida, que depende de G9.
+- **Notes**: 2026-12-29, en el commit que marca esta tarea. Cubiertos el que ya trabajaba al partir, el turno que termina durante la corrida, la huella más nueva al comparar, la línea que no se reconoce y la línea recortada, que cuenta como escrita. Cada prueba se comprobó rompiendo lo que cubre.
 
 ---
 

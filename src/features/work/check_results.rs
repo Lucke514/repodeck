@@ -776,8 +776,7 @@ fn about(
     }
     if !checks.is_current(entry.repo) {
         ui.colored_label(colors().warn, t!("checks.stale"));
-    }
-    if checks.report(entry.repo).is_some_and(|it| it.changed_files) {
+    } else if checks.report(entry.repo).is_some_and(|it| it.changed_files) {
         ui.colored_label(colors().warn, t!("checks.changed_files"));
     }
 }

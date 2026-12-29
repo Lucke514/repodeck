@@ -119,6 +119,8 @@ impl Seen {
 
 /// Un turno de un agente: desde que se pone a trabajar hasta que deja de hacerlo.
 struct Turn {
+    /// El número de su mirada inicial: lo distingue de los demás turnos.
+    number: u64,
     agent: u64,
     before: Seen,
     /// Si terminó bien, y lo que había al terminar.
@@ -157,14 +159,14 @@ pub struct Item {
 pub struct Report {
     /// En el orden en que corren.
     pub items: Vec<Item>,
-    /// El comando cambió archivos del repo, sin un agente trabajando ahí.
+    /// Cambiaron archivos del repo mientras corría, sin un agente trabajando ahí.
     pub changed_files: bool,
-    /// Es la segunda vez que corre porque no se sabía si se había probado lo que hay.
-    is_recheck: bool,
-    /// Tampoco la segunda vez se supo: no se da por bueno.
-    is_doubted: bool,
+    /// El contenido con que partió.
+    from: Option<String>,
     /// El contenido para el que vale. Sin saberlo, no se reutiliza.
     print: Option<String>,
+    /// Los turnos, por su número, que seguían abiertos en algún momento mientras corría.
+    crossed: BTreeSet<u64>,
 }
 
 impl Report {
@@ -208,8 +210,8 @@ struct Job {
     report: Report,
     /// Los agentes del repo, o de todo el workspace, que trabajaron durante la corrida.
     workers: BTreeSet<u64>,
-    /// Terminó, mientras corría, un turno que cambió el repo.
-    is_disputed: bool,
+    /// Partió aunque ya hubiera un resultado que valía.
+    is_forced: bool,
     /// Se detuvo: queda hasta que no quede nada corriendo.
     cancelled: bool,
 }
@@ -220,8 +222,6 @@ struct Tracked {
     unverified: bool,
     /// Corre aunque haya un resultado que valga.
     forced: bool,
-    /// Lo que hay pudo no probarse: corre una vez más aunque el último resultado diga cubrirlo.
-    needs_recheck: bool,
     /// El contenido cambió mientras corría y había agentes trabajando: espera a que terminen.
     waits_for: BTreeSet<u64>,
     job: Option<Job>,
@@ -367,7 +367,12 @@ impl Verification {
         match open {
             None if is_busy => {
                 let number = self.next_look();
+                let jobs = self.repos.values_mut().filter_map(|it| it.job.as_mut());
+                for job in jobs {
+                    job.report.crossed.insert(number);
+                }
                 self.turns.push(Turn {
+                    number,
                     agent: id,
                     before: Seen::spawn(ctx, &self.accepted, tools, workspace, number),
                     after: None,
@@ -459,31 +464,36 @@ impl Verification {
             let declared = self.declared.as_ref().ok();
             let checks = declared.and_then(|declared| declared.get(name));
             let tracked = self.repos.entry(name.clone()).or_default();
-            if let Some(job) = &mut tracked.job {
-                job.is_disputed = true;
-            }
             // Si la mirada llegó tarde, vale lo que vio una que partió después.
             let newer = self.known.get(name).filter(|(at, _)| *at > after.number);
             let print = newer.map_or(print.as_deref(), |(_, print)| Some(print));
+            // La corrida con que se cruzó este turno: la que corre o, si no, la del último resultado.
+            let running = tracked
+                .job
+                .as_ref()
+                .filter(|job| !job.cancelled && !matches!(job.step, Step::Preparing(_)));
+            let crossed = running
+                .map(|job| &job.report)
+                .or(tracked.last.as_ref())
+                .filter(|report| report.crossed.contains(&turn.number));
+            let is_from = crossed.map(|report| print.is_some() && report.from.as_deref() == print);
+            // No se sabe si el cambio es suyo: se verifica otra vez.
+            if finished && is_from == Some(false) {
+                (tracked.unverified, tracked.forced) = (true, true);
+                continue;
+            }
+            if let Some(last) = &mut tracked.last
+                && is_from == Some(true)
+                && last.crossed.contains(&turn.number)
+            {
+                // Volvió a lo que había al partir: eso es lo que se probó.
+                last.print.clone_from(&last.from);
+            }
             // Puede haber vuelto a algo que ya se verificó, o haberlo visto otro agente.
-            let covering = tracked
+            tracked.unverified = !tracked
                 .last
-                .as_mut()
-                .filter(|last| checks.is_some_and(|state| last.covers(print, state.checks())));
-            tracked.unverified = match covering {
-                // Un turno cortado no quita lo que ya se sabe de este contenido.
-                Some(_) if !finished => false,
-                // Ese resultado se tomó mientras el contenido cambiaba: se corre una vez más.
-                Some(last) if last.changed_files && !last.is_recheck => {
-                    tracked.needs_recheck = true;
-                    true
-                }
-                Some(last) => {
-                    last.is_doubted |= last.changed_files;
-                    false
-                }
-                None => true,
-            };
+                .as_ref()
+                .is_some_and(|last| checks.is_some_and(|state| last.covers(print, state.checks())));
         }
         // Cortado o cerrado no se verifica solo. Si ya sigue en otra cosa, será al terminarla.
         if finished && !agent.is_working() {
@@ -518,14 +528,14 @@ impl Verification {
             // Sin huella en la mirada, no está clonado.
             let print = look.prints.remove(name)?;
             let tracked = self.repos.get_mut(name)?;
+            let forced = std::mem::take(&mut tracked.forced);
             let last = tracked.last.as_ref();
-            let is_covered = last.is_some_and(|last| last.covers(print.as_deref(), &checks));
-            if is_covered && !tracked.forced && !tracked.needs_recheck {
+            if !forced && last.is_some_and(|last| last.covers(print.as_deref(), &checks)) {
                 tracked.unverified = false;
                 return None;
             }
-            job.report.is_recheck = is_covered && tracked.needs_recheck;
-            job.report.print = print;
+            job.is_forced = forced;
+            job.report.from = print;
             let items = checks.into_iter();
             job.report.items = items.map(|check| Item { check, run: None }).collect();
             job.step = Step::Running;
@@ -553,30 +563,23 @@ impl Verification {
             return Some(job);
         };
         let tracked = self.repos.get_mut(name)?;
-        let known = job.report.print.is_some();
-        let is_same = known && job.report.print == after;
+        let known = job.report.from.is_some();
+        let is_same = known && job.report.from == after;
         if let Some(after) = &after {
             note(&mut self.known, name, *number, after);
         }
-        tracked.unverified = !is_same && !job.workers.is_empty();
-        if tracked.unverified {
+        if !is_same && !job.workers.is_empty() {
+            tracked.unverified = true;
+            tracked.forced |= job.is_forced;
             tracked.waits_for = job.workers;
             enqueue(&mut self.queue, name);
             return None;
         }
+        // Lo pedido mientras corría sigue pendiente.
+        tracked.unverified = tracked.forced;
         tracked.waits_for.clear();
-        (tracked.forced, tracked.needs_recheck) = (false, false);
         job.report.changed_files = !is_same && known && after.is_some();
         job.report.print = after;
-        // Lo que cambió un turno que terminó mientras corría no se sabe si se probó.
-        if job.is_disputed && job.report.changed_files {
-            if job.report.is_recheck {
-                job.report.is_doubted = true;
-            } else {
-                (tracked.unverified, tracked.needs_recheck) = (true, true);
-                enqueue(&mut self.queue, name);
-            }
-        }
         tracked.last = Some(job.report);
         None
     }
@@ -629,8 +632,9 @@ impl Verification {
         let Some(tracked) = self.repos.get(name) else {
             return false;
         };
-        let is_running = tracked.job.as_ref().is_some_and(|job| !job.cancelled);
-        let (was_asked, forced) = (is_queued || is_running, tracked.forced);
+        let running = tracked.job.as_ref().filter(|job| !job.cancelled);
+        let forced = tracked.forced || running.is_some_and(|job| job.is_forced);
+        let was_asked = is_queued || running.is_some();
         self.cancel(name);
         if was_asked && let Some(tracked) = self.repos.get_mut(name) {
             (tracked.unverified, tracked.forced) = (true, forced);
@@ -700,13 +704,18 @@ impl Verification {
         let agents = self.agents.iter();
         let working = agents.filter(|(_, agent)| agent.is_working() && agent.is_in(&name));
         let workers = working.map(|(id, _)| *id).collect();
+        let open = self.turns.iter().filter(|turn| turn.after.is_none());
+        let report = Report {
+            crossed: open.map(|turn| turn.number).collect(),
+            ..Report::default()
+        };
         if let Some(tracked) = self.repos.get_mut(&name) {
             tracked.job = Some(Job {
                 path,
                 step: Step::Preparing(task),
-                report: Report::default(),
+                report,
                 workers,
-                is_disputed: false,
+                is_forced: false,
                 cancelled: false,
             });
         }
@@ -800,10 +809,7 @@ impl Verification {
     pub fn is_current(&self, repo: &str) -> bool {
         let tracked = self.repos.get(repo);
         self.running_report(repo).is_some()
-            || tracked.is_some_and(|it| {
-                let is_doubted = it.last.as_ref().is_some_and(|last| last.is_doubted);
-                !it.unverified && !is_doubted && !self.is_stale(repo, it)
-            })
+            || tracked.is_some_and(|it| !it.unverified && !self.is_stale(repo, it))
     }
 
     /// Lo último que se vio del repo no es lo que se verificó.
