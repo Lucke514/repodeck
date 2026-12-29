@@ -487,6 +487,7 @@ impl Workbench {
             if let Some(parcel) = desk.changes.parcel() {
                 let form = Form::with_comments(desk, parcel);
                 self.dialog = Some(Dialog::New(form));
+                self.readiness.check(ctx, &environment.tools);
             }
             return;
         };

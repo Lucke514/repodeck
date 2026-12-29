@@ -122,6 +122,10 @@ pub struct Session {
     title: String,
     /// El pedido con que se abrió, sin enviar.
     draft: Option<String>,
+    /// El pedido que recibió al abrirse, si su conversación no se lee.
+    opening: Option<String>,
+    /// Ya trabajó en `opening`.
+    has_begun: bool,
     opened: Instant,
 }
 
@@ -146,6 +150,14 @@ impl Session {
             Start::Draft(prompt) => (beginning(prompt), false, Some(prompt.clone())),
             Start::New(prompt) => (beginning(prompt), !prompt.trim().is_empty(), None),
             Start::Resume { title, .. } => (title.clone(), true, None),
+        };
+        let opening = match &start {
+            Start::New(prompt) | Start::Resume { prompt, .. }
+                if provider != Provider::Claude && !prompt.trim().is_empty() =>
+            {
+                Some(prompt.clone())
+            }
+            _ => None,
         };
         let opened = match provider {
             Provider::Claude => {
@@ -181,6 +193,8 @@ impl Session {
             talked,
             title,
             draft,
+            opening,
+            has_begun: false,
             opened: Instant::now(),
         })
     }
@@ -190,6 +204,7 @@ impl Session {
     pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
         let titles = self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
+        self.has_begun |= matches!(self.activity(), Activity::Working | Activity::Done);
         let mut said = None;
         let notices = match &mut self.link {
             Link::Claude(link) => link.hear(&self.terminal),
@@ -287,6 +302,16 @@ impl Session {
     /// Lo que se envió y el agente todavía no recibe.
     pub fn sent(&self) -> impl Iterator<Item = &str> {
         self.dialogue().into_iter().flat_map(claude::Dialogue::sent)
+    }
+
+    /// El pedido que recibió al abrirse, solo de los que no dejan leer su conversación.
+    pub fn opening(&self) -> Option<&str> {
+        self.opening.as_deref()
+    }
+
+    /// Como `opening`, cuando ya se puso a trabajar en él: es lo único que confirma que lo tiene.
+    pub fn begun(&self) -> Option<&str> {
+        self.opening().filter(|_| self.has_begun)
     }
 
     /// El pedido con que se abrió, todavía sin enviar.
