@@ -36,7 +36,8 @@ Cada fila hace lo mismo que su botón en la app, en su workspace. Las que tienen
 
 - **En un repo:** Nuevo agente, Abrir una terminal y Pull. Pull muestra la vista del repo y pide confirmar en los
   mismos casos que [ahí](repo.md). Un repo sin clonar no tiene estas acciones.
-- **En el workspace a la vista:** Nuevo agente, Abrir una terminal, Configurar, Specs y Agregar repo.
+- **En el workspace a la vista:** Nuevo agente, Abrir una terminal, Configurar, Specs, [Cambios](revision-cambios.md) y
+  Agregar repo.
 - **Siempre:** Ajustes y, con algún workspace abierto, Todos los agentes.
 
 En el inicio no hay un workspace a la vista, así que sus acciones no aparecen. Nada de lo que cierra, detiene,

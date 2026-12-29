@@ -90,4 +90,4 @@
 - **Do**: La página, el registro de cambios, las capturas y la prueba de SC1 con Claude Code real, que se corre a mano.
 - **Acceptance**: La documentación coincide con la app, y las capturas con sus tableros.
 - **Verify**: `cargo test --test capturas -- --ignored revision`
-- **Notes**: Hechas las capturas (`tests/capturas/revision.rs`) y escrita la prueba de SC1, sin correr. Falta la documentación.
+- **Notes**: Hechas las capturas (`tests/capturas/revision.rs`) y escrita la prueba de SC1, sin correr. Documentación escrita. Falta correr la prueba con Claude Code real (`tests/claude_real.rs`, `three_comments_in_two_repos_change_the_three_places`).
