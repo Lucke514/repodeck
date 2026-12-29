@@ -13,6 +13,7 @@ use super::dialog::Dialog;
 use super::git_gate::Gate;
 use super::new_agent::Form;
 use super::profile_card::Card;
+use super::tray::Tray;
 use super::{Desk, LastSeen, Parcel, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
@@ -67,6 +68,8 @@ pub struct Workbench {
     pub dialog: Option<Dialog>,
     /// La tarjeta del perfil, si está abierta.
     pub card: Option<Card>,
+    /// La bandeja de los que esperan, si está abierta.
+    pub tray: Option<Tray>,
     /// Lo que espera a saber qué Git hay, en el orden en que se pidió.
     checking: VecDeque<Gate>,
     /// Lo que se ve de un agente en lugar de la lista de todos.
@@ -75,6 +78,9 @@ pub struct Workbench {
     next_to_verify: usize,
     /// Los agentes y repos que la persona vio.
     pub seen: LastSeen,
+    /// El agente de un aviso pulsado, al que todavía no se va. Se olvida si antes la persona va a
+    /// otra parte.
+    pub awaited: Option<u64>,
 }
 
 /// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
@@ -103,7 +109,7 @@ impl Workbench {
     }
 
     /// En qué workspace está la sesión.
-    pub(super) fn desk_of(&self, id: u64) -> Option<usize> {
+    pub fn desk_of(&self, id: u64) -> Option<usize> {
         let mut desks = self.desks.iter();
         desks.position(|desk| desk.session(id).is_some())
     }
@@ -121,6 +127,7 @@ impl Workbench {
             self.desks.len() - 1
         });
         self.screen = Screen::Desk(index);
+        self.awaited = None;
     }
 
     /// Suma una sesión al workspace a la vista, y la muestra.
@@ -132,6 +139,7 @@ impl Workbench {
         desk.error = None;
         self.screen.leave_overview();
         self.next_id += 1;
+        self.awaited = None;
     }
 
     /// Un error donde la persona está mirando.
@@ -241,6 +249,14 @@ impl Workbench {
         let desk = self.front().and_then(|front| self.desks.get(front));
         let shown = desk.and_then(Desk::shown);
         shown.map(|session| session.id).into_iter().collect()
+    }
+
+    /// Los agentes que la persona está viendo, también en sus resultados.
+    pub(super) fn seen_now(&self) -> Vec<u64> {
+        let detail = self.detail.as_ref().filter(|_| self.screen.is_overview());
+        let mut seen = self.visible();
+        seen.extend(detail.map(|detail| detail.id));
+        seen
     }
 
     /// Los agentes y el repo que están a la vista.
@@ -715,6 +731,7 @@ impl Workbench {
 
     /// Lo que se ve a la derecha de la barra lateral.
     pub fn view(&mut self, ctx: &Context, environment: &mut Environment, action: ViewAction) {
+        self.awaited = None;
         match action {
             ViewAction::Configure(section) => {
                 if let Some(desk) = self.desk() {

@@ -10,6 +10,7 @@ mod desk;
 pub mod dialog;
 mod git_gate;
 pub mod new_agent;
+pub mod notices;
 pub mod overview;
 pub mod profile_card;
 pub mod repo;
@@ -21,6 +22,7 @@ mod session;
 pub mod settings;
 pub mod sidebar;
 pub mod tabs;
+pub mod tray;
 mod workbench;
 
 use std::time::Duration;

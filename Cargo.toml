@@ -31,6 +31,17 @@ self_update = { version = "1.4.0", default-features = false, features = ["archiv
 sys-locale = "0.3.2"
 tempfile = "3"
 
+# Las notificaciones del sistema.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19"
+
+# Las tres `objc2` son las que ya trae `rfd`, para usar la de los avisos.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSObject", "NSString"] }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+
 [dev-dependencies]
 egui_kittest = { version = "0.38.1", features = ["wgpu", "eframe"] }
 egui_system_font_provider = "0.38.1"

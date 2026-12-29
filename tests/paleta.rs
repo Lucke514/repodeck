@@ -348,6 +348,7 @@ fn what_is_typed_is_grouped_and_each_action_is_found() {
     open(&mut harness);
     text(&mut harness, "API");
     expect_row(&mut harness, "api. main, limpio, en uno");
+    expect_row(&mut harness, "api. main, limpio, en dos");
     for title in ["Agentes", "Repos", "Acciones"] {
         assert!(has(&harness, title), "{title}");
     }
@@ -678,6 +679,11 @@ fn it_does_not_open_over_another_window_or_in_the_welcome() {
         expect_part(&mut harness, shown);
         shortcut(&mut harness);
         assert!(!is_open(&harness), "{button}");
+        // Ajustes es más alto que la ventana: su «Cancelar» se alcanza desplazando.
+        if button == "Ajustes" {
+            harness.get_by_label("Cancelar").scroll_to_me();
+            harness.run_steps(20);
+        }
         click(&mut harness, "Cancelar");
     }
     // Una pregunta de una pantalla del workspace.

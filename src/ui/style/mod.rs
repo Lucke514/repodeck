@@ -18,7 +18,8 @@ pub use buttons::{
     tab, way, wide, width_of,
 };
 pub use containers::{
-    Row, beside, blank, card, entry, modal, notice, rule, rule_across, top_modal, trailing,
+    Row, beside, blank, card, entry, floating, modal, notice, rule, rule_across, top_modal,
+    trailing, warning_box,
 };
 pub use files::{
     code_block, command, diff_lines, diff_view, draft_view, file_view, markdown, marked_file,

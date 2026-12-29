@@ -1,7 +1,5 @@
 //! Los agentes de todos los workspaces abiertos, agrupados por lo que necesitan.
 
-use std::time::Instant;
-
 use eframe::egui::{
     self, Align, Label, Layout, RichText, TextWrapMode, Ui, WidgetText, accesskit::Role, vec2,
 };
@@ -151,7 +149,7 @@ fn table(ui: &mut Ui, content: impl FnOnce(&mut Ui)) {
         });
 }
 
-fn line(ui: &mut Ui, text: RichText) {
+pub(super) fn line(ui: &mut Ui, text: RichText) {
     ui.add(Label::new(text).wrap_mode(TextWrapMode::Truncate));
 }
 
@@ -193,7 +191,7 @@ fn row(
                 });
                 ui.add_space(8.0);
             }
-            let since = Instant::now().duration_since(session.since).as_secs();
+            let since = session.seconds();
             ui.allocate_ui_with_layout(
                 vec2(SINCE_WIDTH, 40.0),
                 Layout::left_to_right(Align::Center),

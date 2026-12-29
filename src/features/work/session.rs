@@ -168,6 +168,11 @@ impl Session {
         agent.is_some_and(|agent| agent.terminal.is_running() && !agent.is_input_empty())
     }
 
+    /// Cuántos segundos lleva así.
+    pub fn seconds(&self) -> u64 {
+        self.since.elapsed().as_secs()
+    }
+
     pub fn waits(&self) -> bool {
         matches!(self.activity, Activity::Waiting(_))
     }

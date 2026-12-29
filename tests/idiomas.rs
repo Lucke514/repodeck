@@ -18,7 +18,7 @@ use repodeck::services::accepted_rules::AcceptedRules;
 use comun::github::Computer;
 use comun::taller::Setup;
 use comun::{
-    Saved, app, app_with, click, contents, expect, git, has, on_screen, origin, start_agent,
+    Saved, app, app_with, click, contents, expect, git, has, on_screen, origin, start_agent, wait,
 };
 
 const SIZE: [f32; 2] = [1200.0, 760.0];
@@ -233,6 +233,66 @@ fn the_uncommitted_changes_screen_is_translated() {
     expect(&mut harness, "1 unsent comment in ws");
     expect(&mut harness, "If you close, it's lost.");
     expect(&mut harness, "Close and lose it");
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn the_tray_of_waiting_agents_is_translated() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&Saved::with_language("en"), &root);
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    harness.run_steps(3);
+    harness.get_all_by_label("Start").last().unwrap().click();
+    harness.run_steps(3);
+    // Trabaja en todo el workspace: su carpeta es esa.
+    setup.order("ws", "permiso");
+    click(&mut harness, "All agents, 1 agent is waiting for you");
+    for label in ["Waiting for you", "Go, Claude", "View all agents"] {
+        expect(&mut harness, label);
+    }
+    assert_no_spanish(&harness);
+}
+
+#[test]
+fn the_notices_and_their_settings_are_translated() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&Saved::with_language("en"), &root);
+    click(&mut harness, "New agent");
+    expect(&mut harness, "Where it works");
+    harness.run_steps(3);
+    harness.get_all_by_label("Start").last().unwrap().click();
+    harness.run_steps(3);
+    harness.input_mut().focused = false;
+    for (order, body) in [
+        ("permiso", "Needs permission, all of ws"),
+        ("termina", "Finished, all of ws"),
+    ] {
+        setup.order("ws", order);
+        let told = wait(|| {
+            harness.step();
+            let up = setup.computer.notices.up();
+            up.iter().any(|notice| notice.body == body)
+        });
+        assert!(told, "{:?}", setup.computer.notices.up());
+    }
+    harness.input_mut().focused = true;
+    // El ícono del perfil abre Ajustes desde el inicio.
+    click(&mut harness, "RepoDeck");
+    click(&mut harness, "Settings");
+    for label in [
+        "System notifications",
+        "On",
+        "When RepoDeck is in the background.",
+        "When they're waiting for me",
+        "When they finish",
+    ] {
+        expect(&mut harness, label);
+    }
     assert_no_spanish(&harness);
 }
 
