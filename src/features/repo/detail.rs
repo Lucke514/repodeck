@@ -124,8 +124,13 @@ impl RepoView {
         self.pull_asked = false;
     }
 
-    /// Al dibujarse hace lo mismo que su botón «Pull», si el botón se puede usar.
+    /// Cuando lea de nuevo el repo, hace lo mismo que su botón «Pull», si el botón se puede usar.
     pub fn ask_to_pull(&mut self) {
+        // Lo leído antes puede no ser cierto ya. Con algo en marcha el botón no se puede usar.
+        if !self.running.is_running() {
+            self.review = None;
+            self.reading = Task::default();
+        }
         self.pull_asked = true;
     }
 
