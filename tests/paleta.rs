@@ -383,6 +383,34 @@ fn what_is_typed_is_grouped_and_each_action_is_found() {
 }
 
 #[test]
+fn a_workspace_is_found_by_its_name_and_enter_shows_its_tab() {
+    let setup = Setup::new();
+    let mut harness = two_workspaces(&setup);
+    open(&mut harness);
+    assert!(!has(&harness, "Workspaces"), "sin escribir no aparecen");
+    text(&mut harness, "UNO");
+    expect_row(&mut harness, "uno. 1 repo");
+    assert!(has(&harness, "Workspaces"));
+    assert!(!names(&harness).contains(&"dos".to_owned()));
+    press(&mut harness, Key::Escape);
+
+    // Si alguien espera ahí, la fila lo dice.
+    setup.order("api", "pregunta");
+    expect(&mut harness, "uno, 1 agente te espera");
+    open(&mut harness);
+    text(&mut harness, "uno");
+    expect_row(&mut harness, "uno. 1 agente te espera");
+    let at = names(&harness).iter().position(|name| name == "uno");
+    for _ in 0..at.unwrap() {
+        press(&mut harness, Key::ArrowDown);
+    }
+    assert_eq!(chosen(&harness), "uno. 1 agente te espera");
+    press(&mut harness, Key::Enter);
+    assert!(!is_open(&harness));
+    expect(&mut harness, "api, rama main");
+}
+
+#[test]
 fn nothing_that_closes_or_erases_is_offered() {
     let setup = Setup::new();
     let mut harness = two_workspaces(&setup);

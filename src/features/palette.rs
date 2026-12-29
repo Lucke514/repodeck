@@ -1,4 +1,4 @@
-//! La paleta de comandos: con unas letras se llega a un agente o a un repo de los workspaces
+//! La paleta de comandos: con unas letras se llega a un agente, un repo o un workspace de los
 //! abiertos, o se hace una acción común.
 
 use std::path::PathBuf;
@@ -10,6 +10,7 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use crate::core::git::RepoState;
+use crate::core::i18n;
 use crate::core::palette::{self, Entry, Found};
 use crate::features::action::{Action, AgentAction, NavAction, ViewAction};
 use crate::features::panel::Section;
@@ -33,6 +34,7 @@ enum Target {
     Agent(u64),
     /// Lo de un repo lleva la carpeta de su workspace y su nombre.
     Repo(PathBuf, String),
+    Workspace(PathBuf),
     NewAgentIn(PathBuf, String),
     TerminalIn(PathBuf, String),
     PullIn(PathBuf, String),
@@ -74,6 +76,7 @@ enum Group {
     Recent,
     Agents,
     Repos,
+    Workspaces,
     Actions,
 }
 
@@ -84,6 +87,7 @@ impl Group {
             Self::Recent => t!("palette.recent"),
             Self::Agents => t!("work.agents"),
             Self::Repos => t!("sidebar.repos"),
+            Self::Workspaces => t!("palette.workspaces"),
             Self::Actions => t!("palette.actions"),
         }
         .into_owned()
@@ -308,6 +312,7 @@ fn matching(query: &str, shown: &Shown<'_>) -> Vec<Row> {
         rows.extend(agents.map(|session| agent_row(shown, desk, session, Group::Agents)));
         let repos = desk.workspace.repos.iter();
         rows.extend(repos.map(|repo| repo_row(desk, &repo.name, Group::Repos, true)));
+        rows.push(workspace_row(desk));
     }
     rows.extend(general_rows(shown));
     for desk in shown.desks {
@@ -395,6 +400,25 @@ fn repo_row(desk: &Desk, name: &str, group: Group, says_workspace: bool) -> Row 
         shortcut: None,
         repo: name.to_owned(),
         workspace,
+        marks: None,
+    }
+}
+
+fn workspace_row(desk: &Desk) -> Row {
+    let detail = match desk.waiting() {
+        0 => i18n::count("home.repos", desk.workspace.repos.len()),
+        waiting => i18n::count("tabs.waiting", waiting),
+    };
+    Row {
+        target: Target::Workspace(desk.workspace.root.clone()),
+        group: Group::Workspaces,
+        icon: Icon::Folder,
+        name: desk.workspace.name(),
+        detail,
+        shortcut: None,
+        repo: String::new(),
+        // Ya es su nombre: el detalle no lo repite.
+        workspace: String::new(),
         marks: None,
     }
 }
@@ -490,6 +514,7 @@ fn request(target: Target, shown: &Shown<'_>) -> Option<Request> {
         Target::Repo(root, name) => {
             vec![show(at(&root)?.0), view(ViewAction::ShowRepo(name))]
         }
+        Target::Workspace(root) => vec![show(at(&root)?.0)],
         Target::NewAgentIn(root, name) => {
             vec![show(at(&root)?.0), agent(AgentAction::AskNew(Some(name)))]
         }

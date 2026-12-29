@@ -78,6 +78,7 @@ Con un atajo y unas letras se llega a cualquier agente o repo de los workspaces 
 - 2026-12-28 Propuesta: las acciones que interrumpen o borran quedan fuera — because un Enter apurado no debe costar trabajo.
 - 2026-12-28 La paleta lista también los workspaces abiertos, al buscar y solo los que tienen pestaña (respuesta del usuario; cambia R4 y R5).
 - 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
+- 2026-12-29 El usuario aprobó las pantallas nuevas: A4, A5, B4, C3 corregido y C4 a C8, en español e inglés («Aprobar todas»).
 
 ## Open questions
 
