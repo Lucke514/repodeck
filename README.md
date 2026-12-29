@@ -21,6 +21,8 @@ historial; el workspace los ignora en git.
   [Reglas de commits](docs/reglas-commits.md).
 - Corre las pruebas u otros comandos de cada repo cuando un agente termina, después de que los aceptas. Más en
   [Verificaciones de cada repo](docs/verificaciones-agente.md).
+- Avisa con una notificación del sistema cuando un agente te espera o termina y estás en otra app. Más en
+  [Avisos](docs/avisos.md).
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.

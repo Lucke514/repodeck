@@ -50,6 +50,8 @@ nombre, el idioma, la carpeta para los workspaces nuevos y el tema, muestra la c
 nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes. Al cerrar, el teclado vuelve al
 botón de tu foto o de tu perfil.
 
+Ahí también eliges los [avisos del sistema](avisos.md#elegir-qué-se-avisa).
+
 ## Temas
 
 Darcula (de partida), Dracula, Nord, Catppuccin Mocha, Tokyo Night y Catppuccin Latte. El tema rige en la app, en
