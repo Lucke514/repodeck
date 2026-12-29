@@ -39,14 +39,14 @@
 
 ## T4 — Sumar los workspaces
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R4, R5
 - **Files**: `src/features/palette.rs`, `locales/es.json`, `locales/en.json`, `tests/paleta.rs`
 - **Do**: El grupo «Workspaces» al buscar, con el diseño aprobado por el usuario.
 - **Acceptance**: Escribir el nombre de un workspace abierto lo muestra, y Enter va a su pestaña.
 - **Verify**: `cargo test --test paleta`
-- **Notes**: —
+- **Notes**: `src/features/palette.rs`. El inglés se prueba en `tests/idiomas.rs`. Clean-code: none · close calls: none
 
 ## T5 — Documentar y comparar con el diseño
 

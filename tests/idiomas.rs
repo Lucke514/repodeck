@@ -175,6 +175,13 @@ fn nothing_is_left_in_spanish_when_the_app_is_in_english() {
     }
     harness.key_press(Key::Escape);
     harness.run_steps(3);
+    harness.key_press_modifiers(mods, Key::K);
+    harness.run_steps(4);
+    harness.event(egui::Event::Text("ws".to_owned()));
+    expect(&mut harness, "ws. 6 repos");
+    assert_no_spanish(&harness);
+    harness.key_press(Key::Escape);
+    harness.run_steps(3);
 
     // Un agente nuevo, uno que corre y el aviso al cerrar.
     click(&mut harness, "New agent");

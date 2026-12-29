@@ -110,8 +110,10 @@ fn shot(screen: &mut Screen, name: &str, proof: &str) {
     }
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/capturas");
     fs::create_dir_all(&folder).unwrap();
-    // Lo que gira depende del reloj: todas se toman en el mismo instante, al empezar una vuelta.
-    screen.input_mut().time = Some(3600.0);
+    // Lo que gira depende del reloj: todas se toman al empezar una vuelta. El reloj no retrocede,
+    // o una ventana abierta después de la captura anterior saldría sin pintar.
+    let now = screen.ctx.input(|input| input.time);
+    screen.input_mut().time = Some(3600_f64.max(now.ceil() + 1.0));
     screen.step();
     let picture = screen.render().unwrap();
     screen.input_mut().time = None;
