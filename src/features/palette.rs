@@ -362,7 +362,7 @@ fn agent_row(shown: &Shown<'_>, desk: &Desk, session: &Session, group: Group) ->
         .filter(|at| *at < 9);
     let detail = t!(
         "palette.agent",
-        state = session.state(),
+        state = session.named_state(),
         place = session.place(),
         workspace = workspace
     );
