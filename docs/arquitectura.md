@@ -20,8 +20,8 @@ Cada carpeta puede usar las que están a su derecha. `tests/arquitectura.rs` fal
 eframe, `ui`, `features` o `app`; si `services/` o `ui/` usan `features` o `app`, o si `features/` usa
 `app`.
 
-`services::agent::claude`, lo propio de Claude Code, solo se ve dentro de `services/`: desde una pantalla no
-compila. Las pantallas usan la sesión común de `services::agent`. El asistente que redacta borradores de
+`services::agent::claude`, `codex` y `antigravity`, lo propio de cada programa, solo se ven dentro de `services/`:
+desde una pantalla no compila. Las pantallas usan la sesión común de `services::agent`. El asistente que redacta borradores de
 `.claude/` recibe lo que necesita de `services/draft_session.rs`. La excepción es `ClaudeLaunch`, público para
 `tests/claude_real.rs`: la prueba lo prohíbe en `ui/`, `features/` y `app/`.
 
@@ -80,17 +80,42 @@ objetos de Git en una carpeta temporal.
 | La fila, la pantalla de resultados y el envío | `features/work/check_results.rs` |
 | La sección «Verificaciones» y la pregunta para aceptar | `features/panel/checks.rs` |
 
+## Codex y Antigravity
+
+Qué hacen está en [Codex y Antigravity](codex-antigravity.md). Los dos informan su estado por OSC 7501, que lee la
+terminal. Codex pone en el título de la terminal cuál es la conversación. Antigravity lo entrega por una línea de
+estado que RepoDeck le pone solo para esa sesión, con `--settings`.
+
+Esa línea corre `repodeck status <archivo>`, un subcomando interno y sin ventana. Guarda en el archivo solo el
+identificador y el título de la conversación, el modelo, el esfuerzo, el contexto usado y el modo, y pasa la entrada
+completa a la línea de estado de la persona, si tiene una.
+
+A Codex, las variables de las reglas se le definen además con `-c shell_environment_policy.set`.
+
+| Pieza | Dónde |
+| --- | --- |
+| Abrir y retomar cada uno | `services/agent/{codex,antigravity}/` |
+| Modelos, esfuerzos y permisos | `services/agent/options.rs` |
+| Si está instalado y con sesión | `services/agent/readiness.rs` |
+| Lo común de las líneas de estado | `services/agent/status_line.rs` |
+| El modo `repodeck status` (lo despacha `main.rs`) | `services/agent_status.rs` |
+| La recomendación | `core/recommendation.rs` |
+| Las conversaciones guardadas | `services/storage/conversations.rs` |
+| La sección «Agentes» de Ajustes | `features/settings/agents.rs` |
+
 ## Dónde va un agente nuevo
 
-1. Una variante de `Provider` y su nombre, en `core/provider.rs`. El compilador señala los `match` que
-   faltan.
-2. Lo propio de su programa, en `services/agent/<agente>/`, declarado con `pub(super) mod` como el de
-   Claude Code.
+1. Una variante de `Provider`, su nombre y su código de guardado, en `core/provider.rs`. El compilador señala
+   los `match` que faltan. `Provider::ALL` es también el orden de la recomendación.
+2. Lo propio de su programa, en `services/agent/<agente>/`, declarado con `pub(super) mod` como los demás.
 3. Su conexión en `services/agent/mod.rs`, y sus modelos, esfuerzos y permisos en
    `services/agent/options.rs`.
-4. La lectura de sus conversaciones, en `core/transcript/`.
-5. La descripción de cada modelo, en `settings.about` de `locales/`. Si falta, nada avisa al compilar.
-6. Su programa, en `services/tools.rs`: cómo se comprueba, dónde se instala y si entra en `Tool::ALL`.
+4. Cómo saber si hay sesión y cómo iniciarla, en `services/agent/readiness.rs`.
+5. Si se va a mostrar su conversación, la lectura, en `core/transcript/`.
+6. La explicación de sus permisos en `locales/`, y la de cada modelo en `settings.about` si la app la escribe.
+   Si falta, nada avisa al compilar.
+7. Su programa, en `services/tools.rs`: cómo se comprueba, dónde se instala y si entra en `Tool::ALL`.
+8. Sus firmas de commit, en `core/rules/signature.rs`.
 
 ## Dónde va una pantalla nueva
 

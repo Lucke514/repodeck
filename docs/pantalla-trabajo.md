@@ -6,16 +6,17 @@
 ## Qué hace
 
 Trabajas en varios workspaces a la vez, cada uno en su pestaña, con varios agentes en cada uno. Un agente es
-Claude Code sin modificar, en una terminal y con tu cuenta. RepoDeck muestra lo conversado y cuál te espera, y
-deja cambiar los ajustes de uno sin tocar los demás.
+Claude Code, [Codex o Antigravity](codex-antigravity.md) sin modificar, en una terminal y con tu cuenta. RepoDeck
+muestra cuál te espera y deja cambiar los ajustes de uno sin tocar los demás. De Claude Code muestra además lo
+conversado.
 
 ## Cómo se usa
 
 ### Workspaces y agentes
 
 - **Abrir otro workspace** (`+`) suma una pestaña. El número de una pestaña dice cuántos agentes te esperan.
-- **Nuevo agente** pide qué hacer (puede quedar vacío), dónde (un repo o todo el workspace), modelo, esfuerzo y
-  permisos.
+- **Nuevo agente** pide qué hacer (puede quedar vacío), dónde (un repo o todo el workspace), qué agente, modelo,
+  esfuerzo y permisos. Llega con [un agente recomendado](codex-antigravity.md#elegir-un-agente).
 - La barra lateral lista los agentes, con su estado: te espera (por un permiso, una pregunta o para iniciar sesión),
   trabajando, listo, se cortó o sin actividad. Las terminales y `repos.sh` también están en la lista.
 - El ícono de terminal junto a **Agentes** abre una en la raíz del workspace.
@@ -24,8 +25,9 @@ deja cambiar los ajustes de uno sin tocar los demás.
 
 ### Un agente
 
-El encabezado muestra el modelo, el esfuerzo, los permisos y el contexto usado, según lo que informa Claude
-Code. «De siempre» significa que no lo elegiste y Claude Code todavía no lo dice.
+El encabezado muestra el modelo, el esfuerzo, los permisos y el contexto usado, según lo que informa el agente.
+«De siempre» significa que no lo elegiste y el agente no lo dice. Lo que sigue describe un agente de Claude Code;
+de los otros está en [Qué ves de cada uno](codex-antigravity.md#qué-ves-de-cada-uno).
 
 - **Conversación** o **Terminal:** son dos vistas del mismo agente. Cambia entre ellas cuando quieras.
 - **Cambiar los ajustes:** pulsa cualquiera de los tres. Valen solo para ese agente. La sesión se cierra y se
@@ -69,7 +71,7 @@ Con [verificaciones](verificaciones-agente.md), la fila de un agente también di
 ### Retomar una conversación
 
 Un workspace sin nada elegido ofrece las tres últimas conversaciones. Puedes retomarlas o quitarlas de la
-lista; quitarlas no las borra de Claude Code.
+lista; quitarlas no las borra del agente. Cada una [se retoma con su agente](codex-antigravity.md#retomar).
 
 ### Tu perfil
 
@@ -105,12 +107,13 @@ RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
 
 La conversación se lee del archivo que Claude Code guarda en tu computador (en `~/.claude/projects`).
 
-Tus ajustes de Claude Code y los del workspace no cambian.
+Tus ajustes de Claude Code y los del workspace no cambian. Lo que reciben los otros agentes está en
+[Codex y Antigravity](codex-antigravity.md).
 
 ## Qué queda guardado
 
-De cada conversación, en los datos de la app en tu computador: identificador, título, workspace, carpeta, rama
-y fecha. Se guardan hasta 500. Si Claude Code no le puso título, es el comienzo de tu primer pedido.
+De cada conversación, en los datos de la app en tu computador: agente, identificador, título, workspace, carpeta,
+rama y fecha. Se guardan hasta 500. Si el agente no le puso título, es el comienzo de tu primer pedido.
 RepoDeck no guarda lo conversado.
 
 ## Lo que conviene saber

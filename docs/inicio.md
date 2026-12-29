@@ -3,7 +3,8 @@
 ## La primera vez
 
 La bienvenida reúne en una pantalla la cuenta de GitHub, tu nombre, el idioma, la carpeta para tus workspaces, el
-[tema](#temas) y los programas que hacen falta. «Empezar» crea la carpeta, que parte en `~/workspaces`, y la
+[tema](#temas) y los programas que hacen falta: Git, GitHub CLI y al menos un agente (Claude Code,
+[Codex o Antigravity](codex-antigravity.md)). «Empezar» crea la carpeta, que parte en `~/workspaces`, y la
 bienvenida no vuelve a aparecer. Si la carpeta es un archivo, no es una ruta completa o no se puede escribir en
 ella, lo dice y no sigue hasta que elijas otra.
 
@@ -46,8 +47,8 @@ lugar (o a la anterior, si era la última); sin tarjetas, a la primera manera de
 ## Ajustes
 
 Se abre con tu foto, arriba en el inicio, o desde la tarjeta de tu perfil al pie de la barra lateral. Cambia tu
-nombre, el idioma, la carpeta para los workspaces nuevos y el tema, muestra la cuenta de GitHub y busca versiones
-nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes. Al cerrar, el teclado vuelve al
+nombre, el idioma, la carpeta para los workspaces nuevos y el tema, muestra la cuenta de GitHub y el
+[estado de cada agente](codex-antigravity.md#comprobar-e-iniciar-sesión), y busca versiones nuevas. El idioma y el tema se ven al elegirlos; **Cancelar** deja todo como antes. Al cerrar, el teclado vuelve al
 botón de tu foto o de tu perfil.
 
 ## Temas
@@ -64,5 +65,5 @@ workspaces recientes con su fecha, las conversaciones para retomar, qué scripts
 [verificaciones](verificaciones-agente.md) aceptaste.
 
 **Borrar mis datos de este computador**, en Ajustes, borra todo eso y vuelve a la bienvenida. No toca tus
-workspaces ni sus repos, las conversaciones que guarda Claude Code ni la sesión de `gh`. Si hay agentes trabajando,
+workspaces ni sus repos, las conversaciones que guardan tus agentes ni la sesión de `gh`. Si hay agentes trabajando,
 pregunta antes; si algo no se pudo borrar, lo dice.
