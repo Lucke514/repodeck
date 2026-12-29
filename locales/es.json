@@ -1407,7 +1407,11 @@
     "open": "Abrir",
     "body": "%{what}, %{repo} en %{workspace}",
     "body_whole": "%{what}, en todo %{workspace}",
-    "verified": "Terminó, verificado"
+    "verified": "Terminó, verificado",
+    "denied": "macOS no permite los avisos de RepoDeck.",
+    "denied_how": "Para permitirlos, abre Configuración del Sistema, Notificaciones, RepoDeck y activa «Permitir notificaciones».",
+    "missing": "Este escritorio no tiene un servicio de notificaciones.",
+    "missing_how": "Para recibirlos, instala o activa uno. La bandeja y los números de las pestañas siguen funcionando."
   },
   "number": {
     "thousands": ".",

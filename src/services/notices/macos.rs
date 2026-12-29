@@ -105,27 +105,18 @@ impl Center {
     /// Se crea en el hilo principal, al armar la app, para que un clic no llegue sin delegado.
     pub fn current() -> Self {
         let inbox = Inbox::default();
-        // Sin paquete, `currentNotificationCenter` aborta el proceso.
+        // Sin paquete, `currentNotificationCenter` aborta el proceso. Ahí `support` queda sin saberse:
+        // no hay permiso que la persona pueda dar.
         if NSBundle::mainBundle().bundleIdentifier().is_none() {
-            inbox.set(Support::Missing);
             return Self { inbox, ready: None };
         }
         let center = UNUserNotificationCenter::currentNotificationCenter();
         let delegate = Delegate::new(inbox.clone());
         center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
-        let letters = inbox.clone();
-        let read = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
-            // SAFETY: el sistema entrega un objeto válido mientras dura el bloque.
-            let status = unsafe { settings.as_ref() }.authorizationStatus();
-            if status == UNAuthorizationStatus::Denied {
-                letters.set(Support::Denied);
-            } else if status != UNAuthorizationStatus::NotDetermined {
-                letters.set(Support::Ready);
-            }
-        });
-        center.getNotificationSettingsWithCompletionHandler(&read);
         let ready = Some(Ready { center, delegate });
-        Self { inbox, ready }
+        let mut this = Self { inbox, ready };
+        this.recheck();
+        this
     }
 }
 
@@ -184,6 +175,23 @@ impl Notifications for Center {
                 UNAuthorizationOptions::Alert,
                 &answered,
             );
+    }
+
+    fn recheck(&mut self) {
+        let Some(ready) = &self.ready else { return };
+        let letters = self.inbox.clone();
+        let read = RcBlock::new(move |settings: NonNull<UNNotificationSettings>| {
+            // SAFETY: el sistema entrega un objeto válido mientras dura el bloque.
+            let status = unsafe { settings.as_ref() }.authorizationStatus();
+            letters.set(match status {
+                UNAuthorizationStatus::Denied => Support::Denied,
+                UNAuthorizationStatus::NotDetermined => Support::Unknown,
+                _ => Support::Ready,
+            });
+        });
+        ready
+            .center
+            .getNotificationSettingsWithCompletionHandler(&read);
     }
 
     fn clicked(&mut self) -> Option<Click> {

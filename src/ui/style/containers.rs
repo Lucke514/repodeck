@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 
 use super::buttons::HEIGHT;
-use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong};
+use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong, warning_icon};
 use crate::ui::theme::colors;
 
 /// Una ventana sobre la app, del ancho pedido o lo que quepa.
@@ -98,11 +98,7 @@ pub fn notice(
     detail: impl Into<String>,
     buttons: &[&str],
 ) -> Option<usize> {
-    Frame::new()
-        .fill(colors().card)
-        .stroke(Stroke::new(1.0, color))
-        .corner_radius(RADIUS)
-        .inner_margin(Margin::symmetric(14, 10))
+    notice_frame(color)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(strong(title));
@@ -128,6 +124,30 @@ pub fn notice(
             pressed
         })
         .inner
+}
+
+/// El aviso de algo que anda mal, con su ícono y sin botones.
+pub fn warning_box(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>) {
+    notice_frame(colors().warn).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            warning_icon(ui);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(strong(title));
+                ui.label(detail.into());
+            });
+        });
+    });
+}
+
+fn notice_frame(color: Color32) -> Frame {
+    Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(14, 10))
 }
 
 /// Una fila que se llena desde la derecha, como los botones al pie de una ventana.

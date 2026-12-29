@@ -12,6 +12,9 @@ struct Record {
     /// Los que siguen a la vista, por agente.
     up: BTreeMap<u64, Notice>,
     asked: usize,
+    rechecked: usize,
+    /// Sin elegir, los permite.
+    support: Option<Support>,
     clicks: VecDeque<Click>,
     window: Option<Context>,
 }
@@ -36,6 +39,20 @@ impl Recorder {
     /// Cuántas veces se pidió el permiso.
     pub fn asked(&self) -> usize {
         self.record().asked
+    }
+
+    /// Cuántas veces se volvió a preguntar si el sistema los permite.
+    pub fn rechecked(&self) -> usize {
+        self.record().rechecked
+    }
+
+    /// Como si el sistema cambiara su respuesta.
+    pub fn set_support(&self, support: Support) {
+        let mut record = self.record();
+        record.support = Some(support);
+        if let Some(window) = &record.window {
+            window.request_repaint();
+        }
     }
 
     /// Como si la persona pulsara un aviso.
@@ -71,11 +88,15 @@ impl Notifications for Recorder {
         self.record().asked += 1;
     }
 
+    fn recheck(&mut self) {
+        self.record().rechecked += 1;
+    }
+
     fn clicked(&mut self) -> Option<Click> {
         self.record().clicks.pop_front()
     }
 
     fn support(&self) -> Support {
-        Support::Ready
+        self.record().support.unwrap_or(Support::Ready)
     }
 }

@@ -50,14 +50,14 @@
 
 ## T5 — Los avisos en Ajustes
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R7, R8, E1, E2
 - **Files**: `src/features/settings/notices.rs`, `src/features/settings.rs`, `src/core/preferences.rs`, `src/services/storage/preferences.rs`, `tests/ajustes.rs`
 - **Do**: La sección de A3 y A4.
 - **Acceptance**: Lo elegido rige al guardar, sobrevive al cierre y se borra con los datos.
 - **Verify**: `cargo test --test ajustes --test avisos --test temas`
-- **Notes**: Hecha la sección de A3, que cumple el criterio. Falta A4 (E1 y E2), que no está aprobado.
+- **Notes**: La sección de A3 y el recuadro de A4, con `support()`: se vuelve a leer al abrir Ajustes y al volver a la ventana. Sin paquete, macOS queda en `Unknown`. Las pruebas, en `tests/ajustes.rs`.
 
 ## T6 — Documentar y comparar con el diseño
 

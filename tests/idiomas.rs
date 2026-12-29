@@ -246,8 +246,8 @@ fn the_notices_and_their_settings_are_translated() {
     for label in [
         "System notifications",
         "On",
-        "While RepoDeck is in the background.",
-        "When agents wait for me",
+        "When RepoDeck is in the background.",
+        "When they're waiting for me",
         "When they finish",
     ] {
         expect(&mut harness, label);

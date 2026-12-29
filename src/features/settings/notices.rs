@@ -4,10 +4,11 @@ use eframe::egui::{Align, FontId, Frame, Layout, Margin, Stroke, Ui, text::Layou
 use rust_i18n::t;
 
 use crate::core::preferences::Preferences;
+use crate::services::notices::Support;
 use crate::ui::style;
 use crate::ui::theme::colors;
 
-pub(super) fn show(ui: &mut Ui, preferences: &mut Preferences) {
+pub(super) fn show(ui: &mut Ui, preferences: &mut Preferences, support: Support) {
     let mut waiting = preferences.notices_waiting();
     let mut ended = preferences.notices_ended();
     let before = (waiting, ended);
@@ -38,6 +39,15 @@ pub(super) fn show(ui: &mut Ui, preferences: &mut Preferences) {
                 });
             });
             ui.label(t!("notices.when"));
+            // Cada sistema informa lo suyo: macOS que no los permite, Linux que no hay servicio.
+            let problem = match support {
+                Support::Denied => Some((t!("notices.denied"), t!("notices.denied_how"))),
+                Support::Missing => Some((t!("notices.missing"), t!("notices.missing_how"))),
+                Support::Unknown | Support::Ready | Support::NoClicks => None,
+            };
+            if let Some((title, how)) = problem.filter(|_| waiting || ended) {
+                style::warning_box(ui, title, how);
+            }
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 24.0;
                 for (on, text) in [
