@@ -53,7 +53,8 @@ Cada cambio se dibuja y se aprueba antes de programarlo.
 - Aspecto: espacios, tipografía, estados vacíos e iconos.
 - Programada, todavía sin publicar: la [paleta de comandos](paleta.md), para ir a un agente, repo o workspace y
   hacer acciones comunes.
-- Revisar los cambios sin commit de todos los repos y comentarlos al agente.
+- Programada, todavía sin publicar: la [revisión de los cambios sin commit](revision-cambios.md) de todos los
+  repos, con comentarios al agente.
 - Programado, todavía sin publicar: los [avisos](avisos.md), con notificaciones del sistema y una bandeja con los
   agentes que te esperan. Falta probarlos en un Mac.
 

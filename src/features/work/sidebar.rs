@@ -2,7 +2,7 @@
 
 use eframe::egui::{
     self, Align, Color32, FontId, Frame, Layout, Margin, Painter, Rect, Response, RichText, Sense,
-    TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
+    Stroke, StrokeKind, TextWrapMode, Ui, Vec2, WidgetInfo, accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
@@ -63,6 +63,23 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, footer: Footer<'_>, actions: &mut Vec<
     let document = |painter: &Painter, rect| Icon::Document.paint(painter, rect, colors().text);
     if menu_row(ui, document, &title, colors().strong, &doing, on).clicked() {
         actions.push(Action::View(ViewAction::ShowSpecs));
+    }
+    let on = matches!(desk.view, View::Changes);
+    let count = desk.uncommitted_files();
+    let note = match count {
+        0 => String::new(),
+        count => i18n::count("repo.files", count),
+    };
+    let title = t!("review.nav");
+    let mark = |painter: &Painter, rect| Icon::Changes.paint_state(painter, rect);
+    let changes = menu_row(ui, mark, &title, colors().strong, &note, on);
+    if on {
+        let line = Stroke::new(1.0, colors().accent);
+        ui.painter()
+            .rect_stroke(changes.rect, 6.0, line, StrokeKind::Inside);
+    }
+    if changes.clicked() {
+        actions.push(Action::View(ViewAction::ShowChanges));
     }
     if desk.rules_changed {
         let title = t!("sidebar.rules_changed");
@@ -320,7 +337,7 @@ fn repos(ui: &mut Ui, desk: &mut Desk, actions: &mut Vec<Action>) {
 }
 
 /// Una fila que lleva a otra parte, con una nota a la derecha si hay algo que contar.
-fn menu_row(
+pub(super) fn menu_row(
     ui: &mut Ui,
     mark: impl FnOnce(&Painter, Rect),
     text: &str,

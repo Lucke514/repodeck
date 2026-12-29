@@ -10,12 +10,11 @@ use eframe::egui::{
 use rust_i18n::t;
 
 use super::checks::{Item, Summary, Verification};
-use super::{Desk, Session, broken_commits, sidebar};
+use super::{Desk, Hold, Session, broken_commits, sidebar};
 use crate::core::checks::{self, Ending, Failure};
 use crate::core::dates;
 use crate::features::action::{Action, ChecksAction, NavAction};
 use crate::services::accepted_checks::State;
-use crate::services::agent::{Activity, Session as Agent};
 use crate::services::check_run::{CheckRun, End};
 use crate::ui::icons::Icon;
 use crate::ui::style;
@@ -33,15 +32,9 @@ pub struct Mark {
     pub color: Color32,
 }
 
-/// Con el agente trabajando o esperando, sus resultados todavía no dicen nada de él.
-fn is_working(session: &Session) -> bool {
-    let reopening = session.agent().is_some_and(Agent::is_reopening);
-    matches!(session.reported(), Activity::Working | Activity::Waiting(_)) || reopening
-}
-
 pub fn mark(checks: &Verification, session: &Session) -> Option<Mark> {
     session.agent()?;
-    if is_working(session) {
+    if session.is_working() {
         return None;
     }
     let summary = checks.summary(session.id);
@@ -98,7 +91,7 @@ pub fn row_note(checks: &Verification, session: &Session, long: bool) -> Option<
 /// Si hay resultados que ver, o algo que verificar.
 pub fn has_results(checks: &Verification, session: &Session) -> bool {
     session.agent().is_some()
-        && !is_working(session)
+        && !session.is_working()
         && checks.repos_of(session.id).next().is_some()
 }
 
@@ -292,8 +285,7 @@ fn send_blocked(
     is_sent: bool,
 ) -> Option<String> {
     let agent = session.agent()?;
-    let is_running = agent.terminal.is_running();
-    let is_asking = agent.ask().is_some() || agent.demand().is_some();
+    let hold = session.hold();
     let verifying = entries.iter().any(|entry| checks.is_coming(entry.repo));
     // El mensaje solo se arma si hay algo enviado con que compararlo.
     let was_sent = || {
@@ -303,15 +295,15 @@ fn send_blocked(
             sent.any(|sent| sent == message.trim())
         }
     };
-    let text = if matches!(session.reported(), Activity::Waiting(_)) || is_asking {
+    let text = if hold == Some(Hold::Waiting) {
         t!("checks.send.waiting")
-    } else if is_working(session) {
+    } else if hold == Some(Hold::Working) {
         t!("checks.send.working")
     } else if is_sent || was_sent() {
         t!("checks.send.sent")
-    } else if is_running && session.reported() == Activity::Open {
+    } else if hold == Some(Hold::Unknown) {
         t!("checks.send.unknown")
-    } else if agent.is_forgotten() {
+    } else if hold == Some(Hold::Forgotten) {
         t!("agent.forgotten")
     } else if verifying {
         t!("checks.send.verifying")
@@ -319,7 +311,7 @@ fn send_blocked(
         t!("checks.send.looking")
     } else if current_failures(checks, entries).is_empty() {
         t!("checks.send.stale")
-    } else if is_running && !agent.is_input_empty() {
+    } else if session.would_erase() {
         t!("checks.send.typed")
     } else {
         return None;
@@ -335,7 +327,7 @@ fn verify_blocked(
 ) -> Option<String> {
     let accepted =
         |entry: &Entry<'_>| matches!(checks.declared(entry.repo), Some(State::Accepted(_)));
-    let text = if is_working(session) {
+    let text = if session.is_working() {
         t!("checks.verify.working")
     } else if entries.iter().any(|entry| checks.is_coming(entry.repo)) {
         t!("checks.verify.verifying")
@@ -631,7 +623,7 @@ fn header(
         None => {}
     }
     // Con el agente trabajando, los dos se apagan por lo mismo.
-    let is_said = verifying || (is_working(session) && send.is_some());
+    let is_said = verifying || (session.is_working() && send.is_some());
     if let Some(Some(why)) = verify
         && !is_said
     {

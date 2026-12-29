@@ -21,7 +21,7 @@ use crate::ui::style;
 use crate::ui::theme::colors;
 
 mod branches;
-mod changes;
+pub(crate) mod changes;
 mod header;
 mod history;
 mod notices;
@@ -380,6 +380,6 @@ fn confirm_undo(ctx: &Context, view: &mut RepoView, host: &Host<'_>) {
 }
 
 /// La ruta de un archivo del repo, como se muestra.
-fn shown_path(path: &Path) -> String {
+pub(crate) fn shown_path(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
