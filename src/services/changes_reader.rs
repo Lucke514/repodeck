@@ -1,6 +1,6 @@
-//! Lee los cambios sin commit de cada repo de un workspace, sin frenar la ventana.
+//! Lee y cuenta los cambios sin commit de cada repo de un workspace, sin frenar la ventana.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -31,12 +31,18 @@ struct Answer {
     ticket: u64,
     repo: String,
     read: Read,
+    /// Cuándo se empezó a leer.
+    at: Instant,
 }
 
 #[derive(Default)]
 struct Repo {
     /// Lo último que se supo. Mientras se vuelve a leer, queda lo anterior.
     read: Option<Read>,
+    /// Por qué falló la última vez, si lo anterior se había leído bien.
+    failure: Option<Failure>,
+    /// De cuándo es lo leído.
+    read_at: Option<Instant>,
     /// Cambia cada vez que lo leído es distinto.
     version: u64,
     /// El número del pedido que todavía no responde.
@@ -103,9 +109,19 @@ impl ChangesReader {
         }
         state.pending = None;
         state.answered_at = Some(Instant::now());
-        if state.read.as_ref() != Some(&answer.read) {
-            state.read = Some(answer.read);
-            state.version += 1;
+        match answer.read {
+            // Un fallo de paso no borra lo que se estaba viendo.
+            Err(failure) if matches!(state.read, Some(Ok(Some(_)))) => {
+                state.failure = Some(failure);
+            }
+            read => {
+                state.failure = None;
+                state.read_at = Some(answer.at);
+                if state.read.as_ref() != Some(&read) {
+                    state.read = Some(read);
+                    state.version += 1;
+                }
+            }
         }
         Some(answer.repo)
     }
@@ -117,6 +133,23 @@ impl ChangesReader {
 
     pub fn read(&self, repo: &str) -> Option<&Read> {
         self.repos.get(repo)?.read.as_ref()
+    }
+
+    /// Por qué no se pudo leer la última vez.
+    pub fn failure(&self, repo: &str) -> Option<&Failure> {
+        let state = self.repos.get(repo)?;
+        let first = state.read.as_ref().and_then(|read| read.as_ref().err());
+        state.failure.as_ref().or(first)
+    }
+
+    /// Cuántos archivos tienen cambios según lo último leído bien, y de cuándo es.
+    pub fn count(&self, repo: &str) -> Option<(usize, Instant)> {
+        let state = self.repos.get(repo)?;
+        let files = match state.read.as_ref()? {
+            Ok(files) => files.as_ref().map_or(0, |files| files.review.files.len()),
+            Err(_) => return None,
+        };
+        Some((files, state.read_at?))
     }
 
     pub fn version(&self, repo: &str) -> u64 {
@@ -131,12 +164,87 @@ fn work(job: Job) -> (Answer, Vec<Job>) {
         path,
         wanted,
     } = job;
+    let at = Instant::now();
     let read = if path.join(".git").exists() {
         review::read_files(&path, &wanted, LIMIT).map(Some)
     } else {
         Ok(None)
     };
-    (Answer { ticket, repo, read }, Vec::new())
+    let answer = Answer {
+        ticket,
+        repo,
+        read,
+        at,
+    };
+    (answer, Vec::new())
+}
+
+/// El último número de archivos sin commit que se supo de cada repo.
+#[derive(Default)]
+pub struct Tally(HashMap<String, (usize, Instant)>);
+
+impl Tally {
+    /// Anota lo contado en `at`, salvo que ya haya algo más reciente. Lo que no se pudo contar no
+    /// borra lo anterior.
+    pub fn keep(&mut self, repo: &str, files: Option<usize>, at: Instant) {
+        let is_old = self.0.get(repo).is_some_and(|(_, known)| *known > at);
+        if let Some(files) = files.filter(|_| !is_old) {
+            self.0.insert(repo.to_owned(), (files, at));
+        }
+    }
+
+    pub fn total<'a>(&self, repos: impl Iterator<Item = &'a str>) -> usize {
+        repos
+            .filter_map(|repo| self.0.get(repo))
+            .map(|(files, _)| files)
+            .sum()
+    }
+}
+
+/// Lo que se contó de un repo.
+pub struct Counted {
+    pub repo: String,
+    /// Nada, si Git falló o no respondió.
+    pub files: Option<usize>,
+    pub at: Instant,
+}
+
+/// Cuenta los archivos de varios repos a la vez, sin que nada lo espere.
+pub struct Counter {
+    pool: Pool<(String, PathBuf), Counted>,
+    pending: HashSet<String>,
+}
+
+impl Default for Counter {
+    fn default() -> Self {
+        Self {
+            pool: Pool::new(AT_ONCE, count),
+            pending: HashSet::new(),
+        }
+    }
+}
+
+impl Counter {
+    /// Pide contar un repo, salvo que todavía no responda.
+    pub fn ask(&mut self, ctx: &Context, repo: &str, path: PathBuf) {
+        if self.pending.insert(repo.to_owned()) {
+            self.pool.push(ctx, (repo.to_owned(), path));
+        }
+    }
+
+    pub fn poll(&mut self) -> Vec<Counted> {
+        let counted: Vec<_> = self.pool.answers().collect();
+        for one in &counted {
+            self.pending.remove(&one.repo);
+        }
+        counted
+    }
+}
+
+fn count((repo, path): (String, PathBuf)) -> (Counted, Vec<(String, PathBuf)>) {
+    let at = Instant::now();
+    let files = review::count(&path, LIMIT).ok();
+    (Counted { repo, files, at }, Vec::new())
 }
 
 #[cfg(test)]
@@ -210,6 +318,68 @@ mod tests {
     }
 
     #[test]
+    fn a_passing_failure_keeps_what_was_read_and_says_why() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = dir.path().join("api");
+        repo(&api);
+        let mut reader = ChangesReader::default();
+        let ctx = Context::default();
+        reader.ask(&ctx, "api", api.clone(), vec!["a.txt".into()]);
+        wait(&mut reader, 1);
+        let (before, version) = (files(&reader, "api").clone(), reader.version("api"));
+        assert_eq!(reader.count("api").map(|it| it.0), Some(2));
+
+        fs::write(api.join(".git/index"), "basura").unwrap();
+        reader.ask(&ctx, "api", api.clone(), vec!["b.txt".into()]);
+        wait(&mut reader, 1);
+        assert_eq!(files(&reader, "api"), &before);
+        assert_eq!(reader.version("api"), version);
+        assert!(matches!(reader.failure("api"), Some(Failure::Git(_))));
+
+        fs::remove_file(api.join(".git/index")).unwrap();
+        reader.ask(&ctx, "api", api, vec!["a.txt".into(), "b.txt".into()]);
+        wait(&mut reader, 1);
+        assert_eq!(reader.failure("api"), None);
+        assert_eq!(files(&reader, "api").contents.len(), 2);
+    }
+
+    #[test]
+    fn the_total_keeps_the_latest_known_count_of_each_repo() {
+        let mut tally = Tally::default();
+        let early = Instant::now();
+        let late = early + Duration::from_secs(1);
+        let total = |tally: &Tally| tally.total(["api", "web"].into_iter());
+        tally.keep("api", Some(2), late);
+        tally.keep("web", Some(3), early);
+        // Lo que no se pudo contar y lo que llega atrasado no cambian nada.
+        tally.keep("web", None, late);
+        tally.keep("api", Some(9), early);
+        assert_eq!(total(&tally), 5);
+        tally.keep("web", Some(0), late);
+        assert_eq!(total(&tally), 2);
+    }
+
+    #[test]
+    fn a_repo_that_cannot_be_counted_answers_without_a_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let api = dir.path().join("api");
+        repo(&api);
+        fs::write(api.join(".git/index"), "basura").unwrap();
+        let mut counter = Counter::default();
+        counter.ask(&Context::default(), "api", api.clone());
+        counter.ask(&Context::default(), "api", api);
+        let start = Instant::now();
+        let mut counted = Vec::new();
+        while counted.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(20), "no respondió");
+            std::thread::sleep(Duration::from_millis(10));
+            counted = counter.poll();
+        }
+        assert_eq!(counted.len(), 1);
+        assert_eq!(counted[0].files, None);
+    }
+
+    #[test]
     fn a_repo_that_has_not_answered_is_not_asked_again_and_a_late_answer_is_dropped() {
         let mut reader = ChangesReader::default();
         let ctx = Context::default();
@@ -223,6 +393,7 @@ mod tests {
             ticket: 1,
             repo: "api".to_owned(),
             read,
+            at: Instant::now(),
         };
         // Se suelta y se vuelve a pedir: lo que responda el primer pedido ya no entra.
         reader.retain(|_| false);

@@ -113,7 +113,7 @@ pub struct Unmerged {
     pub theirs: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Row {
     /// Comienza un trozo, desde esta línea.
     From(usize),
