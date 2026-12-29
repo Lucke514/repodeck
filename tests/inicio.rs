@@ -375,7 +375,7 @@ fn agentes_los_cinco_estados_se_leen_en_los_dos_idiomas() {
             "Cómo instalarlo: Codex",
             "Iniciar sesión: Antigravity",
             "Volver a revisar: Antigravity",
-            "Cómo actualizarlo: Codex",
+            "Actualizar: Codex",
         ],
         [
             "en",
@@ -388,7 +388,7 @@ fn agentes_los_cinco_estados_se_leen_en_los_dos_idiomas() {
             "How to install: Codex",
             "Sign in: Antigravity",
             "Check again: Antigravity",
-            "How to update: Codex",
+            "Update: Codex",
         ],
     ];
     for [

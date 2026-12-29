@@ -30,7 +30,7 @@ pub use inputs::{
 };
 pub use marks::{
     avatar, caution_icon, check, check_icon, counter, dot, error_icon, field_name, focus_ring,
-    name, scroll_keys, waiting, warning, warning_icon, working_icon,
+    name, named_for, quiet_check_icon, scroll_keys, waiting, warning, warning_icon, working_icon,
 };
 pub use text::{brief, code, heading, line, marked, message, strong, text_width, title, warned};
 

@@ -10,7 +10,6 @@ use crate::core::provider::Provider;
 use crate::features::action::{Action, AgentAction, Closing, NavAction};
 use crate::services::agent::readiness::{Readiness, Statuses, dotted};
 use crate::services::agent::{Activity, Catalogs, Session as AgentSession};
-use crate::services::tools::Tool;
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -123,7 +122,7 @@ fn header(
         if let super::Work::Agent(agent) = &session.work {
             facts(ui, (id, agent), catalogs, chat, look.is_half, actions);
             if activity == Activity::Open && agent.terminal.is_running() {
-                old_version(ui, agent, look.readiness);
+                old_version(ui, agent, look.readiness, actions);
             }
         }
     });
@@ -326,7 +325,7 @@ fn notes(ui: &mut Ui, id: u64, agent: &AgentSession, actions: &mut Vec<Action>) 
 }
 
 /// Una versión antigua no informa su estado: se dice cuál hace falta.
-fn old_version(ui: &mut Ui, agent: &AgentSession, readiness: &Statuses) {
+fn old_version(ui: &mut Ui, agent: &AgentSession, readiness: &Statuses, actions: &mut Vec<Action>) {
     let provider = agent.provider();
     let Some(Readiness::Outdated { found, needed }) = readiness.of(provider) else {
         return;
@@ -338,16 +337,17 @@ fn old_version(ui: &mut Ui, agent: &AgentSession, readiness: &Statuses) {
         found = found,
         needed = needed
     );
-    let update = t!("readiness.update");
+    let update = t!("agent_update.update");
     let room = style::width_of(ui, &[&update]);
     let content = |ui: &mut Ui| {
         let text = RichText::new(text).color(colors().warn);
         ui.add(egui::Label::new(text).wrap());
     };
     style::entry(ui, room, content, |ui| {
-        if style::secondary(ui, update.clone()).clicked() {
-            let url = Tool::Agent(provider).install_url();
-            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+        let button = style::secondary(ui, update.clone());
+        style::named_for(&button, &update, provider.name());
+        if button.clicked() {
+            actions.push(Action::UpdateAgent(provider, button.id));
         }
     });
 }
