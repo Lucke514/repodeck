@@ -2,7 +2,7 @@
 
 # Spec: Actualizar los agentes
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these
 > Tracking: — this project tracks work in the repo only
@@ -69,6 +69,7 @@ Desde RepoDeck se puede actualizar Claude Code, Codex y Antigravity con un botó
 - 2026-12-29 Propuesta: preguntar si hay agentes abiertos (R4) — because npm reemplaza los archivos del programa mientras corre, y la guía de Claude Code advierte que una sesión puede cortarse si su archivo desaparece.
 - 2026-12-29 Reemplaza, solo en lo de actualizar, el no-objetivo «Instalar o actualizar los programas» de `codex-antigravity` (pedido del usuario: «el proyecto deberia poder actualizar esos CLI desde claude agy y codex»).
 - 2026-12-29 Pantallas propuestas en Claude Design, página «Propuestas», «Actualizar los agentes»: `ActualizarAgentes` y `ActualizarAgentesEstados`, con su versión en inglés. Se aprueban junto con esta spec.
+- 2026-12-29 La spec y las pantallas quedan aprobadas (respuesta del usuario: «Aprobar y programar»).
 
 ## Open questions
 
