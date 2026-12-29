@@ -17,6 +17,11 @@ const ALL: &[&str] = &["actions", "body"];
 fn bus() -> Option<Bus> {
     let bus = Bus::start();
     if bus.is_none() {
+        // En GitHub Actions, omitirlas sería dar por comprobado lo que no se corrió.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "falta `dbus-daemon`: en CI estas pruebas no se omiten"
+        );
         eprintln!("omitida: este computador no tiene `dbus-daemon`");
     }
     bus
@@ -130,4 +135,33 @@ fn without_a_notification_service_or_a_bus_nothing_breaks() {
         service.withdraw(1);
         assert_eq!(service.clicked(), None);
     }
+}
+
+#[test]
+fn closing_withdraws_them_all_without_waiting_for_a_stuck_desktop() {
+    let Some(bus) = bus() else { return };
+    let desktop = Fake::new(&bus, ALL, Duration::ZERO);
+    let mut service = Desktop::at(&bus.address);
+    service.show(notice(1, "Terminó"));
+    service.show(notice(2, "Terminó"));
+    assert!(wait(|| desktop.notified().len() == 2));
+    service.withdraw_all();
+    assert!(
+        wait(|| desktop.closed().len() == 2),
+        "{:?}",
+        desktop.closed()
+    );
+
+    // Uno que no contesta no frena el cierre.
+    let bus = Bus::start().unwrap();
+    let stuck = Fake::new(&bus, ALL, Duration::from_secs(5));
+    let mut service = Desktop::at(&bus.address);
+    service.show(notice(1, "Terminó"));
+    assert!(wait(|| service.support() == Support::Ready));
+    let start = Instant::now();
+    service.withdraw_all();
+    let took = start.elapsed();
+    assert!(took >= Duration::from_millis(400), "{took:?}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    drop(stuck);
 }

@@ -8,7 +8,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use comun::github::Computer;
 use comun::inicio::{fake_claude, is_focused, save, saved_with, workspace};
-use comun::{Saved, app_with, click, contents, expect, has, wait};
+use comun::taller::Setup;
+use comun::{Saved, app_with, click, contents, expect, has, start_agent, wait};
 use eframe::egui::{self, Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -336,4 +337,42 @@ fn the_notices_start_on_and_what_is_chosen_holds_from_saving() {
     let kept = |key| eframe::get_value::<bool>(&saved, key);
     assert_eq!(kept("notices_waiting"), Some(false));
     assert_eq!(kept("notices_ended"), Some(true));
+}
+
+#[test]
+fn once_saved_off_no_more_notices_arrive() {
+    let _lock = one_at_a_time();
+    let setup = Setup::new();
+    let root = setup.workspace("ws", &["api"]);
+    let mut harness = setup.open_with(&person(&[]), &root);
+    start_agent(&mut harness, "Moneda", Some("api"));
+    expect(&mut harness, "Moneda. Sin actividad, api");
+    harness.input_mut().focused = false;
+    setup.order("api", "permiso");
+    let arrived = wait(|| {
+        harness.step();
+        !setup.computer.notices.up().is_empty()
+    });
+    assert!(arrived);
+
+    click(&mut harness, "@ana");
+    click(&mut harness, "Ajustes");
+    expect(&mut harness, "Activados");
+    press_on(&mut harness, Role::Switch, "Avisos del sistema", Key::Space);
+    harness.get_by_label("Guardar").scroll_to_me();
+    harness.run_steps(20);
+    click(&mut harness, "Guardar");
+    assert!(!has(&harness, "Activados") && !has(&harness, "Desactivados"));
+
+    setup.order("api", "trabaja");
+    expect(&mut harness, "Moneda. Trabajando, api");
+    setup.order("api", "pregunta");
+    expect(&mut harness, "Moneda. Te hizo una pregunta, api");
+    // Más de lo que se espera antes de avisar.
+    std::thread::sleep(std::time::Duration::from_millis(2500));
+    harness.run_steps(4);
+    setup.order("api", "termina");
+    expect(&mut harness, "Todos los agentes");
+    harness.run_steps(4);
+    assert_eq!(setup.computer.notices.shown().len(), 1);
 }

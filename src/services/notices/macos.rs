@@ -161,6 +161,12 @@ impl Notifications for Center {
             .removeDeliveredNotificationsWithIdentifiers(&identifiers);
     }
 
+    fn withdraw_all(&mut self) {
+        let Some(ready) = &self.ready else { return };
+        ready.center.removeAllPendingNotificationRequests();
+        ready.center.removeAllDeliveredNotifications();
+    }
+
     /// El sistema pregunta una sola vez; después responde lo que la persona eligió.
     fn ask_permission(&mut self) {
         let Some(ready) = &self.ready else { return };

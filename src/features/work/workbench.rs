@@ -78,6 +78,9 @@ pub struct Workbench {
     next_to_verify: usize,
     /// Los agentes y repos que la persona vio.
     pub seen: LastSeen,
+    /// El agente de un aviso pulsado, al que todavía no se va. Se olvida si antes la persona va a
+    /// otra parte.
+    pub awaited: Option<u64>,
 }
 
 /// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
@@ -124,6 +127,7 @@ impl Workbench {
             self.desks.len() - 1
         });
         self.screen = Screen::Desk(index);
+        self.awaited = None;
     }
 
     /// Suma una sesión al workspace a la vista, y la muestra.
@@ -135,6 +139,7 @@ impl Workbench {
         desk.error = None;
         self.screen.leave_overview();
         self.next_id += 1;
+        self.awaited = None;
     }
 
     /// Un error donde la persona está mirando.
@@ -659,6 +664,7 @@ impl Workbench {
 
     /// Lo que se ve a la derecha de la barra lateral.
     pub fn view(&mut self, ctx: &Context, environment: &mut Environment, action: ViewAction) {
+        self.awaited = None;
         match action {
             ViewAction::Configure(section) => {
                 if let Some(desk) = self.desk() {

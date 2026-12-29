@@ -49,6 +49,8 @@ pub trait Notifications {
     /// Muestra el aviso de un agente, en lugar del anterior.
     fn show(&mut self, notice: Notice);
     fn withdraw(&mut self, agent: u64);
+    /// Retira todos, al cerrar la app. Puede esperar un momento a que salga el pedido.
+    fn withdraw_all(&mut self);
     /// Pide el permiso, donde el sistema lo pide.
     fn ask_permission(&mut self) {}
     /// El siguiente aviso pulsado.
