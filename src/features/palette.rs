@@ -49,17 +49,19 @@ enum General {
     AllAgents,
     Configure,
     Specs,
+    Changes,
     AddRepo,
     Settings,
 }
 
 impl General {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::NewAgent,
         Self::Terminal,
         Self::AllAgents,
         Self::Configure,
         Self::Specs,
+        Self::Changes,
         Self::AddRepo,
         Self::Settings,
     ];
@@ -477,6 +479,7 @@ fn general_row(shown: &Shown<'_>, general: General, group: Group) -> Row {
         General::AllAgents => (Icon::More, t!("overview.title")),
         General::Configure => (Icon::More, t!("sidebar.configure")),
         General::Specs => (Icon::Document, t!("specs.title")),
+        General::Changes => (Icon::Changes, t!("review.nav")),
         General::AddRepo => (Icon::NewFolder, t!("add_repo.title")),
         General::Settings => (Icon::More, t!("home.settings")),
     };
@@ -536,6 +539,7 @@ fn request(target: Target, shown: &Shown<'_>) -> Option<Request> {
                 General::Terminal => agent(AgentAction::StartShell(desk.workspace.root.clone())),
                 General::Configure => view(ViewAction::Configure(Section::default())),
                 General::Specs => view(ViewAction::ShowSpecs),
+                General::Changes => view(ViewAction::ShowChanges),
                 General::AddRepo => Action::PickRepos,
                 General::AllAgents | General::Settings => return None,
             };

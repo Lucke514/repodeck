@@ -18,7 +18,9 @@ use comun::repos::text;
 use repodeck::core::bridge;
 use repodeck::core::checks::{self, Ending, Failure};
 use repodeck::core::claude_settings::{Settings, for_repo};
+use repodeck::core::comments::{Comments, Line};
 use repodeck::core::provider::Provider;
+use repodeck::core::review;
 use repodeck::core::transcript::{Block, Kind};
 use repodeck::services::agent::{self, ClaudeLaunch as Launch, Response};
 use repodeck::services::draft::{Content, Draft, Goal};
@@ -776,4 +778,90 @@ fn the_input_is_only_free_when_nothing_is_typed_in_it() {
         it.terminal.text().contains("listo") && it.is_input_empty()
     });
     session.stop();
+}
+
+/// Los tres comentarios sobre `api` y `web`: repo, archivo, texto de la línea y qué se pide.
+const ASKED: [[&str; 4]; 3] = [
+    ["api", "pedidos.py", "TASA = 0.19", "La tasa ahora es 0.21."],
+    [
+        "api",
+        "pedidos.py",
+        "def total(neto):",
+        "Cambia el nombre de esta función a total_con_iva.",
+    ],
+    [
+        "web",
+        "pagina.js",
+        "const moneda = \"CLP\";",
+        "Los precios van en USD.",
+    ],
+];
+
+/// Un workspace con los cambios sin commit de la revisión, y el mensaje que RepoDeck arma con sus
+/// tres comentarios.
+fn reviewed_changes(ws: &Path) -> String {
+    let files = [
+        (
+            "api",
+            "pedidos.py",
+            "TASA = 0.19\n\ndef total(neto):\n    return neto * (1 + TASA)\n",
+        ),
+        (
+            "web",
+            "pagina.js",
+            "const moneda = \"CLP\";\nexport const precio = (n) => `${n} ${moneda}`;\n",
+        ),
+    ];
+    let mut comments = Comments::default();
+    for (repo, file, text) in files {
+        init(&ws.join(repo));
+        write(&ws.join(repo).join(file), text);
+        let wanted = [PathBuf::from(file)];
+        let read = review::read_files(&ws.join(repo), &wanted, Duration::from_secs(20)).unwrap();
+        let Some(review::Content::Rows(rows)) = read.contents.get(Path::new(file)) else {
+            panic!("sin código en {repo}/{file}");
+        };
+        for [_, _, line, said] in ASKED.iter().filter(|it| it[0] == repo) {
+            let at = rows
+                .iter()
+                .position(|row| Line::of(row).is_some_and(|it| it.text == *line));
+            let id = comments.open(repo, Path::new(file), rows, at.unwrap());
+            let id = id.unwrap();
+            comments.draft_mut(id).unwrap().push_str(said);
+            assert!(comments.add(id));
+        }
+    }
+    comments.message()
+}
+
+/// SC1: con tres comentarios en dos repos, cambia los tres lugares en al menos 9 de 10 intentos.
+/// Usa la cuenta con sesión iniciada, así que gasta de su plan.
+#[test]
+#[ignore = "necesita Claude Code con sesión iniciada y gasta de su plan"]
+fn three_comments_in_two_repos_change_the_three_places() {
+    const TRIES: usize = 10;
+    let mut done = 0;
+    for attempt in 1..=TRIES {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path();
+        let message = reviewed_changes(ws);
+        let status = Command::new("claude")
+            .current_dir(ws)
+            .args(["-p", "--permission-mode", "acceptEdits", "--", &message])
+            .stdin(Stdio::null())
+            .status()
+            .expect("falta `claude` en el PATH");
+        assert!(status.success(), "claude terminó con {status}");
+        let read = |file: &str| fs::read_to_string(ws.join(file)).unwrap();
+        let (api, web) = (read("api/pedidos.py"), read("web/pagina.js"));
+        let changed = [
+            api.contains("0.21") && !api.contains("0.19"),
+            api.contains("def total_con_iva("),
+            web.contains("USD") && !web.contains("CLP"),
+        ];
+        println!("intento {attempt}: {changed:?}");
+        done += usize::from(changed == [true; 3]);
+    }
+    println!("SC1: {done} de {TRIES}");
+    assert!(done >= 9, "{done} de {TRIES}");
 }

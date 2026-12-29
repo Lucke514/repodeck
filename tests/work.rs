@@ -377,6 +377,7 @@ fn all_the_agents_are_together_and_each_can_be_handled_from_its_row() {
     setup.order("web", "trabaja");
 
     click(&mut harness, "Todos los agentes, 1 agente te espera");
+    click(&mut harness, "Ver todos los agentes");
     for text in ["Te esperan", "Trabajando", "Pide permiso", "uno", "recién"] {
         expect(&mut harness, text);
     }

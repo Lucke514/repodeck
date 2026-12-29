@@ -615,3 +615,24 @@ fn resultados_una_salida_larga_dice_que_se_corto() {
         "La salida se cortó por larga: se muestra el final.",
     );
 }
+
+#[test]
+fn resultados_de_antes_de_un_cambio_no_dicen_tambien_que_valen() {
+    const HOLDS: &str = "Al verificar cambiaron archivos del repo. El resultado vale.";
+    let mut ws = changed(&[check("Genera", "echo x > generado")]);
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(&mut ws.harness, HOLDS);
+    click(&mut ws.harness, "Volver");
+    click(&mut ws.harness, "ws");
+    ws.work("api", "Moneda");
+    ws.write("api/otro", "2\n");
+    ws.end("api", "Moneda", "falla TGltaXRl");
+    click(&mut ws.harness, "Todos los agentes");
+    click(&mut ws.harness, "Ver resultados, Moneda");
+    expect(
+        &mut ws.harness,
+        "Este resultado es de antes de los últimos cambios del repo.",
+    );
+    assert!(!has(&ws.harness, HOLDS));
+}

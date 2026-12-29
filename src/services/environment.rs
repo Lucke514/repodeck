@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::services::guard::Guard;
+use crate::services::notices::{self, Notifications};
 use crate::services::tools::Tools;
 
 type PickFolder = Box<dyn FnMut(&str, bool, Option<&Path>) -> Option<PathBuf>>;
@@ -22,6 +23,7 @@ pub struct Environment {
     pub open_file: OpenFile,
     /// Donde quedan los datos de la app, para revisar que un borrado se hizo.
     pub data_file: Option<PathBuf>,
+    pub notices: Box<dyn Notifications>,
 }
 
 impl Default for Environment {
@@ -56,6 +58,7 @@ impl Default for Environment {
                 Ok(())
             }),
             data_file: eframe::storage_dir("repodeck").map(|dir| dir.join("app.ron")),
+            notices: notices::system(),
         }
     }
 }

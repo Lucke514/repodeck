@@ -32,6 +32,19 @@ fn single_line<'a>(id: impl Hash + Debug, text: &'a mut String, hint: &str) -> T
         .desired_width(f32::INFINITY)
 }
 
+/// Un campo de varias líneas, de al menos `height`, que crece con lo escrito. Tab sale de él.
+pub fn text_area(ui: &mut Ui, id: Id, text: &mut String, height: f32) -> Response {
+    let edit = TextEdit::multiline(text)
+        .id(id)
+        .text_color(colors().strong)
+        .margin(Margin::symmetric(12, 8))
+        .desired_rows(1)
+        .min_size(vec2(0.0, height))
+        .lock_focus(false)
+        .desired_width(f32::INFINITY);
+    ui.add(edit)
+}
+
 /// Un campo con su nombre arriba.
 pub fn labeled_field(
     ui: &mut Ui,

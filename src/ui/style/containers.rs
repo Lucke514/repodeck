@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 
 use super::buttons::HEIGHT;
-use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong};
+use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong, warning_icon};
 use crate::ui::theme::colors;
 
 /// Una ventana sobre la app, del ancho pedido o lo que quepa.
@@ -41,7 +41,21 @@ pub fn top_modal<T>(
     top: f32,
     content: impl FnOnce(&mut Ui) -> T,
 ) -> ModalResponse<T> {
-    let frame = Frame::new()
+    let id = Id::unique(id);
+    Modal::new(id)
+        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
+        .frame(floating())
+        .backdrop_color(Color32::from_black_alpha(128))
+        .show(ctx, |ui| {
+            apply(ui);
+            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
+            content(ui)
+        })
+}
+
+/// El marco de lo que flota sobre la pantalla, con su sombra.
+pub fn floating() -> Frame {
+    Frame::new()
         .fill(colors().card)
         .stroke(Stroke::new(1.0, colors().control_line))
         .corner_radius(10)
@@ -50,16 +64,6 @@ pub fn top_modal<T>(
             blur: 24,
             spread: 0,
             color: Color32::from_black_alpha(128),
-        });
-    let id = Id::unique(id);
-    Modal::new(id)
-        .area(Modal::default_area(id).anchor(Align2::CENTER_TOP, vec2(0.0, top)))
-        .frame(frame)
-        .backdrop_color(Color32::from_black_alpha(128))
-        .show(ctx, |ui| {
-            apply(ui);
-            ui.set_width(width.min(ctx.content_rect().width() - 32.0));
-            content(ui)
         })
 }
 
@@ -94,11 +98,7 @@ pub fn notice(
     detail: impl Into<String>,
     buttons: &[&str],
 ) -> Option<usize> {
-    Frame::new()
-        .fill(colors().card)
-        .stroke(Stroke::new(1.0, color))
-        .corner_radius(RADIUS)
-        .inner_margin(Margin::symmetric(14, 10))
+    notice_frame(color)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(strong(title));
@@ -124,6 +124,30 @@ pub fn notice(
             pressed
         })
         .inner
+}
+
+/// El aviso de algo que anda mal, con su ícono y sin botones.
+pub fn warning_box(ui: &mut Ui, title: impl Into<String>, detail: impl Into<String>) {
+    notice_frame(colors().warn).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
+            warning_icon(ui);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(strong(title));
+                ui.label(detail.into());
+            });
+        });
+    });
+}
+
+fn notice_frame(color: Color32) -> Frame {
+    Frame::new()
+        .fill(colors().card)
+        .stroke(Stroke::new(1.0, color))
+        .corner_radius(RADIUS)
+        .inner_margin(Margin::symmetric(14, 10))
 }
 
 /// Una fila que se llena desde la derecha, como los botones al pie de una ventana.

@@ -8,6 +8,7 @@ use crate::core::provider::Provider;
 use crate::core::rules::history::Cut;
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
+use crate::features::work::Parcel;
 use crate::services::agent::{Options, Place, Start};
 use crate::services::update::Updater;
 use crate::ui::update_view::{self, Press};
@@ -25,6 +26,10 @@ pub enum Action {
     Checks(ChecksAction),
     /// Enviarle a un agente lo que falló en sus verificaciones. Aparte: puede abrir sesiones.
     SendFailures(u64),
+    /// Enviar los comentarios de los cambios a ese agente o, sin uno, a uno nuevo.
+    SendComments(Option<u64>),
+    /// Un agente nuevo parte con los comentarios en su pedido.
+    CommentsLeaving(Parcel),
     PickRepos,
     /// Abrir Ajustes. Con el botón que lo pidió, al cerrar vuelve a él el teclado.
     OpenSettings(Option<Id>),
@@ -113,6 +118,7 @@ pub enum ViewAction {
     PullRepo(String),
     Configure(Section),
     ShowSpecs,
+    ShowChanges,
     EditFile(PathBuf),
     /// Releer los repos del workspace.
     Refresh,

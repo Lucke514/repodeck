@@ -91,9 +91,10 @@ verificaciones. Lo que tú cambies mientras el agente trabaja también cuenta.
   Una detenida no cuenta como fallo, y lo que habías pedido con **Verificar ahora** también se corre.
 - Si el contenido cambió durante la verificación mientras trabajaba un agente en el repo o en todo el workspace,
   el resultado no vale y se verifica de nuevo cuando termine.
-- Si solo trabajaban otros, el resultado vale. Si después uno de ellos resulta haber terminado con el repo
-  distinto de como empezó, se verifica una vez más. Si mientras corre esa segunda vez vuelve a pasar, el
-  resultado deja de darse por bueno sin correr de nuevo: usa **Verificar ahora**.
+- Si solo trabajaban otros, el resultado vale y se muestra. RepoDeck no puede saber quién hizo un cambio: cuando
+  termine bien un turno que coincidió con la verificación y en el que el repo cambió, se verifica otra vez, salvo
+  que haya quedado como estaba al partir. Cada turno pide a lo más una.
+- Un turno cortado no pide nada ni quita el resultado.
 
 No corren solas:
 
@@ -123,7 +124,7 @@ código con que terminó, cuánto tardó y lo que escribió, también mientras c
 salida es muy larga, se muestra el final y se avisa.
 
 Un comando que no existe cuenta como fallo. Si aparece **Al verificar cambiaron archivos del repo**, el resultado
-vale y no vuelve a correr solo. Ese aviso también sale si fuiste tú quien cambió algo mientras corría.
+vale. Ese aviso también sale si fuiste tú quien cambió algo mientras corría.
 
 ## Enviar un fallo al agente
 
