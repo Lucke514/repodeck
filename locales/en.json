@@ -1492,6 +1492,7 @@
     "search": "Search for an agent, a repo or an action",
     "recent": "Recent",
     "actions": "Actions",
+    "workspaces": "Workspaces",
     "move": "↑↓ Move",
     "open": "Enter Open",
     "close": "Esc Close",
