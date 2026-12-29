@@ -89,6 +89,7 @@ En una sola pantalla se leen los cambios sin commit de todos los repos del works
 - 2026-12-28 El usuario aprobó todas las recomendaciones y pidió implementar («con todas, implementalo todo»). Con eso la spec queda aprobada y el plan y las tareas no esperan otra revisión. Sí esperan su visto bueno las pantallas que no ha visto y cualquier dependencia nueva.
 - 2026-12-29 El usuario aprobó las pantallas nuevas: A4, A5, B4, C3 corregido y C4 a C8, en español e inglés («Aprobar todas»).
 - 2026-12-29 Un comentario cuya línea se repite solo se mueve si sus líneas vecinas no dejan dudas; ante la duda queda como «La línea cambió» (E3).
+- 2026-12-29 Si la persona edita el mensaje en «Nuevo agente», el envío sigue a ese agente y, cuando recibe su pedido, borra solo los comentarios cuyo bloque (lugar, línea y texto) venga entero; sin ninguno, no borra nada.
 
 ## Open questions
 

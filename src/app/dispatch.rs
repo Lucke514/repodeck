@@ -25,7 +25,7 @@ impl App {
                 if !closing::asks(&self.bench.desks, target) {
                     self.close(ctx, target);
                 } else {
-                    self.bench.dialog = Some(Dialog::Closing(target));
+                    self.bench.dialog = Some(Dialog::closing(&self.bench.desks, target));
                 }
             }
             Action::Nav(action) => self.bench.navigate(action),

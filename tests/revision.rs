@@ -533,6 +533,31 @@ fn a_box_with_text_stays_when_its_file_has_no_code_to_show() {
 }
 
 #[test]
+fn a_comment_at_the_foot_shows_its_file_even_without_changes() {
+    let setup = setup(&["api"]);
+    setup.put("api/a.txt", "uno\ntotal\n");
+    setup.put("api/b.txt", "otra\n");
+    let mut harness = setup.review(2);
+    comment(&mut harness, "+ total", "cambia");
+    click(&mut harness, "b.txt. +1 −0");
+    git(&setup.root.join("api"), &["add", "a.txt"]);
+    git(&setup.root.join("api"), &["commit", "-qm", "a"]);
+    expect(&mut harness, &row(1));
+
+    click_part(&mut harness, "api/a.txt:2. cambia");
+    expect(&mut harness, "No hay líneas que mostrar");
+    expect(&mut harness, "a.txt. limpio. 1 comentario");
+    expect(&mut harness, "cambia");
+    // Con su línea original encima.
+    assert!(top(&harness, "+ total") < harness.get_by_label("cambia").rect().top());
+    assert!(!found(&harness, "+ otra"));
+
+    // Al elegir otro, deja de listarse.
+    click(&mut harness, "b.txt. +1 −0");
+    expect_gone(&mut harness, "a.txt. limpio");
+}
+
+#[test]
 fn the_box_survives_being_scrolled_out_of_view_while_writing() {
     let setup = setup(&["api"]);
     setup.put("api/largo.txt", &lines(200));

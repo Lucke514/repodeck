@@ -9,9 +9,12 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
 use repodeck::core::profile::Profile;
+use repodeck::core::rules::{RuleSet, Rules};
+use repodeck::services::accepted_rules::AcceptedRules;
+use repodeck::services::notices::Click;
 
 use super::comun::taller::Setup;
-use super::comun::{Saved, click, expect, has, start_agent, wait};
+use super::comun::{Saved, choose, click, expect, has, start_agent, wait};
 use super::{click_part, comment, expect_gone, expect_part, is_focused, press, tab_to, write};
 
 const INTRO: &str = "Revisé los cambios sin commit.";
@@ -133,6 +136,36 @@ impl Shop {
         expect(&mut self.harness, UNCONFIRMED);
         expect(&mut self.harness, "api/a.txt:1. cambia");
         assert!(!self.disabled("Enviar 1 comentario"));
+    }
+
+    /// Espera a que un envío sin respuesta se dé por no confirmado.
+    fn wait_unconfirmed(&mut self) {
+        let start = Instant::now();
+        while !has(&self.harness, UNCONFIRMED) && start.elapsed() < Duration::from_secs(40) {
+            self.harness.step();
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let took = start.elapsed();
+        assert!(took > Duration::from_secs(15), "{took:?}");
+    }
+
+    /// Abre «Nuevo agente» con los comentarios y entrega el mensaje que trae escrito.
+    fn new_agent(&mut self) -> String {
+        click_part(&mut self.harness, "Enviar 1 comentario");
+        expect(&mut self.harness, "¿Qué quieres que haga?");
+        self.harness.run_steps(3);
+        let written = self.harness.get_by_role(Role::MultilineTextInput);
+        written.accesskit_node().value().unwrap_or_default()
+    }
+
+    /// Reemplaza el pedido escrito en «Nuevo agente».
+    fn rewrite(&mut self, text: &str) {
+        self.harness.get_by_role(Role::MultilineTextInput).focus();
+        self.harness.run_steps(2);
+        self.harness.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        let written = self.harness.get_by_role(Role::MultilineTextInput);
+        written.type_text(text);
+        self.harness.run_steps(3);
     }
 
     /// Elige en la lista de a quién enviar.
@@ -323,17 +356,19 @@ fn what_is_not_confirmed_is_kept_and_can_be_sent_again() {
     expect(&mut shop.harness, SENDING);
 
     // Nunca anota haberlo recibido.
-    let start = Instant::now();
-    while !has(&shop.harness, UNCONFIRMED) && start.elapsed() < Duration::from_secs(40) {
-        shop.harness.step();
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(
-        start.elapsed() > Duration::from_secs(15),
-        "{:?}",
-        start.elapsed()
-    );
+    shop.wait_unconfirmed();
     shop.kept_unconfirmed();
+
+    for file in ["listo", "todo"] {
+        fs::remove_file(shop.setup.computer.path(&format!("{file}-{folder}"))).unwrap();
+    }
+    shop.listen(&folder);
+    click(&mut shop.harness, "Enviar 1 comentario");
+    let heard = shop.heard(&folder);
+    assert!(heard.contains("> cambia"), "{heard}");
+    shop.receives(&folder, &heard);
+    shop.review();
+    expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
 }
 
 #[test]
@@ -539,6 +574,170 @@ fn at_the_minimum_size_the_send_button_stays_in_view() {
     assert!(rect(&shop.harness, "a.txt:1. nota 4").top() < button.top());
 }
 
+#[test]
+fn an_agent_that_lost_its_conversation_is_not_sent_to() {
+    let mut shop = shop();
+    let folder = shop.agent("Moneda", Some("api"));
+    shop.order(&folder, "dice No conversation found with session ID: x");
+    shop.order(&folder, "sale 1");
+    shop.review();
+    shop.comment_api("cambia");
+    shop.blocked("Claude Code ya no tiene esta conversación.");
+}
+
+#[test]
+fn a_new_agent_that_waits_for_git_is_not_given_up() {
+    let mut shop = shop();
+    let computer = &shop.setup.computer;
+    let accepted = AcceptedRules::new(computer.path("datos"));
+    let shown = accepted.open(&shop.root).unwrap();
+    let rules = Rules {
+        shared: RuleSet::proposed(),
+        ..Rules::default()
+    };
+    accepted.save(&shop.root, &shown, &rules).unwrap();
+    let old = computer.path("viejo");
+    let git = "[ -e OLD ] && v=2.30.0 || v=2.54.0\n\
+               [ \"$1\" = --version ] && { echo \"git version $v\"; exit; }\n\
+               PATH=/usr/bin:/bin exec git \"$@\"";
+    computer.program("git", &git.replace("OLD", &old.display().to_string()));
+    fs::write(&old, "").unwrap();
+
+    shop.review();
+    shop.comment_api("cambia");
+    shop.new_agent();
+    click(&mut shop.harness, "Empezar");
+    expect(&mut shop.harness, "Volver a revisar");
+    // Más que el plazo para confirmar.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(22) {
+        shop.harness.step();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    fs::remove_file(&old).unwrap();
+    click(&mut shop.harness, "Volver a revisar");
+    let prompt = shop.prompt("ws", 1);
+    shop.review();
+    expect(&mut shop.harness, SENDING);
+    assert!(!has(&shop.harness, UNCONFIRMED));
+    shop.receives("ws", &prompt);
+    expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+}
+
+#[test]
+fn a_new_agent_takes_only_the_comments_left_in_its_edited_message() {
+    let mut shop = shop();
+    shop.review();
+    shop.comment_api("cambia");
+    shop.comment_api("otra");
+    shop.comment_web("cambia");
+    click(&mut shop.harness, "Enviar 3 comentarios");
+    expect(&mut shop.harness, "¿Qué quieres que haga?");
+    shop.harness.run_steps(3);
+    let written = shop.harness.get_by_role(Role::MultilineTextInput);
+    let written = written.accesskit_node().value().unwrap_or_default();
+    // Quita el primero, cambia el segundo y deja el tercero, que dice lo mismo que el quitado.
+    let parts: Vec<_> = written.split("\n\n").collect();
+    let [intro, _, changed, kept] = parts[..] else {
+        panic!("{written}");
+    };
+    let edited = format!("{intro}\n\n{changed} todo\n\n{kept}");
+    shop.rewrite(&edited);
+    click(&mut shop.harness, "Empezar");
+    let prompt = shop.prompt("ws", 1);
+    assert_eq!(prompt, edited);
+    click_part(&mut shop.harness, "Cambios. 2 archivos");
+    expect(&mut shop.harness, SENDING);
+
+    shop.receives("ws", &prompt);
+    expect_gone(&mut shop.harness, "web/b.txt:1. cambia");
+    expect(&mut shop.harness, "api/a.txt:1. cambia");
+    expect(&mut shop.harness, "api/a.txt:1. otra");
+}
+
+#[test]
+fn what_was_not_confirmed_is_said_until_sending_or_choosing_again() {
+    let mut shop = shop();
+    shop.review();
+    shop.comment_api("cambia");
+    shop.new_agent();
+    // En un repo sin comentarios: la elección inicial sigue siendo «Nuevo agente».
+    choose(&mut shop.harness, "Dónde trabaja", "web");
+    click(&mut shop.harness, "Empezar");
+    shop.prompt("web", 1);
+    shop.order("web", "sale 1");
+    shop.review();
+    expect(&mut shop.harness, "Enviar a: Nuevo agente");
+    shop.kept_unconfirmed();
+    // La elección inicial pasa a otro agente.
+    shop.agent("Otro", Some("api"));
+    shop.review();
+    expect(&mut shop.harness, "Enviar a: Otro");
+    shop.kept_unconfirmed();
+    shop.pick("Nuevo agente, Enviar a");
+    expect_gone(&mut shop.harness, UNCONFIRMED);
+}
+
+#[test]
+fn what_was_chosen_by_hand_is_forgotten_once_delivered() {
+    let mut shop = shop();
+    shop.agent("Todo", None);
+    shop.agent("De api", Some("api"));
+    shop.review();
+    shop.comment_api("cambia");
+    shop.pick("Todo. Sin actividad, todo el workspace");
+    shop.listen("ws");
+    click(&mut shop.harness, "Enviar 1 comentario");
+    let heard = shop.heard("ws");
+    shop.receives("ws", &heard);
+    shop.review();
+    expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+    shop.comment_api("otra");
+    expect(&mut shop.harness, "Enviar a: De api");
+}
+
+#[test]
+fn a_question_about_comments_that_arrive_is_withdrawn_without_closing() {
+    let mut shop = shop();
+    let folder = shop.agent("Moneda", Some("api"));
+    shop.review();
+    shop.comment_api("cambia");
+    shop.listen(&folder);
+    click(&mut shop.harness, "Enviar 1 comentario");
+    let heard = shop.heard(&folder);
+    let title = "Hay 1 comentario sin enviar en ws";
+    click(&mut shop.harness, "Cerrar ws");
+    expect(&mut shop.harness, title);
+
+    shop.receives(&folder, &heard);
+    expect_gone(&mut shop.harness, title);
+    shop.harness.run_steps(5);
+    expect(&mut shop.harness, "Cerrar ws");
+}
+
+#[test]
+fn a_system_notice_waits_while_a_new_agent_is_open_with_the_comments() {
+    let mut shop = shop();
+    shop.agent("Moneda", Some("api"));
+    shop.review();
+    shop.comment_api("cambia");
+    shop.pick("Nuevo agente, Enviar a");
+    let written = shop.new_agent();
+
+    shop.setup.computer.notices.click(Click::Agent(0));
+    shop.harness.run_steps(5);
+    let field = shop.harness.get_by_role(Role::MultilineTextInput);
+    assert_eq!(field.accesskit_node().value(), Some(written));
+    click(&mut shop.harness, "Empezar");
+    // Ya sin la ventana, va al agente del aviso, y los comentarios salieron con el nuevo.
+    expect_gone(&mut shop.harness, "Cambios sin commit");
+    let prompt = shop.prompt("ws", 1);
+    click_part(&mut shop.harness, "Cambios. 2 archivos");
+    expect(&mut shop.harness, SENDING);
+    shop.receives("ws", &prompt);
+    expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+}
+
 fn ask_to_close(harness: &mut Harness<'_, App>) {
     let viewports = &mut harness.input_mut().viewports;
     let root = viewports.entry(ViewportId::ROOT).or_default();
@@ -613,6 +812,8 @@ fn erasing_the_data_does_not_lose_comments_without_saying_it() {
     shop.harness = shop.setup.open_with(&saved, &shop.root);
     shop.review();
     shop.comment_api("cambia");
+    // Con la sección de avisos, el botón de borrar no cabe en la ventana de siempre.
+    shop.harness.set_size(egui::vec2(1280.0, 1000.0));
     click(&mut shop.harness, "RepoDeck");
     click(&mut shop.harness, "Ajustes de Ana");
     // «Borrar mis datos» está al final de Ajustes.
