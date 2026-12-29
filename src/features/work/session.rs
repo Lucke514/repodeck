@@ -19,6 +19,18 @@ pub enum Work {
     Script(String, Terminal),
 }
 
+/// Por qué su estado no deja enviarle algo a un agente.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Espera una respuesta de la persona.
+    Waiting,
+    Working,
+    /// Está abierta y no informa su estado.
+    Unknown,
+    /// Ya no tiene su conversación.
+    Forgotten,
+}
+
 /// Algo que corre en un workspace.
 pub struct Session {
     pub id: u64,
@@ -125,6 +137,40 @@ impl Session {
             return Activity::Idle;
         }
         self.activity
+    }
+
+    /// Trabaja o espera: lo que ya hizo todavía no dice nada de él.
+    pub fn is_working(&self) -> bool {
+        let reopening = self.agent().is_some_and(AgentSession::is_reopening);
+        matches!(self.activity, Activity::Working | Activity::Waiting(_)) || reopening
+    }
+
+    /// Nada, si no es un agente o si su estado permite enviarle algo. Cerrado, se retoma.
+    pub fn hold(&self) -> Option<Hold> {
+        let agent = self.agent()?;
+        let is_asking = agent.ask().is_some() || agent.demand().is_some();
+        if self.waits() || is_asking {
+            Some(Hold::Waiting)
+        } else if self.is_working() {
+            Some(Hold::Working)
+        } else if agent.terminal.is_running() && self.activity == Activity::Open {
+            Some(Hold::Unknown)
+        } else if agent.is_forgotten() {
+            Some(Hold::Forgotten)
+        } else {
+            None
+        }
+    }
+
+    /// Si escribirle borraría algo que tiene en su terminal.
+    pub fn would_erase(&self) -> bool {
+        let agent = self.agent();
+        agent.is_some_and(|agent| agent.terminal.is_running() && !agent.is_input_empty())
+    }
+
+    /// Cuántos segundos lleva así.
+    pub fn seconds(&self) -> u64 {
+        self.since.elapsed().as_secs()
     }
 
     pub fn waits(&self) -> bool {

@@ -4,7 +4,9 @@ use std::fs;
 use std::time::Duration;
 
 use eframe::egui;
+use egui_kittest::kittest::Queryable;
 use repodeck::core::workspace::Workspace;
+use repodeck::services::notices::Support;
 
 use super::comun::reglas::real_git;
 use super::comun::repos::Remote;
@@ -72,6 +74,7 @@ fn several_agents() {
     shot(&mut screen, "TallerPerfil", "Organizaciones");
     click(&mut screen, "@ana");
     click(&mut screen, "Todos los agentes, 2 agentes te esperan");
+    click(&mut screen, "Ver todos los agentes");
     shot(&mut screen, "TallerAgentes", "Te esperan");
     click(&mut screen, "mi-workspace, 2 agentes te esperan");
     click(&mut screen, "Modelo Opus 5.6");
@@ -236,6 +239,7 @@ fn commits_that_break_the_rules() {
     click(&mut screen, "Refrescar");
     shot(&mut screen, "ReglasAvisos", "Las reglas cambiaron");
     click_part(&mut screen, "Todos los agentes");
+    click(&mut screen, "Ver todos los agentes");
     shot(
         &mut screen,
         "ReglasAvisoAgente",
@@ -279,13 +283,10 @@ fn the_agent_header_in_the_smallest_window() {
     both(&mut screen, "TallerNoBorra", "sigue con web");
 }
 
-/// Los tableros de la paleta: en reposo, buscando, sin coincidencias y con un workspace.
-#[test]
-#[ignore = "genera capturas, no comprueba nada"]
-fn the_palette() {
-    let _theme = usual();
-    let setup = Setup::new();
-    let design = design(&setup);
+/// Tres agentes que esperan, en `tienda` y en `mi-workspace`, con `plataforma` también abierto.
+/// Queda a la vista el que pide permiso.
+fn three_waiting(setup: &Setup) -> Screen {
+    let design = design(setup);
     put(&design.api.repo, "src/pedidos/total.ts", "export {};\n");
     let platform = setup.workspace("plataforma", &["pagos"]);
     let store = setup.workspace("tienda", &["catalogo"]);
@@ -323,12 +324,22 @@ fn the_palette() {
     click(&mut screen, "Pruebas de pago. Trabajando, web");
     click(&mut screen, "Moneda en los pedidos. Sin actividad, api");
     setup.order("api", DATA);
-    talk(&setup, &sample(&design.root));
+    talk(setup, &sample(&design.root));
     setup.order("api", "permiso");
     let page = design.root.join("web/app/pedidos/page.tsx");
     let page = serde_json::json!({"file_path": page, "old_string": "a", "new_string": "b"});
     setup.order("api", &asks("Edit", &page));
     expect(&mut screen, "mi-workspace, 2 agentes te esperan");
+    screen
+}
+
+/// Los tableros de la paleta: en reposo, buscando, sin coincidencias y con un workspace.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_palette() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let mut screen = three_waiting(&setup);
 
     let mods = if cfg!(target_os = "macos") {
         egui::Modifiers::COMMAND
@@ -351,4 +362,63 @@ fn the_palette() {
         screen.key_press(egui::Key::Escape);
         screen.run_steps(3);
     }
+}
+
+/// La bandeja de los que esperan.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_notices_tray() {
+    let _theme = usual();
+    let setup = Setup::new();
+    let mut screen = three_waiting(&setup);
+    click(&mut screen, "Todos los agentes, 3 agentes te esperan");
+    shot(
+        &mut screen,
+        "PropuestaAvisoBandeja",
+        "Ver todos los agentes",
+    );
+}
+
+/// Los avisos en Ajustes, y cuando el sistema no los puede mostrar en cada uno.
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn the_notices_settings() {
+    let _theme = themed();
+    let setup = Setup::new();
+    setup.computer.set("signed-in", true);
+    let design = design(&setup);
+    let mut saved = ana();
+    eframe::set_value(&mut saved, "recents", &vec![design.root]);
+    let notices = &setup.computer.notices;
+    let mut screen = open(&saved, None, setup.computer.environment());
+    click(&mut screen, "Ajustes de Ana Rojas");
+    let scroll = |screen: &mut Screen, erase: &str| {
+        expect(screen, erase);
+        screen.get_by_label(erase).scroll_to_me();
+        screen.run_steps(20);
+    };
+    scroll(&mut screen, "Borrar mis datos de este computador");
+    shot(&mut screen, "PropuestaAvisoAjustes", "Avisos del sistema");
+    for (language, suffix, erase, desktop) in [
+        (
+            "es",
+            "",
+            "Borrar mis datos de este computador",
+            "escritorio",
+        ),
+        ("en", "EN", "Delete my data from this computer", "desktop"),
+    ] {
+        rust_i18n::set_locale(language);
+        for (system, support, proof) in [
+            ("", Support::Denied, "macOS"),
+            ("Linux", Support::Missing, desktop),
+        ] {
+            notices.set_support(support);
+            screen.run_steps(3);
+            scroll(&mut screen, erase);
+            let name = format!("PropuestaAvisoBloqueado{system}{suffix}");
+            shot(&mut screen, &name, proof);
+        }
+    }
+    rust_i18n::set_locale("es");
 }

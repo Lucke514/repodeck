@@ -11,7 +11,7 @@ use crate::features::publish::dialog::{self as publish_dialog, Publish};
 use crate::features::repo::picker::{Picker, Request};
 use crate::features::settings::{self as preferences_screen, Settings};
 use crate::features::welcome;
-use crate::features::work::shortcut_mods;
+use crate::features::work::{shortcut_mods, tray};
 
 /// La ventana que la persona abrió sobre la pantalla. Hay una a la vez.
 pub(super) enum Overlay {
@@ -37,6 +37,7 @@ impl App {
             &self.preferences,
         );
         self.overlay = Some(Overlay::Settings(Box::new(settings)));
+        self.environment.notices.recheck();
     }
 
     /// Vuelve a donde estaba la persona, con lo guardado.
@@ -88,7 +89,9 @@ impl App {
         }
         // Si todavía se estaba devolviendo el teclado, es a ese control.
         let pending = self.opener.map(|(control, _)| control);
-        let focused = ctx.memory(Memory::focused).or(pending);
+        // Con la bandeja abierta, que se cierra, es a su botón.
+        let tray = self.bench.tray.take().map(|_| tray::button_id());
+        let focused = tray.or_else(|| ctx.memory(Memory::focused)).or(pending);
         self.opener = focused.map(|control| (control, 0));
         self.bench.card = None;
         self.overlay = Some(Overlay::Palette(Palette::default()));
@@ -154,6 +157,7 @@ impl App {
             profile: &self.profile,
             photo: self.photo.as_ref(),
             updater: &self.updater,
+            notices: self.environment.notices.support(),
         };
         match settings.show(ctx, shown) {
             None => {}

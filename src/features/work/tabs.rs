@@ -1,11 +1,12 @@
 //! La franja de arriba: una pestaña por workspace abierto.
 
 use eframe::egui::{
-    self, Align, FontId, Layout, Rect, Response, Sense, Ui, Vec2, WidgetInfo, accesskit::Role,
-    pos2, vec2,
+    self, Align, FontId, Layout, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    accesskit::Role, pos2, vec2,
 };
 use rust_i18n::t;
 
+use super::tray::{self, Tray};
 use super::{Desk, overview};
 use crate::core::i18n;
 use crate::features::action::{Action, Closing, NavAction};
@@ -16,12 +17,14 @@ use crate::ui::theme::colors;
 const HEIGHT: f32 = 44.0;
 
 /// `front` es el workspace a la vista; ninguno, en el inicio.
-/// `all` si se ven los agentes de todos los workspaces.
+/// `all` si se ven los agentes de todos los workspaces; `covered` si hay algo encima de la pantalla,
+/// que va antes que la bandeja.
 pub fn show(
     ui: &mut Ui,
     desks: &[Desk],
     front: Option<usize>,
     all: bool,
+    (open, covered): (&mut Option<Tray>, bool),
     actions: &mut Vec<Action>,
 ) {
     ui.spacing_mut().item_spacing.x = 0.0;
@@ -33,9 +36,8 @@ pub fn show(
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(12.0);
-            if all_agents(ui, overview::waiting(desks), all).clicked() {
-                actions.push(Action::Nav(NavAction::ShowAll));
-            }
+            let button = all_agents(ui, overview::waiting(desks), all, open.is_some());
+            tray::show(&button, open, desks, (all, covered), actions);
             ui.add_space(12.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 workspaces(ui, desks, front, actions);
@@ -62,8 +64,9 @@ fn workspaces(ui: &mut Ui, desks: &[Desk], front: Option<usize>, actions: &mut V
         });
 }
 
-/// El acceso a los agentes de todos los workspaces, con cuántos esperan.
-fn all_agents(ui: &mut Ui, waiting: usize, on: bool) -> Response {
+/// El acceso a los agentes de todos los workspaces, con cuántos esperan. `open` si tiene su
+/// bandeja abierta.
+fn all_agents(ui: &mut Ui, waiting: usize, on: bool, open: bool) -> Response {
     let text = t!("overview.title");
     let font = FontId::proportional(14.0);
     let name = ui
@@ -71,7 +74,9 @@ fn all_agents(ui: &mut Ui, waiting: usize, on: bool) -> Response {
         .layout_no_wrap(text.to_string(), font, colors().strong);
     let badge = if waiting > 0 { 26.0 } else { 0.0 };
     let size = vec2(name.size().x + badge + 24.0, 32.0);
-    let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+    let response = ui.interact(rect, tray::button_id(), Sense::click());
+    let on = on || open;
     response.widget_info(|| {
         let label = match waiting {
             0 => text.to_string(),
@@ -86,6 +91,10 @@ fn all_agents(ui: &mut Ui, waiting: usize, on: bool) -> Response {
     };
     let painter = ui.painter();
     painter.rect_filled(rect, 6.0, color);
+    if open {
+        let lit = Stroke::new(1.0, colors().accent);
+        painter.rect_stroke(rect, 6.0, lit, StrokeKind::Inside);
+    }
     let middle = rect.center().y;
     let right = rect.left() + 12.0 + name.size().x;
     let at = pos2(rect.left() + 12.0, middle - name.size().y / 2.0);
