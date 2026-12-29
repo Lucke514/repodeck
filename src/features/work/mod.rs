@@ -26,6 +26,7 @@ mod workbench;
 use std::time::Duration;
 
 pub use desk::{Desk, View};
+pub use review::Parcel;
 pub use screen_state::Screen;
 pub use seen::{LastSeen, Seen};
 pub use session::{Hold, Session, Work};

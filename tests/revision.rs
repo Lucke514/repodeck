@@ -1,6 +1,8 @@
 //! «Cambios sin commit», de punta a punta: repos temporales, ni red ni cuentas.
 
 mod comun;
+#[path = "revision/envio.rs"]
+mod envio;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -311,7 +313,8 @@ fn a_repo_that_fails_or_has_conflicts_says_so_and_the_rest_is_still_listed() {
     expect_part(&mut harness, "error de git. ");
     assert!(found(&harness, "index"), "{:#?}", on_screen(&harness));
     assert!(!found(&harness, "falta, "), "{:#?}", on_screen(&harness));
-    click(&mut harness, "Falta resolver. 1 archivo");
+    expect(&mut harness, "Hay archivos por resolver");
+    click(&mut harness, "Ver choque");
     expect(&mut harness, "Pull desde otra rama");
 }
 
@@ -446,7 +449,7 @@ fn a_comment_moves_with_its_line_or_stays_at_the_foot() {
     expect_part(&mut harness, "+ otra");
     expect_gone(&mut harness, "Comentar la línea 3: + total");
     assert!(!has(&harness, "cambia"));
-    expect(&mut harness, "api/a.txt:3. cambia");
+    expect(&mut harness, "api/a.txt:3. cambia. La línea cambió");
     setup.put("api/a.txt", "total\n");
     expect(&mut harness, "api/a.txt:1. cambia");
     expect(&mut harness, "cambia");
@@ -579,14 +582,15 @@ fn what_was_asked_to_be_shown_is_tried_only_once() {
     setup.put("api/a.txt", "uno\n");
     expect_gone(&mut harness, "+ total");
     // La línea ya no está: el teclado va a la más cercana.
-    click(&mut harness, "api/a.txt:2. cambia");
+    let gone = "api/a.txt:2. cambia. La línea cambió";
+    click(&mut harness, gone);
     assert!(is_focused(&harness, "+ uno"));
     // Lo mismo al cancelar un cuadro cuya línea cambió.
     click(&mut harness, "Cancelar");
     assert!(is_focused(&harness, "+ uno"));
 
     // Si vuelve, no se lleva el teclado.
-    tab_to(&mut harness, "api/a.txt:2. cambia");
+    tab_to(&mut harness, gone);
     setup.put("api/a.txt", "uno\ntotal\ntres\n");
     expect_part(&mut harness, "+ total");
     harness.run_steps(5);
@@ -645,10 +649,16 @@ fn shift_tab_reaches_every_comment_at_the_foot() {
     tab_to(&mut harness, "api/a.txt:8. nota 8");
     harness.run_steps(30);
     for n in (1..8).rev() {
-        harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
-        harness.run_steps(30);
-        let row = format!("api/a.txt:{n}. nota {n}");
-        assert!(is_focused(&harness, &row), "no llega a «{row}»");
+        // Antes de la fila, sus dos botones.
+        for part in [
+            format!("Quitar: api/a.txt:{n}"),
+            format!("Cambiar: api/a.txt:{n}"),
+            format!("api/a.txt:{n}. nota {n}"),
+        ] {
+            harness.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+            harness.run_steps(30);
+            assert!(is_focused(&harness, &part), "no llega a «{part}»");
+        }
     }
 }
 

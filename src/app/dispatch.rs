@@ -18,7 +18,7 @@ impl App {
         };
         match action {
             Action::Nav(NavAction::Close(target)) => {
-                if closing::interrupted(&self.bench.desks, target).is_empty() {
+                if !closing::asks(&self.bench.desks, target) {
                     self.close(ctx, target);
                 } else {
                     self.bench.dialog = Some(Dialog::Closing(target));
@@ -38,6 +38,12 @@ impl App {
                     .send_failures(ctx, &self.environment, conversations, id);
             }
             Action::Checks(action) => self.bench.attend_checks(action),
+            Action::SendComments(to) => {
+                let conversations = &mut self.conversations;
+                self.bench
+                    .send_comments(ctx, &self.environment, conversations, to);
+            }
+            Action::CommentsLeaving(parcel) => self.bench.follow_comments(parcel),
             Action::PickRepos => self.pick_repos(ctx),
             Action::Publish(request) => self.publish(ctx, request),
             Action::Update(Press::Search) => self.updater.search(),

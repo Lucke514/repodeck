@@ -1291,7 +1291,19 @@
     "title_in": "%{title} en %{name}",
     "detail": "Si cierras, se detienen. Sus conversaciones quedan guardadas y las puedes retomar.",
     "close": "Detener y cerrar",
-    "keep": "Seguir trabajando"
+    "keep": "Seguir trabajando",
+    "comments": {
+      "one": "Hay %{count} comentario sin enviar",
+      "other": "Hay %{count} comentarios sin enviar"
+    },
+    "lost": {
+      "one": "Si cierras, se pierde.",
+      "other": "Si cierras, se pierden."
+    },
+    "lose": {
+      "one": "Cerrar y perderlo",
+      "other": "Cerrar y perderlos"
+    }
   },
   "new_agent": {
     "title": "¿En qué trabajamos?",
@@ -1528,6 +1540,29 @@
       "removed_line": "Línea %{line} (quitada):",
       "changed": "la línea cambió después del comentario; abajo va como estaba.",
       "cut": "(solo sus primeros %{count} caracteres)"
+    },
+    "show_repo": "Ver %{repo}",
+    "edit": "Cambiar",
+    "remove": "Quitar",
+    "edit_at": "Cambiar: %{place}",
+    "remove_at": "Quitar: %{place}",
+    "changed": "La línea cambió",
+    "send": {
+      "to": "Enviar a",
+      "pick": "Elige un agente",
+      "button": {
+        "one": "Enviar %{count} comentario",
+        "other": "Enviar %{count} comentarios"
+      },
+      "permission": "Pide permiso. Respóndele y podrás enviar.",
+      "question": "Te hizo una pregunta. Respóndele y podrás enviar.",
+      "waiting": "Espera tu respuesta. Respóndele y podrás enviar.",
+      "working": "Está trabajando. Podrás enviar cuando termine.",
+      "typed": "Hay algo escrito en su terminal. Envíalo o bórralo y podrás enviar.",
+      "unknown": "No informa su estado: no se sabe si está libre.",
+      "gone": "Ese agente se cerró. Elige otro.",
+      "sending": "Enviado. Esperando que lo reciba.",
+      "unconfirmed": "No se confirmó que lo recibiera. Los comentarios siguen aquí."
     }
   }
 }

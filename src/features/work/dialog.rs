@@ -106,6 +106,7 @@ pub fn show(
         Dialog::Closing(target) => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);
+            let unsent = closing::unsent(&bench.desks, target);
             let name = match target {
                 Closing::Workspace(index) => {
                     bench.desks.get(index).map(|desk| desk.workspace.name())
@@ -113,12 +114,12 @@ pub fn show(
                 _ => None,
             };
             // Si mientras tanto terminaron, ya no hay nada que preguntar.
-            let answer = if busy.is_empty() {
+            let answer = if !closing::asks(&bench.desks, target) {
                 Some(closing::Answer::Close)
-            } else if target == Closing::Update {
-                closing::update(ctx, &bench.desks)
+            } else if target == Closing::Update && !busy.is_empty() {
+                closing::update(ctx, &bench.desks, &unsent)
             } else {
-                closing::dialog(ctx, &busy, name.as_deref())
+                closing::dialog(ctx, &busy, &unsent, name.as_deref())
             };
             if answer == Some(closing::Answer::Close) {
                 confirmed = Some(target);
