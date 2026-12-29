@@ -1313,7 +1313,7 @@
       "auto": "Works inside the folder, and Codex reviews each permission request on its own."
     },
     "mode_detail_antigravity": {
-      "ask": "Asks for permission before editing or running commands.",
+      "ask": "It can edit files in the repo without asking. It asks before running commands.",
       "accept_edits": "Edits without asking. Everything else follows your Antigravity settings.",
       "plan": "Only reads, and proposes a plan before changing anything.",
       "auto": "Needs Antigravity's sandbox. If it isn't available, it keeps asking for permission."

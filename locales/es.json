@@ -1313,7 +1313,7 @@
       "auto": "Trabaja dentro de la carpeta, y Codex revisa solo cada permiso que pida."
     },
     "mode_detail_antigravity": {
-      "ask": "Te pide permiso antes de editar o correr comandos.",
+      "ask": "Puede editar archivos del repo sin preguntar. Los comandos te los pregunta.",
       "accept_edits": "Edita sin preguntar. Lo demás, según tus ajustes de Antigravity.",
       "plan": "Solo lee y te propone un plan antes de cambiar algo.",
       "auto": "Necesita el entorno aislado de Antigravity. Si no está disponible, sigue pidiendo permiso."

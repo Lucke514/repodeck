@@ -48,6 +48,24 @@
 - `none` es un esfuerzo que RepoDeck no conoce: no se ofrece.
 - La versión mínima de cada uno queda en la que se probó, 0.180.0 y 1.6.4. Una anterior se abre igual, con el aviso de E4.
 
-## Falta para T2, con la cuenta del usuario
+## Antigravity 1.6.4 con la cuenta del usuario (T2)
 
-Antigravity trabajando: `working`, `blocked:kind=permission` y `done`; confiar en la carpeta; el identificador y si aparece por otra vía que la línea de estado; retomar en la terminal; las variables de Git en sus comandos, y la firma de sus commits.
+Probado el 2026-12-28 en su Mac, con su permiso, en un repo temporal y con un solo pedido. No se anotó nada de la cuenta.
+
+| Qué | Resultado |
+|---|---|
+| Confiar en la carpeta | Informa `blocked:kind=permission` con el mensaje «Trust this folder?» |
+| Estados | `idle`, `working`, `blocked:kind=permission` por cada comando, `working`, `done` y, al tocar una tecla, `idle` |
+| Al abrir | Puede informar `blocked:kind=auth` por centésimas de segundo aunque haya sesión |
+| Permiso «Pregunta antes» | Con `toolPermission: request-review` creó un archivo sin preguntar. Solo preguntó por los comandos |
+| Identificador | Viene en `conversation_id` de la línea de estado, vacío al abrir. No hace falta leer el correo, que llega en `email` |
+| Modelo | `model.id` trae por un momento el nombre visible. El esfuerzo es parte del modelo |
+| `agy models` | Una línea por modelo, identificador, tabulador y nombre |
+| `--model` con uno que no existe | No falla: avisa y usa otro |
+| Retomar | Vuelve con todo lo conversado y el mismo identificador, pero no con el mismo modelo |
+| Retomar una que no existe | Escribe `warning: conversation "…" not found` y sigue abierto con una nueva |
+| Variables de Git | Llegan a sus comandos, y el hook definido con ellas corrió |
+| Firma de sus commits | Ninguna |
+| `cycle_mode` | `plan`, `accept-edits` y `auto`. En el modo normal no viene |
+
+No se vieron `error` ni `blocked:kind=question`.

@@ -1297,7 +1297,7 @@ fn deshacer_commits_no_se_ofrece_para_el_primero_un_merge_ni_dos_ramas() {
 fn others() -> [(Provider, &'static str, String); 2] {
     // El de Codex suma el identificador a lo que escribe.
     let codex = "No saved session found with ID".to_owned();
-    let agy = format!("conversation \"{SAVED_ID}\" not found");
+    let agy = format!("warning: conversation \"{SAVED_ID}\" not found");
     [
         (Provider::Codex, "codex", codex),
         (Provider::Antigravity, "agy", agy),

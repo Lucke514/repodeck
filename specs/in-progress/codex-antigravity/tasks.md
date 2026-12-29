@@ -19,14 +19,14 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T2 — Comprobar Antigravity con una sesión iniciada
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R1, R5, R6, R8, E5, E6
 - **Files**: `specs/in-progress/codex-antigravity/comprobado.md`
 - **Do**: Con la cuenta del usuario, en su computador y en un repo desechable: estados que informa, espera de permiso, confiar en la carpeta, identificador, retomar, variables de Git y la firma de sus commits. Consume un poco de su cupo, así que se hace con su permiso.
 - **Acceptance**: Se ve cada estado de R5, y se sabe de dónde sale el identificador sin guardar el correo.
 - **Verify**: la salida de cada paso, anotada sin datos de la cuenta
-- **Notes**: —
+- **Notes**: Hecho en el Mac de Lucke, con su permiso y un solo pedido. Lo comprobado está en `comprobado.md`. No aparecieron `error` ni `blocked:kind=question`.
 
 ## T3 — Dibujar las pantallas en Claude Design
 
@@ -96,7 +96,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T9 — Abrir y retomar Antigravity
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R1, R2, R5, R6, E4, E5, E6, E7, E8, E9
 - **Files**: `src/core/provider.rs`, `src/services/agent/antigravity/mod.rs`, `src/services/agent/antigravity/options.rs`, `src/services/agent/status_line.rs`, `src/services/agent/claude/status_line.rs`, `src/services/agent_status.rs`, `src/main.rs`, `tests/agentes.rs`
@@ -107,7 +107,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 
 ## T10 — Que las reglas de commits rijan en los dos
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3, C4 · **Implements**: R8
 - **Files**: `src/services/guard.rs`, `src/services/agent/codex/mod.rs`, `tests/reglas.rs`, `src/core/rules/signature.rs`
@@ -169,7 +169,7 @@ T1, T2 y T3 no tocan `src/`. El resto se programa sobre `feat/verificaciones-age
 - **Do**: Pruebas que se corren a mano y repiten lo de T1 y T2 desde RepoDeck: abrir, ver el estado, responder un permiso, hacer un commit que no cumple y retomar. Usan la cuenta del usuario, así que las corre él.
 - **Acceptance**: Pasan en el computador del usuario, y los programas de mentira responden lo mismo que los reales.
 - **Verify**: `cargo test --test agentes_reales -- --ignored`
-- **Notes**: —
+- **Notes**: Ajustado a lo que hizo el programa real en T2: modelos de `agy models`, modelo que se vuelve a pasar al retomar desde la sesión, espera de un segundo antes de mostrar que falta la sesión, y conversación perdida con el programa abierto. Los arreglos se probaron con el programa de mentira. Clean-code: 0 hits · close calls: «Pregunta antes» y «Acepta ediciones» casi no se distinguen en Antigravity
 
 ## T16 — Documentar y dejar el diseño al día
 
