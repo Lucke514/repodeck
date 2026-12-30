@@ -17,25 +17,25 @@
 
 ## T2 [P] — Reconocer el límite de cada programa
 
-- [ ] Done
-- **Owner**: feat/seguir-con-otro-agente, 2026-12-30
+- [x] Done
+- **Owner**: —
 - **Component**: C1 · **Implements**: R1, E3
 - **Files**: `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/agent/codex/mod.rs`, `src/services/agent/antigravity/mod.rs`, `src/services/agent_status.rs`
 - **Do**: Sumar `StopFailure` y `Session::limit()`, y borrarlo cuando el agente vuelve a trabajar.
 - **Acceptance**: Un límite se distingue de un error de red en Claude Code y en Codex.
 - **Verify**: `cargo test agent` con los avisos capturados el 2026-12-29 y un programa de prueba
-- **Notes**: —
+- **Notes**: 2026-12-30, hecho. Antigravity queda sin reconocer hasta verlo (T1): su corte dice «Se cortó». Sin código muerto ni duplicado.
 
 ## T3 [P] — Armar el mensaje
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C2 · **Implements**: R4, E2
 - **Files**: `src/core/handoff.rs`, `src/core/mod.rs`, `locales/es.json`, `locales/en.json`
 - **Do**: Escribir la función y sus textos.
 - **Acceptance**: Cada criterio de R4 tiene su prueba, también el máximo y el `@`.
 - **Verify**: `cargo test handoff`, que incluye `the_message_fits`
-- **Notes**: —
+- **Notes**: 2026-12-30, hecho. Lo citado va entre cercas, algo que el tablero no muestra: hay que ponerlo al día. Sin código muerto ni duplicado.
 
 ## T4 — La ventana «Seguir con otro agente»
 

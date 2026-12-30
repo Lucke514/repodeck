@@ -1644,6 +1644,16 @@
   "list": {
     "and": "%{first} y %{last}"
   },
+  "handoff": {
+    "intro": "Sigue un trabajo que empezó %{agent}.",
+    "intro_limit": "Sigue un trabajo que empezó %{agent} y que no terminó porque llegó a su límite.",
+    "asked": "Lo que pedí:",
+    "answered": "Lo último que respondió %{agent}:",
+    "changes": "Cambios sin commit en %{repo}:",
+    "changes_branch": "Cambios sin commit en %{repo}, rama %{branch}:",
+    "review": "Revisa esos cambios antes de seguir y no los deshagas.",
+    "trimmed": "(Se quitó una parte para que quepa.)"
+  },
   "review": {
     "nav": "Cambios",
     "summary": "en %{files} de %{repos}",

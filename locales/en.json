@@ -1644,6 +1644,16 @@
   "list": {
     "and": "%{first} and %{last}"
   },
+  "handoff": {
+    "intro": "Continue a job that %{agent} started.",
+    "intro_limit": "Continue a job that %{agent} started and didn't finish because it reached its limit.",
+    "asked": "What I asked for:",
+    "answered": "The last thing %{agent} answered:",
+    "changes": "Uncommitted changes in %{repo}:",
+    "changes_branch": "Uncommitted changes in %{repo}, branch %{branch}:",
+    "review": "Review those changes before you go on and don't undo them.",
+    "trimmed": "(Part of this was removed so it fits.)"
+  },
   "review": {
     "nav": "Changes",
     "summary": "in %{files} across %{repos}",
