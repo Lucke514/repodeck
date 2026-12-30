@@ -1226,6 +1226,7 @@
       "done": "Finished",
       "cut": "Stopped with an error",
       "closed": "Closed",
+      "limit": "Reached its limit",
       "reopening": "Reopening"
     }
   },
@@ -1240,6 +1241,7 @@
     "cancel_change": "Cancel the change",
     "unmet": "%{agent} didn't accept everything you chose. What you see here is in effect.",
     "was_cut": "This session stopped",
+    "was_limited": "%{agent} reached its limit",
     "was_closed": "This session is closed",
     "is_saved": "The conversation is saved.",
     "forgotten": "%{agent} no longer has this conversation.",
@@ -1374,7 +1376,6 @@
     "title": "Continue with another agent",
     "subtitle": "%{title}, in %{place}",
     "subtitle_branch": "%{title}, in %{place}, branch %{branch}",
-    "limit": "Reached its limit",
     "in_use": "In use",
     "none": "To continue you need another agent that's ready.",
     "chosen": "You chose %{agent}.",
@@ -1563,6 +1564,7 @@
     "waiting": "When they're waiting for me",
     "ended": "When they finish",
     "open": "Open",
+    "limit": "%{agent} reached its limit, in %{place}",
     "body": "%{what}, %{repo} in %{workspace}",
     "body_whole": "%{what}, all of %{workspace}",
     "verified": "Finished, verified",

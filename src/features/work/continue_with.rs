@@ -14,7 +14,7 @@ use crate::core::handoff::{self, Changes, Handoff};
 use crate::core::provider::Provider;
 use crate::core::review;
 use crate::features::action::Action;
-use crate::services::agent::{Options, Session as AgentSession};
+use crate::services::agent::{Activity, Options, Session as AgentSession};
 use crate::services::task::Task;
 use crate::services::tools::Tools;
 use crate::ui::icons::Icon;
@@ -109,6 +109,11 @@ impl Continuation {
         self.form.is_ready = false;
     }
 
+    /// La persona ya la confirmó, y el otro agente no se abrió.
+    pub fn has_failed(&self) -> bool {
+        self.failed.is_some()
+    }
+
     /// Se volvió a pedir una que estaba guardada.
     pub fn reopen(&mut self, opener: Option<Id>) {
         self.opener = opener;
@@ -192,13 +197,15 @@ pub fn show(
     let sessions = bench.desks.iter().flat_map(|desk| &desk.sessions);
     let agents = sessions.filter_map(Session::agent);
     let limited = agents.filter(|agent| agent.limit().is_some());
-    let limited = limited.map(AgentSession::provider).collect();
+    let limited: Vec<_> = limited.map(AgentSession::provider).collect();
     let desk = bench.desks.iter().find(|desk| desk.session(id).is_some())?;
     let session = desk.session(id)?;
     let agent = session.agent()?;
+    let from = agent.provider();
+    let state = left(session, limited.contains(&from));
     continuation.form.passing = Some(Passing {
-        from: agent.provider(),
-        is_working: session.is_working(),
+        from,
+        state,
         limited,
     });
     continuation.write(agent);
@@ -215,6 +222,18 @@ pub fn show(
         agents,
         actions,
     ))
+}
+
+/// Cómo está el que se deja.
+fn left(session: &Session, is_limited: bool) -> String {
+    let has_ended = matches!(session.activity(), Activity::Cut | Activity::Closed);
+    let state = match () {
+        () if is_limited => t!("work.state.limit"),
+        () if session.is_working() => t!("work.state.working"),
+        () if has_ended => return session.state(),
+        () => t!("continue.in_use"),
+    };
+    state.into_owned()
 }
 
 fn dialog(

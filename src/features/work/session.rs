@@ -333,7 +333,9 @@ impl Session {
         if self.is_reopening() {
             return t!("work.state.reopening").into_owned();
         }
+        let is_limited = || self.agent().is_some_and(|agent| agent.limit().is_some());
         let text = match (&self.work, self.activity()) {
+            (_, Activity::Cut) if is_limited() => t!("work.state.limit"),
             (Work::Script(..), Activity::Open) => t!("work.state.working"),
             (Work::Script(..), Activity::Closed) => t!("work.state.done"),
             (_, Activity::Open) => t!("work.state.open"),

@@ -1226,6 +1226,7 @@
       "done": "Terminó",
       "cut": "Se cortó",
       "closed": "Se cerró",
+      "limit": "Llegó a su límite",
       "reopening": "Volviendo a abrir"
     }
   },
@@ -1240,6 +1241,7 @@
     "cancel_change": "Cancelar el cambio",
     "unmet": "%{agent} no aceptó todo lo que elegiste. Rige lo que ves aquí.",
     "was_cut": "Esta sesión se cortó",
+    "was_limited": "%{agent} llegó a su límite",
     "was_closed": "Esta sesión se cerró",
     "is_saved": "La conversación está guardada.",
     "forgotten": "%{agent} ya no tiene esta conversación.",
@@ -1374,7 +1376,6 @@
     "title": "Seguir con otro agente",
     "subtitle": "%{title}, en %{place}",
     "subtitle_branch": "%{title}, en %{place}, rama %{branch}",
-    "limit": "Llegó a su límite",
     "in_use": "En uso",
     "none": "Para seguir hace falta otro agente listo.",
     "chosen": "Elegiste %{agent}.",
@@ -1563,6 +1564,7 @@
     "waiting": "Cuando me esperan",
     "ended": "Cuando terminan",
     "open": "Abrir",
+    "limit": "%{agent} llegó a su límite, en %{place}",
     "body": "%{what}, %{repo} en %{workspace}",
     "body_whole": "%{what}, en todo %{workspace}",
     "verified": "Terminó, verificado",

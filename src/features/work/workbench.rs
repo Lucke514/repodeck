@@ -136,6 +136,13 @@ impl Workbench {
         }
     }
 
+    /// El agente sigue por su cuenta: el mensaje guardado queda viejo.
+    fn forget_kept(&mut self, id: u64) {
+        if let Some(session) = self.session(id) {
+            session.kept = None;
+        }
+    }
+
     fn ask_continue(&mut self, ctx: &Context, tools: &Tools, id: u64, opener: Option<Id>) {
         self.readiness.check(ctx, tools);
         self.catalogs.retry();
@@ -820,14 +827,17 @@ impl Workbench {
                 }
             }
             AgentAction::Resume(id) => {
+                self.forget_kept(id);
                 self.agent_mut(id).map(AgentSession::resume);
             }
             AgentAction::ResumeWith(id, prompt) => {
+                self.forget_kept(id);
                 if let Some(agent) = self.agent_mut(id) {
                     agent.resume_with(prompt);
                 }
             }
             AgentAction::StartOver(id) => {
+                self.forget_kept(id);
                 self.agent_mut(id).map(AgentSession::start_over);
             }
             AgentAction::Stop(id) => {
