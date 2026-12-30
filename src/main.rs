@@ -4,6 +4,7 @@ use eframe::egui;
 use repodeck::app::App;
 use repodeck::services::update::{self, Channel, Reopen};
 use repodeck::services::{agent_status, git_hook};
+use repodeck::ui::brand::ICON;
 
 /// Marcas que deja una sesión de Claude Code en su entorno. Si RepoDeck se abre desde una,
 /// las sesiones que lance no deben creerse anidadas.
@@ -24,8 +25,6 @@ const GIT_VARS: [&str; 6] = [
     "GIT_OBJECT_DIRECTORY",
     "GIT_PREFIX",
 ];
-
-const ICON: &[u8] = include_bytes!("../packaging/repodeck.png");
 
 fn main() -> eframe::Result {
     // Git llama a este programa como hook, y Antigravity como línea de estado: hace lo suyo y
