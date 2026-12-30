@@ -172,18 +172,31 @@ pub fn reach(harness: &mut Harness<'_, App>, label: &str) {
 }
 
 pub fn click(harness: &mut Harness<'_, App>, label: &str) {
-    expect(harness, label);
-    // Lo que llega de otro hilo puede mover el botón: el clic espera a que se quede quieto.
-    let mut quiet = (None, 0);
-    let settled = wait(|| {
-        harness.run_steps(2);
-        let place = harness.query_all_by_label(label).next().map(|it| it.rect());
-        quiet = (place, if place == quiet.0 { quiet.1 + 1 } else { 0 });
-        place.is_some() && quiet.1 >= 4
-    });
-    assert!(settled, "«{label}» no se queda quieto");
+    settle(harness, label);
     harness.get_all_by_label(label).next().unwrap().click();
     harness.run_steps(3);
+}
+
+/// Pulsa el último con ese texto: el de la ventana de encima, si la pantalla de abajo lo repite.
+pub fn click_last(harness: &mut Harness<'_, App>, label: &str) {
+    settle(harness, label);
+    harness.get_all_by_label(label).last().unwrap().click();
+    harness.run_steps(3);
+}
+
+/// Lo que llega de otro hilo puede mover el botón: el clic espera a que se quede quieto.
+fn settle(harness: &mut Harness<'_, App>, label: &str) {
+    expect(harness, label);
+    let mut quiet = (Vec::new(), 0);
+    let settled = wait(|| {
+        harness.run_steps(2);
+        let nodes = harness.query_all_by_label(label);
+        let places: Vec<_> = nodes.map(|it| it.rect()).collect();
+        let still = !places.is_empty() && places == quiet.0;
+        quiet = (places, if still { quiet.1 + 1 } else { 0 });
+        quiet.1 >= 4
+    });
+    assert!(settled, "«{label}» no se queda quieto");
 }
 
 pub fn on_screen(harness: &Harness<'_, App>) -> Vec<String> {

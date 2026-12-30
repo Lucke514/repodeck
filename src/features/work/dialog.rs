@@ -34,6 +34,8 @@ pub enum Dialog {
         target: Closing,
         /// Lo que se pregunta incluye comentarios sin enviar.
         has_unsent: bool,
+        /// Lo que se pregunta incluye una actualización en curso.
+        has_update: bool,
     },
     SignIn(SignIn),
     /// El Git que hay no hace cumplir las reglas del workspace.
@@ -48,9 +50,13 @@ pub enum Dialog {
 
 impl Dialog {
     /// La pregunta antes de ese cierre.
-    pub fn closing(desks: &[Desk], target: Closing) -> Self {
+    pub fn closing(desks: &[Desk], target: Closing, has_update: bool) -> Self {
         let has_unsent = !closing::unsent(desks, target).is_empty();
-        Self::Closing { target, has_unsent }
+        Self::Closing {
+            target,
+            has_unsent,
+            has_update,
+        }
     }
 }
 
@@ -60,7 +66,7 @@ pub fn show(
     bench: &mut Workbench,
     tools: &Tools,
     connection: &mut Connection,
-    conversations: &Conversations,
+    (conversations, updating): (&Conversations, Option<Provider>),
     actions: &mut Vec<Action>,
 ) -> Option<Closing> {
     let mut dialog = bench.dialog.take()?;
@@ -141,7 +147,11 @@ pub fn show(
             bench.readiness.of(Provider::Claude) == Some(Readiness::Missing)
                 && needs_claude(ctx, *assistant)
         }
-        Dialog::Closing { target, has_unsent } => {
+        Dialog::Closing {
+            target,
+            has_unsent,
+            has_update,
+        } => {
             let target = *target;
             let busy = closing::interrupted(&bench.desks, target);
             let unsent = closing::unsent(&bench.desks, target);
@@ -151,18 +161,21 @@ pub fn show(
                 }
                 _ => None,
             };
-            let is_over = !closing::asks(&bench.desks, target);
+            let updating = updating.filter(|_| *has_update);
+            // La actualización terminó: se retira la pregunta, para que se vea cómo quedó.
+            let update_ended = *has_update && updating.is_none();
+            let is_over = !closing::asks(&bench.desks, target) && updating.is_none();
             // Si lo que se preguntaba dejó de existir, sin comentarios se cierra: los agentes
             // terminaron. Con ellos se retira la pregunta y no se cierra nada.
             let had_unsent = std::mem::replace(has_unsent, !unsent.is_empty());
-            let answer = if is_over && had_unsent {
+            let answer = if update_ended || is_over && had_unsent {
                 Some(closing::Answer::Keep)
             } else if is_over {
                 Some(closing::Answer::Close)
             } else if target == Closing::Update && !busy.is_empty() {
                 closing::update(ctx, &bench.desks, &unsent)
             } else {
-                closing::dialog(ctx, &busy, &unsent, name.as_deref())
+                closing::dialog(ctx, (&busy, updating), &unsent, name.as_deref())
             };
             if answer == Some(closing::Answer::Close) {
                 confirmed = Some(target);

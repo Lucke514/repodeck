@@ -1,8 +1,9 @@
 # Codex y Antigravity
 
-> Historial de la spec: [specs/in-progress/codex-antigravity](../specs/in-progress/codex-antigravity/)
+> Historial de la spec: [specs/in-progress/codex-antigravity](../specs/in-progress/codex-antigravity/) y
+> [specs/in-progress/actualizar-agentes](../specs/in-progress/actualizar-agentes/)
 > Estado: activa
-> Última actualización: 2026-12-28
+> Última actualización: 2026-12-29
 
 ## Qué hace
 
@@ -92,16 +93,17 @@ Las guardadas antes de esta función son de Claude Code.
 
 ## Comprobar e iniciar sesión
 
-**Ajustes**, en la sección **Agentes**, muestra cómo está cada uno:
+**Ajustes**, en la sección **Agentes**, muestra cómo está cada uno. Si está instalado, muestra también su versión, cuando
+la puede leer, y el botón [**Actualizar**](#actualizar-un-agente).
 
-| Dice | Qué ofrece |
+| Dice | Qué más ofrece |
 |---|---|
 | Comprobando | Nada, espera un momento |
 | Listo | Nada |
 | No está instalado | **Cómo instalarlo** |
 | Sin sesión | **Iniciar sesión** |
 | No se pudo comprobar, con el motivo | **Volver a revisar** |
-| Tienes una versión y hace falta otra | **Cómo actualizarlo** |
+| Tienes una versión y hace falta otra | Nada |
 
 **Iniciar sesión** corre `claude auth login`, `codex login` o `agy login` en una terminal. Al cerrarla, con
 **Volver a Ajustes** o Escape, se comprueba de nuevo. También se comprueba al abrir Ajustes y al volver a la ventana
@@ -113,6 +115,38 @@ el código de salida. Lo que escriben esos comandos no se guarda ni se muestra, 
 Antigravity además manda el correo de la cuenta en los datos de su línea de estado. RepoDeck los recibe para saber cuál
 es la conversación, guarda solo los [campos que usa](arquitectura.md#codex-y-antigravity) y el correo no queda en
 ningún archivo suyo. Si tienes tu propia línea de estado, sigue recibiendo los datos completos.
+
+## Actualizar un agente
+
+**Actualizar** corre el actualizador del propio programa en una terminal dentro de Ajustes:
+
+| Agente | Comando |
+|---|---|
+| Claude Code | `claude update` |
+| Codex | `codex update` |
+| Antigravity | `agy update` |
+
+Cada programa decide cómo actualizarse según cómo lo instalaste. Si te pide algo, respóndelo en esa terminal. RepoDeck
+no actualiza nada sin que pulses el botón, y **no avisa si salió una versión nueva**.
+
+En la pantalla de trabajo, el aviso de un agente con una versión antigua también ofrece **Actualizar**. Abre Ajustes con
+la actualización de ese agente.
+
+- **Con agentes de ese programa abiertos**, en cualquier workspace, pregunta antes. Siguen con la versión anterior hasta
+  que los reinicies, y podrían cortarse. Eliges **Cancelar** o **Actualizar igual**.
+- **Mientras corre**, ni Escape ni un clic fuera la cortan. Solo **Detener**, y el programa puede quedar a medias. Si
+  cierras RepoDeck, pregunta antes.
+- **Al terminar**, RepoDeck vuelve a leer la versión y con eso dice el resultado: de cuál a cuál pasó, o que sigue en la
+  misma. Seguir en la misma puede ser normal: por ejemplo, Homebrew puede ir atrasado.
+- **Si la nueva todavía no alcanza** para ver su estado, lo dice y repite qué versión hace falta.
+- **Si no puede leer la versión**, ofrece **Volver a revisar**.
+
+### Si falla
+
+Si el actualizador termina con error, la terminal queda a la vista para que leas el motivo. Puedes pulsar **Reintentar**,
+o **Cómo actualizarlo**, que abre la página oficial del agente para que sigas sus pasos.
+
+Un Codex anterior al 0.128.0 no sabe actualizarse solo. RepoDeck lo dice y ofrece **Cómo actualizarlo**.
 
 ## Reglas de commits
 

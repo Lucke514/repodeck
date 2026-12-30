@@ -291,6 +291,7 @@ impl App {
     }
 
     fn show_dialog(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let updating = self.updating();
         let tools = &self.environment.tools;
         let connection = &mut self.connection;
         if let Some(target) = dialog::show(
@@ -298,7 +299,7 @@ impl App {
             &mut self.bench,
             tools,
             connection,
-            &self.conversations,
+            (&self.conversations, updating),
             actions,
         ) {
             self.close(ctx, target);
@@ -338,12 +339,12 @@ impl eframe::App for App {
         if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
             let close = Action::Nav(NavAction::Close(Closing::App));
             let may_leave = self.bench.may_leave(close).is_some();
-            let asks = closing::asks(&self.bench.desks, Closing::App);
-            if !may_leave || asks {
+            let question = self.question(Closing::App);
+            if !may_leave || question.is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             }
-            if may_leave && asks {
-                self.bench.dialog = Some(Dialog::closing(&self.bench.desks, Closing::App));
+            if may_leave && question.is_some() {
+                self.bench.dialog = question;
             }
         }
     }
@@ -402,9 +403,7 @@ impl eframe::App for App {
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
             self.show_palette(&ctx, &mut actions);
-            // «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
-            let waits = self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)));
-            if !waits {
+            if !self.new_agent_waits() {
                 self.show_dialog(&ctx, &mut actions);
             }
         }

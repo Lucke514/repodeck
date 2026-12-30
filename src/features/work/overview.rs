@@ -80,6 +80,8 @@ pub fn show(ui: &mut Ui, desks: &[Desk], actions: &mut Vec<Action>) {
     let frame = egui::Frame::new().inner_margin(24);
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
+        // El canal va en el margen de la página.
+        .content_margin(0.0)
         .show(ui, |ui| {
             frame.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 8.0;

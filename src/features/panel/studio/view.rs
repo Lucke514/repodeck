@@ -67,6 +67,8 @@ impl Talk {
         egui::ScrollArea::vertical()
             .id_salt("borrador")
             .auto_shrink([false, false])
+            // El canal va en el margen de la página.
+            .content_margin(0.0)
             .show(ui, |ui| {
                 Frame::new().inner_margin(Margin::same(20)).show(ui, |ui| {
                     style::apply(ui);

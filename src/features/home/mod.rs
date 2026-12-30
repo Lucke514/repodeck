@@ -111,6 +111,8 @@ impl Home {
         ScrollArea::vertical()
             .id_salt("inicio")
             .auto_shrink([false, false])
+            // El canal va en el margen de la página: la columna no se corre.
+            .content_margin(0.0)
             .show(ui, |ui| {
                 let full = ui.available_width();
                 let margin = if full < 900.0 { NARROW_MARGIN } else { MARGIN };

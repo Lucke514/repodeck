@@ -119,6 +119,8 @@ impl Studio {
             let mut sent = false;
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
+                // El canal va en el margen de los lados: el pedido no se corre.
+                .content_margin(0.0)
                 .show(ui, |ui| {
                     style::apply(ui);
                     let side = ((ui.available_width() - WIDTH) / 2.0).max(24.0);

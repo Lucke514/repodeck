@@ -305,7 +305,7 @@ fn nuevo_agente_antiguo_dice_en_su_cabecera_que_no_informa_su_estado() {
         &mut harness,
         "Codex 0.150.0 no informa su estado. Actualízalo a la 0.180.0 para verlo aquí.",
     );
-    assert!(has(&harness, "Cómo actualizarlo"));
+    assert!(has(&harness, "Actualizar: Codex"));
     // Su estado no se inventa.
     let open = harness.query_all_by_label_contains("Codex, abierto");
     assert!(open.count() > 0, "{:#?}", on_screen(&harness));

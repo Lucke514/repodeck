@@ -15,8 +15,8 @@ impl Publish {
     pub(super) fn form(&mut self, ui: &mut Ui, tools: &Tools) -> Option<Request> {
         // El formulario se desplaza entero si la ventana es baja; el pie queda siempre a la vista.
         let room = (ui.ctx().content_rect().height() - 190.0).max(120.0);
-        ScrollArea::vertical().max_height(room).show(ui, |ui| {
-            ui.set_width(ui.available_width() - 6.0);
+        let area = ScrollArea::vertical().max_height(room);
+        style::scroll_in_modal(ui, area, |ui| {
             self.destination(ui);
             self.visibility(ui);
             self.signature(ui);
@@ -161,7 +161,7 @@ impl Publish {
                 };
                 ui.label(style::strong(warning));
                 let text = style::strong(t!("publish.understood"));
-                ui.checkbox(&mut self.understood, text);
+                style::own_fills(ui, |ui| ui.checkbox(&mut self.understood, text));
             });
     }
 

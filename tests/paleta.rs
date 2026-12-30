@@ -869,3 +869,33 @@ fn a_question_that_appears_on_top_takes_the_place_of_the_palette() {
         on_screen(&harness)
     );
 }
+
+/// Con más filas que alto, la paleta se desplaza y las filas terminan antes de la barra.
+#[test]
+fn the_rows_end_before_the_scroll_bar() {
+    let setup = Setup::new();
+    setup.computer.set("signed-in", true);
+    let root = setup.workspace(
+        "ws",
+        &["repo1", "repo2", "repo3", "repo4", "repo5", "repo6"],
+    );
+    let mut harness = setup.open(&root);
+    harness.set_size([1280.0, 360.0].into());
+    harness.run_steps(5);
+    open(&mut harness);
+    text(&mut harness, "repo");
+    let rows: Vec<Rect> = harness
+        .query_all_by_role(Role::ListBoxOption)
+        .map(|row| row.rect())
+        .collect();
+    let bars: Vec<Rect> = harness
+        .query_all_by_role(Role::ScrollBar)
+        .map(|bar| bar.rect())
+        .filter(|bar| bar.x_range().intersects(rows[0].x_range().expand(12.0)))
+        .filter(|bar| bar.y_range().intersects(rows[0].y_range()))
+        .collect();
+    assert_eq!(bars.len(), 1, "{bars:?}");
+    for row in rows {
+        assert!(row.right() <= bars[0].left(), "{row:?} y {:?}", bars[0]);
+    }
+}

@@ -16,6 +16,8 @@ use crate::services::tools::Tools;
 
 /// La versión con que se probó. Una anterior puede no aceptar lo que RepoDeck le pide.
 pub(super) const MIN_VERSION: [u32; 3] = [0, 180, 0];
+/// La primera que sabe actualizarse. Una anterior toma `update` como un pedido y abre una sesión.
+pub(super) const UPDATES_FROM: [u32; 3] = [0, 128, 0];
 /// Que el título diga cuál es la conversación y cómo se llama.
 const TITLE: &str = r#"tui.terminal_title=["session-id","thread-title"]"#;
 /// Cuántos caracteres del identificador muestra el título antes de recortarlo.

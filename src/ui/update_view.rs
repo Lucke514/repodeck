@@ -47,7 +47,7 @@ pub fn notice(ui: &mut Ui, updater: &Updater) -> Option<Press> {
                         let bar = egui::ProgressBar::new(f32::from(percent) / 100.0)
                             .desired_width(72.0)
                             .text(format!("{percent}%"));
-                        ui.add(bar);
+                        style::own_fills(ui, |ui| ui.add(bar));
                     }
                     None => {
                         ui.spinner();

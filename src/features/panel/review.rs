@@ -255,6 +255,8 @@ impl Editor {
 pub fn code_editor(ui: &mut Ui, id: &'static str, label: &str, text: &mut String, height: f32) {
     egui::ScrollArea::vertical()
         .id_salt(id)
+        // La barra va en el margen del editor.
+        .content_margin(0.0)
         .max_height(height)
         .show(ui, |ui| {
             let editor = egui::TextEdit::multiline(text)

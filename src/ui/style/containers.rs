@@ -1,14 +1,24 @@
 //! Ventanas, tarjetas y filas.
 
 use eframe::egui::{
-    self, Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse,
-    Rect, Response, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
+    Align, Align2, Color32, Context, FontId, Frame, Id, Layout, Margin, Modal, ModalResponse, Rect,
+    Response, ScrollArea, Sense, Shadow, Shape, Stroke, StrokeKind, Ui, Vec2, WidgetInfo,
     accesskit::Role, pos2, vec2,
 };
 
 use super::buttons::HEIGHT;
-use super::{RADIUS, apply, check, focus_ring, font_of, secondary, strong, warning_icon};
+use super::{
+    RADIUS, apply, check, focus_ring, font_of, scroll_in_margin, secondary, strong, warning_icon,
+};
 use crate::ui::theme::colors;
+
+const MODAL_MARGIN: i8 = 24;
+
+/// Lo que se desplaza a todo el ancho de una `modal`, con la barra en su margen.
+pub fn scroll_in_modal<T>(ui: &mut Ui, area: ScrollArea, content: impl FnOnce(&mut Ui) -> T) -> T {
+    let margin = vec2(f32::from(MODAL_MARGIN), 0.0);
+    scroll_in_margin(ui, margin, area, content)
+}
 
 /// Una ventana sobre la app, del ancho pedido o lo que quepa.
 pub fn modal<T>(
@@ -21,7 +31,7 @@ pub fn modal<T>(
         .fill(colors().card)
         .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(10)
-        .inner_margin(Margin::same(24));
+        .inner_margin(Margin::same(MODAL_MARGIN));
     Modal::new(Id::unique(id))
         .frame(frame)
         .backdrop_color(Color32::from_black_alpha(128))
@@ -106,10 +116,10 @@ pub fn notice(
             if !detail.is_empty() {
                 // Uno muy largo se desplaza, sin sacar los botones de la ventana.
                 let room = ui.ctx().content_rect().height() * 0.3;
-                egui::ScrollArea::vertical()
+                let area = ScrollArea::vertical()
                     .id_salt("detalle del aviso")
-                    .max_height(room)
-                    .show(ui, |ui| ui.label(detail));
+                    .max_height(room);
+                scroll_in_margin(ui, vec2(14.0, 0.0), area, |ui| ui.label(detail));
             }
             let mut pressed = None;
             if !buttons.is_empty() {

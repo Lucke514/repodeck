@@ -520,12 +520,12 @@ impl Results {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     // Un comando muy largo se desplaza, sin dejar sin lugar a la salida.
-                    egui::ScrollArea::vertical()
+                    let area = egui::ScrollArea::vertical()
                         .id_salt("comando")
-                        .max_height(height * 0.6)
-                        .show(ui, |ui| {
-                            about(ui, checks, id, entry, output, actions);
-                        });
+                        .max_height(height * 0.6);
+                    style::scroll_in_margin(ui, vec2(16.0, 0.0), area, |ui| {
+                        about(ui, checks, id, entry, output, actions);
+                    });
                 });
             let Some(output) = output else { return };
             style::rule(ui);
@@ -822,7 +822,8 @@ fn written(ui: &mut Ui, entry: &Entry<'_>, output: &Output) {
             let font = FontId::monospace(13.0);
             let height = ui.fonts_mut(|fonts| fonts.row_height(&font));
             // Mientras corre, lo poco que haya va abajo, donde seguirá apareciendo.
-            let used = output.lines.len() as f32 * height;
+            // Con el canal de la barra de abajo.
+            let used = output.lines.len() as f32 * height + f32::from(style::CHANNEL);
             if entry.is_running() {
                 ui.add_space((ui.available_height() - used).max(0.0));
             }
@@ -830,6 +831,7 @@ fn written(ui: &mut Ui, entry: &Entry<'_>, output: &Output) {
                 .id_salt(id)
                 .auto_shrink(false)
                 .stick_to_bottom(true)
+                .content_margin(style::CHANNELS)
                 .show_rows(ui, height, output.lines.len(), |ui, shown| {
                     for line in &output.lines[shown] {
                         let text = RichText::new(line).font(font.clone());
