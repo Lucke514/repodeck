@@ -3,10 +3,11 @@
 mod comun;
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Key, Modifiers, accesskit::Role, accesskit::Toggled};
+use eframe::egui::{Event, Key, Modifiers, accesskit::Role, accesskit::Toggled};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
@@ -15,7 +16,9 @@ use repodeck::core::provider::Provider;
 use comun::agentes::{arguments, install, opened, saved};
 use comun::reglas::real_git;
 use comun::taller::{Setup, sample, talk};
-use comun::{Saved, choose, claude_row, click, expect, has, on_screen, reach, start_agent, wait};
+use comun::{
+    Saved, choose, claude_row, click, expect, git, has, on_screen, reach, start_agent, wait,
+};
 
 const TITLE: &str = "Seguir con otro agente";
 const JOB: &str = "Moneda en los pedidos";
@@ -34,8 +37,6 @@ impl Work {
     fn with(saved: impl FnOnce(&Setup, &Path) -> Saved) -> Self {
         let setup = Setup::new();
         install(&setup);
-        // Sin esto, Codex le pone de nombre el pedido y tapa el del trabajo.
-        fs::write(setup.computer.path("sin-nombre"), "").unwrap();
         let root = setup.workspace("ws", &["api", "web"]);
         let saved = saved(&setup, &root);
         let harness = setup.open_with(&saved, &root);
@@ -128,6 +129,17 @@ impl Work {
 
     fn expect(&mut self, text: &str) {
         expect(&mut self.harness, text);
+    }
+
+    /// Pulsa Ctrl+Enter en el próximo cuadro, sin uno antes solo para las teclas.
+    fn confirm_next_frame(&mut self) {
+        self.harness.input_mut().events.push(Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::COMMAND,
+        });
     }
 
     fn has(&self, text: &str) -> bool {
@@ -436,6 +448,7 @@ fn seguir_no_abre_el_otro_si_el_anterior_no_termina_y_al_reintentar_lo_espera() 
     assert!(shown, "{:#?}", on_screen(&work.harness));
     assert!(asked.elapsed() >= Duration::from_secs(4));
     assert!(!closed.exists() && work.codex_opened() == 0);
+    assert!(work.has("El programa anterior no termina de cerrarse. Inténtalo de nuevo."));
     assert_eq!(work.message(), "Sigue esto");
     work.click("Reintentar");
     let started = wait(|| {
@@ -468,6 +481,14 @@ fn fails(breaks: impl FnOnce(&Setup), mends: impl FnOnce(&Setup)) {
     mends(&work.setup);
     work.click("Con otro agente");
     assert_eq!(work.message(), "Sigue esto");
+    // «Reintentar» es solo para el que falló.
+    work.click("Antigravity, Listo");
+    assert!(work.has("Seguir con Antigravity") && !work.has("Reintentar"));
+    let codex = match work.has("Codex, Recomendado") {
+        true => "Codex, Recomendado",
+        false => "Codex, Listo",
+    };
+    work.click(codex);
     work.click("Reintentar");
     assert_eq!(work.sent("api"), "Sigue esto");
     work.expect(&format!("{JOB}. Codex, sin actividad, api"));
@@ -721,6 +742,234 @@ fn seguir_no_avisa_del_que_se_deja() {
     work.harness.run_steps(6);
     let shown = work.setup.computer.notices.shown();
     assert!(shown.is_empty(), "{shown:?}");
+}
+
+/// Un taller con reglas, para que abrir algo pregunte antes la versión de Git.
+fn with_rules() -> Work {
+    let setup = Setup::new();
+    install(&setup);
+    let git = format!("exec '{}' \"$@\"", real_git().display());
+    setup.computer.program("git", &git);
+    let root = setup.workspace("ws", &["api"]);
+    fs::create_dir_all(root.join(".repodeck")).unwrap();
+    fs::write(root.join(".repodeck/rules.json"), r#"{"maxFiles": 50}"#).unwrap();
+    let harness = setup.open(&root);
+    let mut work = Work {
+        setup,
+        root,
+        harness,
+    };
+    work.start_claude(JOB);
+    work
+}
+
+#[test]
+fn el_limite_se_recuerda_aunque_la_sesion_ya_no_este() {
+    let mut work = Work::claude(JOB);
+    work.reach_limit();
+    work.click(TITLE);
+    work.written();
+    work.click("Seguir con Codex");
+    work.expect(&format!("{JOB}. Codex, sin actividad, api"));
+    work.order("api", "limite");
+    work.expect("Codex llegó a su límite");
+    work.click(TITLE);
+    work.written();
+    assert!(work.is_on("Antigravity, Recomendado"));
+    assert!(!work.is_disabled("Claude Code, Llegó a su límite"));
+}
+
+#[test]
+fn la_tarjeta_del_que_se_deja_mira_su_propio_limite() {
+    let mut work = Work::claude(JOB);
+    start_agent(&mut work.harness, "pagos", Some("web"));
+    work.setup.arguments(&mut work.harness, "web", 1);
+    work.click(&claude_row(JOB, "Sin actividad, api"));
+    work.reach_limit();
+    work.click("pagos. Claude Code, sin actividad, web");
+    work.ask();
+    assert!(work.has("Claude Code, En uso"));
+}
+
+#[test]
+fn reiniciar_no_abre_el_programa_con_el_anterior_vivo() {
+    let mut work = Work::claude(JOB);
+    let closed = work.slow_to_close(8);
+    work.click("Reiniciar");
+    work.harness
+        .get_all_by_label("Reiniciar")
+        .last()
+        .unwrap()
+        .click();
+    let opened = |work: &Work| {
+        let log = fs::read_to_string(work.setup.computer.path("opened")).unwrap();
+        log.lines().count()
+    };
+    work.expect("El programa anterior no termina de cerrarse. Inténtalo de nuevo.");
+    assert!(!closed.exists());
+    assert_eq!(opened(&work), 1);
+    work.click("Retomar");
+    let started = wait(|| {
+        work.harness.step();
+        let started = opened(&work) > 1;
+        assert!(!started || closed.exists(), "corren los dos a la vez");
+        started
+    });
+    assert!(started, "no se volvió a abrir");
+}
+
+/// Pasa a un Codex que pregunta por la carpeta antes de recibir el pedido.
+fn waits_to_trust() -> Work {
+    let mut work = Work::claude(JOB);
+    fs::write(work.setup.computer.path("duda"), "").unwrap();
+    work.ask();
+    work.write("Sigue esto");
+    work.click("Seguir con Codex");
+    // Apenas informa, se ve como un agente más.
+    work.expect(&format!("{JOB}. Codex, pide permiso, api"));
+    work
+}
+
+#[test]
+fn seguir_vuelve_al_anterior_si_el_otro_se_cierra_sin_haber_empezado() {
+    let mut work = waits_to_trust();
+    fs::write(work.setup.computer.path("rechaza"), "").unwrap();
+    work.expect(
+        "No se pudo abrir Codex. La conversación con Claude Code está guardada y la puedes \
+         retomar.",
+    );
+    assert_eq!(work.message(), "Sigue esto");
+    assert!(work.has(&claude_row(JOB, "Se cerró, api")));
+}
+
+#[test]
+fn detener_al_otro_antes_de_que_empiece_no_devuelve_al_anterior() {
+    let mut work = waits_to_trust();
+    work.click("Detener");
+    work.expect(&format!("{JOB}. Codex, se cerró, api"));
+    work.harness.run_steps(10);
+    assert!(!work.has(TITLE));
+    assert!(work.has(&format!("{JOB}. Codex, se cerró, api")));
+}
+
+#[test]
+fn antigravity_tampoco_cambia_el_nombre_del_trabajo_por_el_del_mensaje() {
+    let mut work = Work::claude(JOB);
+    work.ask();
+    work.click("Antigravity, Listo");
+    work.click("Seguir con Antigravity");
+    let row = format!("{JOB}. Antigravity, sin actividad, api");
+    work.expect(&row);
+    // Su nombre llega con la línea de estado, después.
+    std::thread::sleep(Duration::from_millis(700));
+    work.harness.run_steps(10);
+    assert!(work.has(&row), "{:#?}", on_screen(&work.harness));
+}
+
+#[test]
+fn seguir_dice_la_rama_de_un_repo_sin_cambios() {
+    let mut work = Work::claude(JOB);
+    work.ask();
+    let message = work.message();
+    assert!(
+        message.contains("api está en la rama main, sin cambios sin commit."),
+        "{message}"
+    );
+}
+
+#[test]
+fn el_mensaje_guardado_se_olvida_cuando_el_agente_vuelve_a_trabajar() {
+    let mut work = with_rules();
+    work.ask();
+    work.write("Sigue esto");
+    work.setup
+        .computer
+        .program("git", "echo git version 2.43.0");
+    work.click("Seguir con Codex");
+    work.expect("Actualiza Git para abrir un agente");
+    // Con una terminal a la vista, el mensaje espera a que lo pidan.
+    work.click("Abrir una terminal");
+    work.click(&claude_row(JOB, "Sin actividad, api"));
+    work.order("api", "trabaja");
+    work.expect(&claude_row(JOB, "Trabajando, api"));
+    work.ask();
+    assert_ne!(work.message(), "Sigue esto");
+}
+
+#[test]
+fn seguir_no_confirma_el_mensaje_en_el_cuadro_en_que_se_arma() {
+    let mut work = Work::claude(JOB);
+    // Git se queda leyendo los cambios mientras exista `frena`.
+    let brake = work.setup.computer.path("frena");
+    fs::write(&brake, "").unwrap();
+    let hook = work.setup.computer.path("fsmonitor");
+    let script = format!(
+        "#!/bin/sh\nwhile [ -e '{}' ]; do sleep 0.02; done\nexit 1\n",
+        brake.display()
+    );
+    fs::write(&hook, script).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    let hook = hook.display().to_string();
+    git(&work.root.join("api"), &["config", "core.fsmonitor", &hook]);
+    work.open_window();
+    let checked = wait(|| {
+        work.harness.step();
+        work.has("Codex, Recomendado")
+    });
+    assert!(checked);
+    assert!(work.field().unwrap().accesskit_node().is_disabled());
+    // Los cambios terminan de leerse sin que se dibuje nada.
+    fs::remove_file(&brake).unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    work.confirm_next_frame();
+    work.harness.run_steps(10);
+    assert!(work.has(TITLE));
+    assert!(!work.field().unwrap().accesskit_node().is_disabled());
+    assert_eq!(work.codex_opened(), 0);
+}
+
+#[test]
+fn seguir_no_confirma_un_agente_que_cambio_en_ese_cuadro() {
+    let mut work = Work::new();
+    click(&mut work.harness, "Nuevo agente");
+    work.expect("¿Qué quieres que haga?");
+    reach(&mut work.harness, "Codex, Listo");
+    work.harness
+        .get_all_by_label("Empezar")
+        .last()
+        .unwrap()
+        .click();
+    opened(&mut work.harness, &work.setup, "codex", "ws");
+    work.start_claude(JOB);
+    work.answered(JOB);
+    work.ask();
+    assert!(work.is_on("Codex, Recomendado"));
+    // El límite de Codex llega justo cuando la persona confirma.
+    work.order("ws", "limite");
+    std::thread::sleep(Duration::from_secs(1));
+    work.confirm_next_frame();
+    work.harness.run_steps(10);
+    assert!(work.has(TITLE));
+    assert!(work.is_on("Antigravity, Recomendado"));
+    assert!(!work.setup.computer.path("agy-api").exists());
+}
+
+#[test]
+fn seguir_confirmado_otra_vez_mientras_se_cierra_el_anterior_no_cambia_nada() {
+    let mut work = with_rules();
+    work.slow_to_close(3);
+    // La versión de Git tarda: las dos confirmaciones esperan a saberla.
+    let git = format!(
+        "case \"$1\" in --version) sleep 8 ;; esac; exec '{}' \"$@\"",
+        real_git().display()
+    );
+    work.setup.computer.program("git", &git);
+    for message in ["Primero", "Segundo"] {
+        work.ask();
+        work.write(message);
+        work.click("Seguir con Codex");
+    }
+    assert_eq!(work.sent("api"), "Primero");
 }
 
 #[test]

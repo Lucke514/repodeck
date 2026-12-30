@@ -2,7 +2,7 @@
 //! revisa y edita antes de enviarlo. Los agentes y sus ajustes son los de «Nuevo agente».
 
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Context, Id, RichText, Ui, Vec2};
 use rust_i18n::t;
@@ -40,6 +40,8 @@ pub struct Continuation {
     written: Option<Written>,
     /// El agente que no se pudo abrir.
     failed: Option<Provider>,
+    /// A cuál se enviaba en el cuadro anterior: solo se confirma lo que ya se vio.
+    shown: Option<Provider>,
 }
 
 /// De dónde salió el mensaje y qué le falta.
@@ -88,6 +90,7 @@ impl Continuation {
             reading: Task::spawn(ctx, move || read(repos)),
             written: None,
             failed: None,
+            shown: None,
         })
     }
 
@@ -121,14 +124,15 @@ impl Continuation {
     }
 
     /// Arma el mensaje cuando ya se leyeron los cambios.
-    fn write(&mut self, agent: &AgentSession) {
+    fn write(&mut self, agent: &AgentSession, is_one: bool) {
         let Some(read) = self.reading.poll() else {
             return;
         };
         let (mut changes, mut unread) = (Vec::new(), Vec::new());
         for repo in read {
             match repo {
-                Ok(repo) if !repo.files.is_empty() => changes.push(repo),
+                // En todo el workspace solo van los que tienen cambios.
+                Ok(repo) if is_one || !repo.files.is_empty() => changes.push(repo),
                 Ok(_) => {}
                 Err(name) => unread.push(name),
             }
@@ -147,7 +151,8 @@ impl Continuation {
             changes: &changes,
         });
         let is_quoted = !prompts.is_empty() || answer.is_some();
-        let source = match (is_quoted, !changes.is_empty()) {
+        let has_changes = changes.iter().any(|repo| !repo.files.is_empty());
+        let source = match (is_quoted, has_changes) {
             (true, _) if is_read => Source::Conversation,
             (true, true) => Source::RequestAndChanges,
             (true, false) => Source::Request,
@@ -194,21 +199,24 @@ pub fn show(
     (id, continuation): (u64, &mut Continuation),
     actions: &mut Vec<Action>,
 ) -> Option<Answer> {
+    // Los que se ven cortados por eso, más los que ya no tienen su sesión abierta.
     let sessions = bench.desks.iter().flat_map(|desk| &desk.sessions);
     let agents = sessions.filter_map(Session::agent);
-    let limited = agents.filter(|agent| agent.limit().is_some());
-    let limited: Vec<_> = limited.map(AgentSession::provider).collect();
+    let at_limit = agents.filter(|agent| agent.limit().is_some());
+    let mut limited = bench.limits.current(Instant::now());
+    limited.extend(at_limit.map(AgentSession::provider));
     let desk = bench.desks.iter().find(|desk| desk.session(id).is_some())?;
     let session = desk.session(id)?;
     let agent = session.agent()?;
     let from = agent.provider();
-    let state = left(session, limited.contains(&from));
+    let state = left(session, agent.limit().is_some());
     continuation.form.passing = Some(Passing {
         from,
         state,
         limited,
     });
-    continuation.write(agent);
+    let was_written = continuation.written.is_some();
+    continuation.write(agent, session.repo.is_some());
     let agents = Agents {
         readiness: &bench.readiness,
         catalogs: &mut bench.catalogs,
@@ -217,7 +225,7 @@ pub fn show(
     };
     Some(dialog(
         ctx,
-        continuation,
+        (continuation, was_written),
         (desk, session, agent),
         agents,
         actions,
@@ -238,7 +246,7 @@ fn left(session: &Session, is_limited: bool) -> String {
 
 fn dialog(
     ctx: &Context,
-    continuation: &mut Continuation,
+    (continuation, was_written): (&mut Continuation, bool),
     (desk, session, agent): (&Desk, &Session, &AgentSession),
     mut agents: Agents<'_>,
     actions: &mut Vec<Action>,
@@ -258,6 +266,9 @@ fn dialog(
         let is_written = continuation.written.is_some();
         let is_blank = continuation.form.prompt.trim().is_empty();
         let can_go = chosen.is_some() && is_written && !is_blank;
+        // Si en este cuadro cambió el agente o recién se armó el mensaje, nadie lo ha visto.
+        let is_seen = was_written && continuation.shown == chosen;
+        continuation.shown = chosen;
         let mut go = new_agent::submitted(ui) && can_go;
         let mut cancel = false;
         style::trailing(ui, |ui| {
@@ -271,16 +282,16 @@ fn dialog(
                     }
                 }
                 Some(chosen) => {
-                    let text = match continuation.failed {
-                        Some(_) => t!("continue.retry"),
-                        None => t!("continue.go", agent = chosen.name()),
+                    let text = match continuation.failed == Some(chosen) {
+                        true => t!("continue.retry"),
+                        false => t!("continue.go", agent = chosen.name()),
                     };
                     go |= style::primary(ui, can_go, text).clicked();
                 }
             }
             cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
         });
-        (go, cancel)
+        (go && is_seen, cancel)
     });
     let (go, cancel) = modal.inner;
     if go {

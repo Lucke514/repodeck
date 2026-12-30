@@ -891,8 +891,6 @@ fn erasing_the_data_does_not_lose_comments_without_saying_it() {
 fn seguir_con_otro_agente_no_borra_ni_entrega_los_comentarios() {
     let mut shop = shop();
     install(&shop.setup);
-    // Sin esto, Codex le pone de nombre el pedido.
-    fs::write(shop.setup.computer.path("sin-nombre"), "").unwrap();
     let folder = shop.agent("Moneda", Some("api"));
     shop.review();
     shop.comment_api("cambia esto");

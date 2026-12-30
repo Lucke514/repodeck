@@ -117,8 +117,9 @@ impl Dialogue {
         let blocks = self.log.blocks();
         self.sent.retain(|(text, known, at)| {
             let mut new = blocks.iter().skip(*known);
-            let is_noted =
-                new.any(|block| matches!(block, Block::Prompt(it) if it.trim() == text.trim()));
+            let is_noted = new.any(|block| {
+                matches!(block, Block::Prompt(it) | Block::LocalCommand(it) if it.trim() == text.trim())
+            });
             !is_noted && (is_working || at.elapsed() < UNNOTED)
         });
         let can_ask = terminal.is_running() && self.asks.is_empty() && !is_working;
