@@ -165,20 +165,17 @@ fn row(ui: &mut Ui, known: &Conversation, time: &str, host: &Host<'_>, actions: 
                         },
                     }));
                 }
-                ui.allocate_ui_with_layout(
-                    vec2(52.0, 34.0),
-                    Layout::right_to_left(Align::Center),
-                    |ui| {
-                        ui.set_min_width(52.0);
-                        ui.label(time);
-                    },
-                );
                 if let Some(branch) = &known.branch {
                     header::branch_chip(ui, branch);
                 }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let title = style::strong(&known.title);
-                    ui.add(egui::Label::new(title).truncate());
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        let title = style::strong(&known.title);
+                        ui.add(egui::Label::new(title).truncate());
+                        let detail = format!("{}, {time}", known.provider.name());
+                        ui.add(egui::Label::new(detail).truncate());
+                    });
                 });
             });
         });

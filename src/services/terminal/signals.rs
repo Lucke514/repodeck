@@ -35,6 +35,8 @@ pub enum Need {
     Permission,
     Question,
     SignIn,
+    /// Confiar en la carpeta: se pide como un permiso, con su propio identificador.
+    Trust,
     Other,
 }
 
@@ -49,7 +51,8 @@ pub struct Report {
 pub enum Signal {
     /// Pregunta si la terminal entiende el protocolo.
     Query,
-    Report(Report),
+    /// Informa un estado, o nada si borra el que había informado.
+    Report(Option<Report>),
 }
 
 /// Reconoce los avisos aunque lleguen cortados en cualquier punto.
@@ -125,7 +128,9 @@ fn parse(code: &[u8]) -> Option<Signal> {
         "working" => State::Working,
         "done" => State::Done,
         "error" => State::Error,
+        "clear" => return Some(Signal::Report(None)),
         "blocked" => State::Blocked(match field("kind") {
+            Some("permission") if field("id") == Some("startup/trust") => Need::Trust,
             Some("permission") => Need::Permission,
             Some("question") => Need::Question,
             Some("auth") => Need::SignIn,
@@ -136,7 +141,7 @@ fn parse(code: &[u8]) -> Option<Signal> {
     let message = field("msg")
         .and_then(decode)
         .filter(|message| !message.trim().is_empty());
-    Some(Signal::Report(Report { state, message }))
+    Some(Signal::Report(Some(Report { state, message })))
 }
 
 /// Base64, sin exigir el relleno del final.
@@ -276,10 +281,10 @@ mod tests {
     }
 
     fn report(state: State, message: Option<&str>) -> Signal {
-        Signal::Report(Report {
+        Signal::Report(Some(Report {
             state,
             message: message.map(Into::into),
-        })
+        }))
     }
 
     #[test]
@@ -298,6 +303,15 @@ mod tests {
             let (one, two) = output.split_at(at);
             assert_eq!(signals(&[one, two]), expected, "{at}");
         }
+        let bytes: Vec<&[u8]> = output.chunks(1).collect();
+        assert_eq!(signals(&bytes), expected);
+    }
+
+    #[test]
+    fn clear_takes_back_the_state() {
+        let output = b"\x1b]7501;state=done\x07\x1b]7501;state=clear:app=codex\x1b\\";
+        let expected = [report(State::Done, None), Signal::Report(None)];
+        assert_eq!(signals(&[output]), expected);
         let bytes: Vec<&[u8]> = output.chunks(1).collect();
         assert_eq!(signals(&bytes), expected);
     }

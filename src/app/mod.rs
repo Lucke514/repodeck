@@ -144,6 +144,7 @@ impl App {
             reopen: Reopen::default(),
             noted_language: None,
         };
+        app.bench.readiness.check(ctx, &app.environment.tools);
         if let Some(path) = initial {
             app.open_path(ctx, &path);
         }
@@ -227,7 +228,12 @@ impl App {
             let mut error = welcome::say_missing(&missing);
             for tool in missing {
                 error.push(' ');
-                error.push_str(&t!("tools.how_to", url = tool.install_url()));
+                let url = tool.install_url();
+                error.push_str(&match tool {
+                    // De varios agentes hay que saber cuál es cada dirección.
+                    Tool::Agent(_) => t!("tools.where", name = tool.name(), url = url),
+                    _ => t!("tools.how_to", url = url),
+                });
             }
             self.bench.say(error);
         }
@@ -287,7 +293,14 @@ impl App {
     fn show_dialog(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
         let tools = &self.environment.tools;
         let connection = &mut self.connection;
-        if let Some(target) = dialog::show(ctx, &mut self.bench, tools, connection, actions) {
+        if let Some(target) = dialog::show(
+            ctx,
+            &mut self.bench,
+            tools,
+            connection,
+            &self.conversations,
+            actions,
+        ) {
             self.close(ctx, target);
         }
     }
@@ -353,6 +366,11 @@ impl eframe::App for App {
             self.home.reread();
         }
         self.at_home = at_home;
+        // La persona pudo instalar o iniciar sesión fuera de RepoDeck.
+        let needs_claude = matches!(self.bench.dialog, Some(Dialog::NeedsClaude { .. }));
+        if returned && (self.is_in_settings() || needs_claude || self.bench.shows_start()) {
+            self.bench.readiness.check(&ctx, &self.environment.tools);
+        }
         self.return_focus(&ctx);
         self.palette_keys(&ctx);
         if self.welcome.is_some() {
@@ -384,7 +402,11 @@ impl eframe::App for App {
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
             self.show_palette(&ctx, &mut actions);
-            self.show_dialog(&ctx, &mut actions);
+            // «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
+            let waits = self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)));
+            if !waits {
+                self.show_dialog(&ctx, &mut actions);
+            }
         }
         for action in actions {
             self.apply(&ctx, action);

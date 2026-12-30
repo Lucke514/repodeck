@@ -14,10 +14,14 @@ use eframe::egui::{
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
 use repodeck::app::App;
+use repodeck::core::provider::Provider;
 
+use comun::agentes::{SAVED_ID, install, opened, saved};
 use comun::reglas::real_git;
 use comun::taller::{Setup, asks, result, sample, talk, used};
-use comun::{Saved, choose, click, contents, expect, has, on_screen, start_agent as start, wait};
+use comun::{
+    Saved, choose, claude_row, click, contents, expect, has, on_screen, start_agent as start, wait,
+};
 
 /// Espera un texto que contenga `part`.
 fn expect_part(harness: &mut Harness<'_, App>, part: &str) {
@@ -31,10 +35,6 @@ fn expect_part(harness: &mut Harness<'_, App>, part: &str) {
 fn value_after<'a>(arguments: &'a [String], flag: &str) -> Option<&'a str> {
     let at = arguments.iter().position(|argument| argument == flag)?;
     arguments.get(at + 1).map(String::as_str)
-}
-
-fn row(title: &str, detail: &str) -> String {
-    format!("{title}. {detail}")
 }
 
 fn save(harness: &mut Harness<'_, App>, saved: &mut Saved) {
@@ -89,12 +89,17 @@ fn the_sidebar_says_what_each_agent_needs() {
         ("trabaja", "Trabajando"),
         ("permiso", "Pide permiso"),
         ("pregunta", "Te hizo una pregunta"),
+        // Borrar el estado informado no inventa otro.
+        ("olvida", "Abierto"),
         ("trabaja", "Trabajando"),
         ("falla TGltaXRl", "Se cortó"),
         ("termina", "Terminó"),
     ] {
         setup.order("api", order);
-        expect(&mut harness, &row("Moneda", &format!("{state}, api")));
+        expect(
+            &mut harness,
+            &claude_row("Moneda", &format!("{state}, api")),
+        );
         let waiting = has(&harness, "ws, 1 agente te espera");
         assert_eq!(
             waiting,
@@ -102,13 +107,13 @@ fn the_sidebar_says_what_each_agent_needs() {
         );
     }
     // Al abrirlo deja de ser novedad.
-    click(&mut harness, &row("Moneda", "Terminó, api"));
-    expect(&mut harness, &row("Moneda", "Sin actividad, api"));
+    click(&mut harness, &claude_row("Moneda", "Terminó, api"));
+    expect(&mut harness, &claude_row("Moneda", "Sin actividad, api"));
 
     setup.order("api", "titulo Moneda en los pedidos");
     expect(
         &mut harness,
-        &row("Moneda en los pedidos", "Sin actividad, api"),
+        &claude_row("Moneda en los pedidos", "Sin actividad, api"),
     );
     let data = r#"datos {"model":{"id":"claude-opus-5-6","display_name":"Opus 5.6"},"effort":{"level":"high"},"context_window":{"used_percentage":42}}"#;
     setup.order("api", data);
@@ -127,18 +132,18 @@ fn two_workspaces_keep_working_side_by_side() {
     let mut harness = setup.open(&one);
     start(&mut harness, "Moneda", Some("api"));
     setup.order("api", "trabaja");
-    expect(&mut harness, &row("Moneda", "Trabajando, api"));
+    expect(&mut harness, &claude_row("Moneda", "Trabajando, api"));
 
     setup.computer.will_pick(&two);
     click(&mut harness, "Abrir otro workspace");
     click(&mut harness, "Abrir otra carpeta");
     expect(&mut harness, "dos");
-    assert!(!has(&harness, &row("Moneda", "Trabajando, api")));
+    assert!(!has(&harness, &claude_row("Moneda", "Trabajando, api")));
     // Pide algo mientras se mira el otro.
     setup.order("api", "permiso");
     expect(&mut harness, "uno, 1 agente te espera");
     click(&mut harness, "uno, 1 agente te espera");
-    expect(&mut harness, &row("Moneda", "Pide permiso, api"));
+    expect(&mut harness, &claude_row("Moneda", "Pide permiso, api"));
 
     // Abrir uno que ya está abierto lleva a su pestaña.
     setup.computer.will_pick(&two);
@@ -153,7 +158,7 @@ fn two_workspaces_keep_working_side_by_side() {
     click(&mut harness, "Refrescar");
     expect(&mut harness, "La carpeta de este workspace ya no está");
     click(&mut harness, "uno, 1 agente te espera");
-    expect(&mut harness, &row("Moneda", "Pide permiso, api"));
+    expect(&mut harness, &claude_row("Moneda", "Pide permiso, api"));
 }
 
 #[test]
@@ -166,7 +171,7 @@ fn a_change_waits_for_claude_and_reopens_only_that_agent() {
     let first = setup.arguments(&mut harness, "api", 1);
     let id = value_after(&first, "--session-id").unwrap().to_owned();
     setup.order("api", "trabaja");
-    expect(&mut harness, &row("Moneda", "Trabajando, api"));
+    expect(&mut harness, &claude_row("Moneda", "Trabajando, api"));
 
     let change = |harness: &mut Harness<'_, App>| {
         click(harness, "Modelo de siempre");
@@ -186,7 +191,7 @@ fn a_change_waits_for_claude_and_reopens_only_that_agent() {
     assert_eq!(value_after(&second, "--effort"), Some("low"));
     assert_eq!(value_after(&second, "--"), None);
     // El título sigue, y el otro agente no se enteró.
-    expect(&mut harness, &row("Moneda", "Sin actividad, api"));
+    expect(&mut harness, &claude_row("Moneda", "Sin actividad, api"));
     setup.arguments(&mut harness, "web", 1);
 
     // Claude Code dejó rigiendo otra cosa.
@@ -272,12 +277,15 @@ fn a_session_that_ends_can_be_resumed_now_or_later() {
     click(&mut harness, "Retomar");
     let third = setup.arguments(&mut harness, "api", 3);
     assert_eq!(value_after(&third, "--resume"), Some(&*id));
-    expect(&mut harness, &row("Moneda", "Sin actividad, api"));
+    expect(&mut harness, &claude_row("Moneda", "Sin actividad, api"));
 
     // Claude Code ya la borró.
     setup.order("api", "dice No conversation found with session ID: x");
     setup.order("api", "sale 1");
-    expect(&mut harness, "Claude Code ya no tiene esta conversación.");
+    expect(
+        &mut harness,
+        "Claude Code ya no tiene esta conversación. Puedes empezar una nueva con Claude Code en el mismo repo.",
+    );
     click(&mut harness, "Quitar de la lista");
     expect(&mut harness, "¿En qué trabajamos?");
     assert!(!has(&harness, "Moneda"));
@@ -292,13 +300,13 @@ fn closing_names_who_would_be_interrupted() {
     start(&mut harness, "Pagos", Some("web"));
     setup.order("api", "trabaja");
     setup.order("web", "termina");
-    expect(&mut harness, &row("Moneda", "Trabajando, api"));
-    expect(&mut harness, &row("Pagos", "Sin actividad, web"));
+    expect(&mut harness, &claude_row("Moneda", "Trabajando, api"));
+    expect(&mut harness, &claude_row("Pagos", "Sin actividad, web"));
 
     click(&mut harness, "Cerrar ws");
     expect(&mut harness, "Hay 1 agente sin terminar en ws");
     click(&mut harness, "Seguir trabajando");
-    expect(&mut harness, &row("Moneda", "Trabajando, api"));
+    expect(&mut harness, &claude_row("Moneda", "Trabajando, api"));
     click(&mut harness, "Cerrar ws");
     click(&mut harness, "Detener y cerrar");
     expect(&mut harness, "Abrir otra carpeta");
@@ -346,7 +354,10 @@ fn everything_works_without_a_mouse() {
     assert!(shown(&harness).starts_with("Moneda"));
     // Lo que se escribe va al agente: el foco volvió a su terminal.
     setup.order("uno", "termina");
-    expect_part(&mut harness, "Sin actividad, todo el workspace");
+    expect_part(
+        &mut harness,
+        "Claude Code, sin actividad, todo el workspace",
+    );
     press(&mut harness, mods, Key::W);
     assert!(shown(&harness).starts_with("Pagos"));
 }
@@ -381,7 +392,7 @@ fn all_the_agents_are_together_and_each_can_be_handled_from_its_row() {
 
     // Va al agente, aunque sea de otro workspace.
     click(&mut harness, "Ir, Moneda");
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
 }
 
 #[test]
@@ -400,25 +411,25 @@ fn two_agents_of_different_workspaces_are_seen_at_once() {
     let pair = |harness: &mut Harness<'_, App>| {
         click(harness, "Ver dos a la vez");
         click(harness, "Moneda. uno, api");
-        expect(harness, "uno, api");
-        expect(harness, "dos, web");
+        expect(harness, "uno, Claude Code en api");
+        expect(harness, "dos, Claude Code en web");
     };
     pair(&mut harness);
     click(&mut harness, "Sacar «Moneda» de la vista");
-    expect(&mut harness, "web, rama main");
+    expect(&mut harness, "Claude Code en web, rama main");
     // Al sacarlo no se detiene.
     click(&mut harness, "uno");
-    expect(&mut harness, &row("Moneda", "Sin actividad, api"));
+    expect(&mut harness, &claude_row("Moneda", "Sin actividad, api"));
     click(&mut harness, "dos");
 
     pair(&mut harness);
     click(&mut harness, "Sacar «Pagos» de la vista");
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
     click(&mut harness, "dos");
     pair(&mut harness);
     // Ya no caben los dos: queda el de la izquierda, que tiene el teclado.
     harness.set_size([900.0, 700.0].into());
-    expect(&mut harness, "web, rama main");
+    expect(&mut harness, "Claude Code en web, rama main");
     assert!(!has(&harness, "Ver dos a la vez"));
 }
 
@@ -846,7 +857,7 @@ fn audited(rules: Option<&str>, repos: &[&str], before: impl FnOnce(&Setup, &Pat
     start(&mut harness, AUDITED, None);
     setup.arguments(&mut harness, "ws", 1);
     setup.order("ws", "trabaja");
-    expect_part(&mut harness, "Trabajando");
+    expect_part(&mut harness, &claude_row(AUDITED, "Trabajando"));
     Audited {
         setup,
         root,
@@ -888,7 +899,7 @@ impl Audited {
     /// Otro turno del agente, con un commit.
     fn work_again(&mut self, dir: &Path, file: &str, message: &str) {
         self.setup.order("ws", "trabaja");
-        expect_part(&mut self.harness, "Trabajando");
+        expect_part(&mut self.harness, &claude_row(AUDITED, "Trabajando"));
         commit(dir, file, message);
         self.finish();
     }
@@ -1023,14 +1034,14 @@ fn reglas_sin_nada_que_decir_la_fila_se_ve_como_siempre() {
         test.finish();
         expect(
             &mut test.harness,
-            &row(AUDITED, "Sin actividad, todo el workspace"),
+            &claude_row(AUDITED, "Sin actividad, todo el workspace"),
         );
         // Da tiempo a que llegue lo que se revisa en otro hilo.
         std::thread::sleep(Duration::from_millis(700));
         test.harness.run_steps(5);
         expect(
             &mut test.harness,
-            &row(AUDITED, "Sin actividad, todo el workspace"),
+            &claude_row(AUDITED, "Sin actividad, todo el workspace"),
         );
     }
 }
@@ -1134,7 +1145,10 @@ fn reglas_dos_agentes_a_la_vez_lo_dicen_y_no_dejan_deshacer() {
     start(&mut test.harness, "Pruebas de pago", Some("api"));
     test.setup.arguments(&mut test.harness, "api", 1);
     test.setup.order("api", "trabaja");
-    expect_part(&mut test.harness, "Pruebas de pago. Trabajando");
+    expect_part(
+        &mut test.harness,
+        &claude_row("Pruebas de pago", "Trabajando"),
+    );
     commit(&api, "a", "de cualquiera");
     let tip = head(&api);
 
@@ -1204,7 +1218,7 @@ fn deshacer_commits_conserva_los_cambios_en_cada_repo() {
     click(&mut test.harness, "Volver");
     expect(
         &mut test.harness,
-        &row(AUDITED, "Sin actividad, todo el workspace"),
+        &claude_row(AUDITED, "Sin actividad, todo el workspace"),
     );
     expect_part(&mut test.harness, "web. trabajo, 1 cambio");
 }
@@ -1277,4 +1291,125 @@ fn deshacer_commits_no_se_ofrece_para_el_primero_un_merge_ni_dos_ramas() {
         "Está en más de una rama: no se puede deshacer desde aquí.",
     );
     assert!(!test.says("Deshacer"));
+}
+
+/// Los que no son Claude Code, con el nombre de su programa y lo que escriben al no tener una
+/// conversación.
+fn others() -> [(Provider, &'static str, String); 2] {
+    // El de Codex suma el identificador a lo que escribe.
+    let codex = "No saved session found with ID".to_owned();
+    let agy = format!("warning: conversation \"{SAVED_ID}\" not found");
+    [
+        (Provider::Codex, "codex", codex),
+        (Provider::Antigravity, "agy", agy),
+    ]
+}
+
+/// La orden para el programa de mentira que trabaja en `api`.
+fn tell(setup: &Setup, program: &str, order: &str) {
+    match program {
+        "agy" => setup.order("agy-api", order),
+        _ => setup.order("api", order),
+    }
+}
+
+#[test]
+fn nombra_al_agente_en_la_fila_y_la_cabecera_y_pide_en_su_terminal() {
+    for (provider, program, _) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        fs::write(setup.computer.path("desconfia"), "").unwrap();
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        click(&mut harness, "Retomar");
+        let trust = format!("Responde aquí. {name} pide confiar en esta carpeta.");
+        expect(&mut harness, &trust);
+        // El nombre de la conversación puede llegar recién después.
+        expect_part(&mut harness, &format!(". {name}, pide permiso, api"));
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        // Responde la persona, en su terminal.
+        assert!(!has(&harness, "Volver a la conversación"));
+        harness.key_press(Key::Enter);
+        let title = "Moneda en los pedidos";
+        expect(
+            &mut harness,
+            &format!("{title}. {name}, sin actividad, api"),
+        );
+        assert!(!has(&harness, &trust));
+
+        tell(&setup, program, "permiso");
+        let permission = format!("Responde aquí. {name} pide permiso en su terminal.");
+        expect(&mut harness, &permission);
+        tell(&setup, program, "trabaja");
+        expect(&mut harness, &format!("{title}. {name}, trabajando, api"));
+        assert!(!has(&harness, &permission));
+
+        // Junto a uno de Claude Code, solo este muestra su conversación. Se recomienda el último
+        // que se usó, así que hay que elegirlo.
+        click(&mut harness, "Nuevo agente");
+        click(&mut harness, "Claude Code, Listo");
+        click(&mut harness, "Empezar");
+        setup.arguments(&mut harness, "ws", 1);
+        expect(&mut harness, "Conversación");
+        click(&mut harness, "Ver dos a la vez");
+        click(&mut harness, &format!("{title}. ws, api"));
+        expect(&mut harness, &format!("ws, {name} en api"));
+        expect(&mut harness, "ws, Claude Code en todo el workspace");
+        assert!(!has(&harness, "Conversación"));
+        tell(&setup, program, "permiso");
+        expect(&mut harness, &permission);
+    }
+}
+
+#[test]
+fn nombra_al_agente_de_cada_conversacion_y_retoma_ese() {
+    for (provider, program, _) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        expect(&mut harness, name);
+
+        click(&mut harness, "api. main, limpio");
+        click(&mut harness, "Conversaciones anteriores");
+        expect_part(&mut harness, &format!("{name}, "));
+        expect_part(&mut harness, "cada agente vuelve con todo lo conversado");
+        click(&mut harness, "Retomar, Moneda");
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        let said = opened(&mut harness, &setup, program, "api");
+        assert!(said.iter().any(|argument| argument == SAVED_ID), "{said:?}");
+    }
+}
+
+#[test]
+fn nombra_al_agente_que_perdio_la_conversacion_y_abre_otra_con_el() {
+    for (provider, program, lost) in others() {
+        let name = provider.name();
+        let setup = Setup::new();
+        install(&setup);
+        let root = setup.workspace("ws", &["api"]);
+        let flag = setup.computer.path("falla");
+        fs::write(&flag, lost).unwrap();
+        let mut harness = setup.open_with(&saved(&root, provider, "es"), &root);
+        click(&mut harness, "Retomar");
+        expect(
+            &mut harness,
+            &format!(
+                "{name} ya no tiene esta conversación. Puedes empezar una nueva con {name} en el mismo repo."
+            ),
+        );
+        assert!(!has(&harness, "Retomar"));
+        fs::remove_file(&flag).unwrap();
+        click(&mut harness, "Empezar una nueva");
+        expect(&mut harness, &format!("{name} en api, rama main"));
+        expect_part(&mut harness, &format!(". {name}, sin actividad, api"));
+        // Es el mismo agente, sin la conversación de antes.
+        let said = opened(&mut harness, &setup, program, "api");
+        assert!(
+            !said.iter().any(|argument| argument == SAVED_ID),
+            "{said:?}"
+        );
+    }
 }

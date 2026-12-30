@@ -195,7 +195,10 @@ fn pulling_with_a_working_agent() {
     start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
     setup.arguments(&mut screen, "api", 1);
     setup.order("api", "trabaja");
-    expect(&mut screen, "Moneda en los pedidos. Trabajando, api");
+    expect(
+        &mut screen,
+        "Moneda en los pedidos. Claude Code, trabajando, api",
+    );
     click_part(&mut screen, "api. feature/moneda");
     expect(&mut screen, "1 commit por traer de GitHub");
     pull(&mut screen);
@@ -220,7 +223,10 @@ fn previous_conversations() {
     {
         start_agent(&mut screen, title, Some("api"));
         setup.arguments(&mut screen, "api", times + 1);
-        expect(&mut screen, &format!("{title}. Sin actividad, api"));
+        expect(
+            &mut screen,
+            &format!("{title}. Claude Code, sin actividad, api"),
+        );
     }
     click_part(&mut screen, "api. feature/moneda");
     click(&mut screen, "Conversaciones anteriores");

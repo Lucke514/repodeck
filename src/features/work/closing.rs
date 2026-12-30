@@ -7,6 +7,7 @@ use rust_i18n::t;
 use super::{Desk, Session};
 use crate::core::i18n;
 use crate::features::action::Closing;
+use crate::services::agent::{Session as AgentSession, reports_settings};
 use crate::ui::icons::Icon;
 use crate::ui::style;
 use crate::ui::theme::colors;
@@ -219,15 +220,31 @@ pub enum Restart {
 pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Restart> {
     let modal = style::modal(ctx, "reiniciar", 480.0, |ui| {
         heading(ui, t!("restart.title", name = session.title()).into_owned());
-        let (same, new) = (t!("restart.same"), t!("restart.new"));
-        if style::option(ui, !*over, &same, &t!("restart.same_detail")).clicked() {
-            *over = false;
-        }
-        if style::option(ui, *over, &new, &t!("restart.new_detail")).clicked() {
+        let provider = session.agent().map(AgentSession::provider);
+        let agent = provider.map_or("", |provider| provider.short_name());
+        let blank = session.reopens_blank();
+        // Sin conversación que retomar no hay nada que elegir.
+        if blank {
             *over = true;
+            ui.label(t!("restart.unknown"));
+        } else {
+            let (same, new) = (t!("restart.same"), t!("restart.new"));
+            let detail = match provider.is_none_or(reports_settings) {
+                true => t!("restart.same_detail", agent = agent),
+                false => t!("restart.same_detail_chosen", agent = agent),
+            };
+            if style::option(ui, !*over, &same, &detail).clicked() {
+                *over = false;
+            }
+            if style::option(ui, *over, &new, &t!("restart.new_detail")).clicked() {
+                *over = true;
+            }
         }
-        let (kept, cut) = if *over {
-            (t!("restart.new_keeps"), t!("restart.new_cuts"))
+        let (kept, cut) = if blank {
+            (t!("restart.unknown_keeps"), t!("restart.same_cuts"))
+        } else if *over {
+            let cut = t!("restart.new_cuts", agent = agent);
+            (t!("restart.new_keeps"), cut)
         } else {
             (t!("restart.same_keeps"), t!("restart.same_cuts"))
         };

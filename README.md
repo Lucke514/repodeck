@@ -1,6 +1,7 @@
 # RepoDeck
 
-Entorno gráfico, escrito en Rust, para trabajar con Claude Code sobre varios repositorios a la vez.
+Entorno gráfico, escrito en Rust, para trabajar con Claude Code, Codex o Antigravity sobre varios repositorios a la
+vez.
 
 Un **workspace** es una carpeta con la lista de sus repos (`workspace.repos`) y la configuración
 compartida para Claude (`CLAUDE.md`, `.claude/`). Cada repo se clona adentro y conserva su propio
@@ -26,8 +27,9 @@ historial; el workspace los ignora en git.
 - Se conecta a tu GitHub con `gh`: eliges tus repos de una lista y los clona. También los agrega por url.
 - Publica el workspace en GitHub, privado o público, si quieres.
 - Clona los repos que falten y los actualiza solo en fast-forward.
-- Tiene varios workspaces abiertos, cada uno con sus agentes de Claude Code, en la raíz o dentro de un repo, y
-  dice cuál te espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
+- Tiene varios workspaces abiertos, cada uno con sus agentes, en la raíz o dentro de un repo, y dice cuál te
+  espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
+- Abre Claude Code, Codex o Antigravity y te recomienda cuál usar. Más en [Codex y Antigravity](docs/codex-antigravity.md).
 - Junta los cambios sin commit de todos los repos para comentarlos por línea y enviarlos a un agente. Más en
   [Cambios sin commit](docs/revision-cambios.md).
 - Con un atajo, lleva a un agente, repo o workspace y hace acciones comunes. Más en
@@ -38,11 +40,12 @@ historial; el workspace los ignora en git.
 ## Instalar
 
 Baja el archivo de tu sistema desde [Releases](https://github.com/Lucke514/repodeck/releases). Necesitas `git`,
-[Claude Code](https://code.claude.com) (`claude`) y [GitHub CLI](https://cli.github.com) (`gh`) en el PATH de tu
-shell, además de una cuenta de GitHub. Solo si activas [reglas de commits](docs/reglas-commits.md#git-254), Git tiene
+[GitHub CLI](https://cli.github.com) (`gh`) y al menos un agente en el PATH de tu shell:
+[Claude Code](https://code.claude.com) (`claude`), [Codex](https://learn.chatgpt.com/docs/codex/cli) (`codex`) o
+[Antigravity](https://antigravity.google/docs/install/) (`agy`). Además, una cuenta de GitHub. Solo si activas [reglas de commits](docs/reglas-commits.md#git-254), Git tiene
 que ser 2.54 o más nuevo.
 
-La primera vez, RepoDeck revisa que estén las tres herramientas y tu sesión de GitHub. Sin eso no se puede empezar.
+La primera vez, RepoDeck revisa que estén Git, GitHub CLI, al menos un agente y tu sesión de GitHub. Sin eso no se puede empezar.
 Tu nombre y tu foto quedan solo en tu computador.
 
 **macOS 11 o posterior.** Abre el `.dmg` y arrastra RepoDeck a Aplicaciones. La primera vez, macOS avisa que no pudo
@@ -111,7 +114,8 @@ Un workspace nuevo parte como repo de Git. Más detalles en [Conexión con GitHu
 ### Qué llega a cada repo
 
 Claude Code lee los ajustes solo de la carpeta donde parte la sesión, así que un repo no ve los del
-workspace. Cuando abres Claude en un repo desde RepoDeck, la app le pasa estos, si el repo no los define:
+workspace. Cuando abres Claude en un repo desde RepoDeck, la app le pasa estos, si el repo no los define (a
+[Codex y Antigravity](docs/codex-antigravity.md#lo-que-no-reciben) no les llegan):
 
 - la atribución de commits, de PR y del enlace a la sesión, cada una por separado;
 - el modelo y el idioma en que responde Claude.

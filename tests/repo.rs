@@ -19,6 +19,7 @@ use comun::{Saved, app_with, click, expect, has, on_screen, start_agent, wait};
 
 /// Dice en qué está y espera, sin hacer nada más.
 const FAKE: &str = r#"
+case "$1" in --version|auth) exit 0 ;; esac
 say() { printf '\033]7501;state=%s:app=claude-code%s\033\\' "$1" "$2"; }
 printf '%s\n' "$@" > ROOT/args
 say working
@@ -320,7 +321,7 @@ fn a_working_agent_is_listed_and_pulling_asks_first() {
         .push("main", "b.txt", &lines(&[(1, "de GitHub")]));
     let mut harness = setup.open();
     start_agent(&mut harness, "Moneda", Some("api"));
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     enter(&mut harness);
     expect(&mut harness, "Agentes en este repo");
     expect(&mut harness, "Ir, Moneda");
@@ -414,7 +415,10 @@ fn previous_conversations_are_found_and_resumed() {
     let setup = setup();
     let mut harness = setup.open();
     start_agent(&mut harness, "Validar los totales", Some("api"));
-    expect(&mut harness, "Validar los totales. Trabajando, api");
+    expect(
+        &mut harness,
+        "Validar los totales. Claude Code, trabajando, api",
+    );
     enter(&mut harness);
     expect(&mut harness, "Conversaciones anteriores");
     click(&mut harness, "Conversaciones anteriores");
@@ -439,5 +443,5 @@ fn previous_conversations_are_found_and_resumed() {
     click(&mut harness, "Conversaciones anteriores");
     click(&mut harness, "Retomar, Validar los totales");
     // Ya está abierta: va a ella.
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
 }

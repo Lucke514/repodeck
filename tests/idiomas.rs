@@ -13,8 +13,10 @@ use eframe::egui::{self, Key, Modifiers, Rect, accesskit::Role, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use egui_kittest::{Harness, Node};
 use repodeck::app::App;
+use repodeck::core::provider::Provider;
 use repodeck::services::accepted_rules::AcceptedRules;
 
+use comun::agentes::{SAVED_ID, install, saved};
 use comun::github::Computer;
 use comun::taller::Setup;
 use comun::{
@@ -742,4 +744,129 @@ fn the_rules_keep_the_language_in_view_and_the_git_notice_follows_it() {
     expect(&mut harness, "Update Git to use the rules");
     assert!(has(&harness, "You have version 2.43 and 2.54 is needed"));
     assert_no_spanish(&harness);
+}
+
+/// Ni lo visible ni los nombres para lectores de pantalla hablan de Claude. No hay excepciones: en
+/// este workspace no se abre nada que solo exista en Claude Code.
+fn assert_no_claude(harness: &mut Harness<'_, App>) {
+    harness.run_steps(3);
+    for text in on_screen(harness) {
+        assert!(!text.contains("Claude"), "nombra a Claude: «{text}»");
+    }
+}
+
+/// El botón del modelo, que además dice cuál es.
+fn open_settings(harness: &mut Harness<'_, App>, texts: &BTreeMap<String, String>) {
+    let start = format!("{} ", texts["settings.model"]);
+    let button = on_screen(harness)
+        .into_iter()
+        .find(|text| text.starts_with(&start));
+    click(harness, &button.unwrap());
+    expect(harness, &texts["settings.apply"]);
+}
+
+#[test]
+fn a_session_of_another_agent_never_says_claude() {
+    let _lock = one_at_a_time();
+    let others = [
+        (Provider::Codex, "api", "No saved session found with ID"),
+        (
+            Provider::Antigravity,
+            "agy-api",
+            "warning: conversation \"SAVED\" not found",
+        ),
+    ];
+    for (code, texts) in textos::all() {
+        for (provider, orders, lost) in others {
+            let name = provider.name();
+            let text = |key: &str| texts[key].replace("%{agent}", name);
+            let setup = Setup::new();
+            install(&setup);
+            let root = setup.workspace("ws", &["api"]);
+            let open = || setup.open_with(&saved(&root, provider, &code), &root);
+            let state = |key: &str| format!("{name}, {}, api", texts[key].to_lowercase());
+            let title = "Moneda en los pedidos";
+            let row = |key: &str| format!("{title}. {}", state(key));
+
+            let mut harness = open();
+            expect(&mut harness, name);
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["agent.resume"]);
+            expect(&mut harness, &row("work.state.idle"));
+            assert_no_claude(&mut harness);
+
+            setup.order(orders, "permiso");
+            expect(&mut harness, &text("chat.permission"));
+            assert_no_claude(&mut harness);
+            open_settings(&mut harness, &texts);
+            expect(&mut harness, &text("settings.when_done"));
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["confirm.cancel"]);
+            click(&mut harness, &texts["agent.restart"]);
+            // El detalle de cada opción va pintado: no está entre lo que se puede leer.
+            expect(&mut harness, &texts["restart.same"]);
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["restart.new"]);
+            expect_part(&mut harness, &text("restart.new_cuts"));
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["confirm.cancel"]);
+            click(&mut harness, &texts["tabs.close"].replace("%{name}", "ws"));
+            expect(&mut harness, &texts["closing.detail"]);
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["closing.keep"]);
+            let waiting = texts["tabs.waiting.one"].replace("%{count}", "1");
+            click(
+                &mut harness,
+                &format!("{}, {waiting}", texts["overview.title"]),
+            );
+            expect(&mut harness, &format!("{}, {title}", texts["overview.go"]));
+            assert_no_claude(&mut harness);
+            click(&mut harness, &format!("{}, {title}", texts["overview.go"]));
+
+            // Una conversación nueva, de la que todavía no hay nada que retomar.
+            setup.order(orders, "trabaja");
+            expect(&mut harness, &row("work.state.working"));
+            click(&mut harness, &texts["agent.restart"]);
+            click(&mut harness, &texts["restart.new"]);
+            let restart = harness.get_all_by_label(&texts["agent.restart"]).last();
+            restart.unwrap().click();
+            let fresh = format!("{name}. {}", state("work.state.idle"));
+            expect(&mut harness, &fresh);
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["agent.restart"]);
+            expect(&mut harness, &texts["restart.unknown"]);
+            assert!(!has(&harness, &texts["restart.same"]));
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["confirm.cancel"]);
+            open_settings(&mut harness, &texts);
+            expect(&mut harness, &texts["settings.reopens_new"]);
+            assert!(!has(&harness, &texts["settings.for_workspace"]));
+            assert_no_claude(&mut harness);
+            click(&mut harness, &texts["confirm.cancel"]);
+
+            setup.order(orders, "sale 1");
+            expect(&mut harness, &texts["agent.was_cut"]);
+            assert_no_claude(&mut harness);
+            drop(harness);
+
+            fs::write(
+                setup.computer.path("falla"),
+                lost.replace("SAVED", SAVED_ID),
+            )
+            .unwrap();
+            let mut harness = open();
+            click(&mut harness, &texts["agent.resume"]);
+            expect(&mut harness, &texts["agent.start_new"]);
+            expect_part(&mut harness, &text("agent.forgotten"));
+            assert_no_claude(&mut harness);
+        }
+    }
+}
+
+fn expect_part(harness: &mut Harness<'_, App>, part: &str) {
+    let found = wait(|| {
+        harness.step();
+        on_screen(harness).iter().any(|text| text.contains(part))
+    });
+    assert!(found, "falta «{part}» entre {:#?}", on_screen(harness));
 }

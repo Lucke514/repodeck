@@ -161,11 +161,11 @@ fn agent_row(
     // Lo que dice la verificación o no cumple va en lugar de dónde trabaja.
     let warning = check_results::row_note(checks, session, false);
     let detail = if warning.is_some() {
-        session.state()
+        session.named_state()
     } else if is_quiet {
         session.place()
     } else {
-        format!("{}, {}", session.state(), session.place())
+        format!("{}, {}", session.named_state(), session.place())
     };
     let row = Row {
         icon: Some(check_results::icon(checks, session)),

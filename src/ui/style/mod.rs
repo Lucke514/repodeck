@@ -26,11 +26,11 @@ pub use files::{
 };
 pub use inputs::{
     Closed, choice_card, choices, code_field, field, labeled_field, list, option, segmented,
-    segmented_width, select, small_choices, switch, text_area,
+    segmented_width, select, small_choices, state_card, switch, text_area,
 };
 pub use marks::{
-    avatar, check, check_icon, counter, dot, error_icon, field_name, focus_ring, name, scroll_keys,
-    waiting, warning, warning_icon, working_icon,
+    avatar, caution_icon, check, check_icon, counter, dot, error_icon, field_name, focus_ring,
+    name, scroll_keys, waiting, warning, warning_icon, working_icon,
 };
 pub use text::{brief, code, heading, line, marked, message, strong, text_width, title, warned};
 

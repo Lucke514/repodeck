@@ -6,8 +6,7 @@
 ## Qué hace
 
 Junta en una pantalla los cambios sin commit de todos los repos del workspace. Comentas por línea y envías todos
-los comentarios juntos a un agente. Por ahora sirve solo con Claude Code. Desde aquí no se hace commit ni se
-descartan cambios.
+los comentarios juntos a un agente. Desde aquí no se hace commit ni se descartan cambios.
 
 ## Cómo se usa
 
@@ -72,6 +71,7 @@ El motivo sale junto al botón, y los comentarios se conservan:
 - tiene algo a medio escribir en su terminal;
 - no informa su estado (ver [Claude Code anterior](pantalla-trabajo.md#lo-que-conviene-saber)) o ya no tiene su
   conversación;
+- es [Codex o Antigravity](codex-antigravity.md) y está abierto: elige otro o uno nuevo;
 - el agente elegido se cerró: elige otro;
 - hay un envío que todavía no se confirma.
 
@@ -79,7 +79,8 @@ No hay cola: envía cuando esté libre.
 
 ### Cuándo se borran
 
-Los comentarios se borran cuando el mensaje aparece en la conversación del agente. Si eso no pasa en 20 segundos,
+Los comentarios se borran cuando el mensaje aparece en la conversación del agente. Con Codex y Antigravity, cuya
+conversación no se lee, cuando se ponen a trabajar en él. Si eso no pasa en 20 segundos,
 sin contar lo que tarde en esperarte, o el agente se detiene, verás **No se confirmó que lo recibiera** y siguen
 ahí. Antes de reenviar, mira su conversación y su terminal. Si el mensaje sí llegó, quita los comentarios a mano
 para no repetirlo.

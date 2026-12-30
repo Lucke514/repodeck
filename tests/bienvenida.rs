@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use comun::github::Computer;
 use comun::inicio::save;
-use comun::{Saved, app_with, click, expect, has};
+use comun::{Saved, app_with, click, expect, has, wait};
 use eframe::egui::accesskit::Role;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -113,4 +113,98 @@ fn the_language_changes_at_once_and_what_was_typed_is_kept() {
     expect(&mut again, "Hi, Anita");
     assert!(has(&again, "Get started"));
     assert!(saved.dump().contains("Nord"));
+}
+
+/// Con sesión de GitHub y, de los agentes, solo estos.
+fn with_agents(programs: &[&str]) -> Computer {
+    let computer = Computer::signed_in();
+    computer.install("claude", false);
+    for program in programs {
+        computer.program(program, "exit 0");
+    }
+    computer
+}
+
+fn in_language(code: &str) -> Saved {
+    let mut saved = Saved::first_time();
+    eframe::set_value(&mut saved, "language", &code);
+    saved
+}
+
+#[test]
+fn one_agent_is_enough_whichever_it_is() {
+    let _lock = one_at_a_time();
+    for (program, missing) in [("codex", "Antigravity"), ("agy", "Codex")] {
+        for (code, start, optional, how) in [
+            (
+                "es",
+                "Empezar",
+                "Opcional, no está instalado",
+                "Cómo instalarlo",
+            ),
+            (
+                "en",
+                "Get started",
+                "Optional, not installed",
+                "How to install",
+            ),
+        ] {
+            let computer = with_agents(&[program]);
+            let mut harness = open(&computer, &in_language(code));
+            expect(&mut harness, &format!("{how}: Claude Code"));
+            expect(&mut harness, &format!("{how}: {missing}"));
+            assert_eq!(harness.query_all_by_label(optional).count(), 2);
+            // La cuenta de GitHub se comprueba aparte y puede tardar más que los programas.
+            let enabled = wait(|| {
+                harness.step();
+                let button = harness.get_by_role_and_label(Role::Button, start);
+                !button.accesskit_node().is_disabled()
+            });
+            assert!(enabled, "{program} {code}");
+            click(&mut harness, start);
+            assert!(!has(&harness, start), "{program} {code}");
+        }
+    }
+}
+
+#[test]
+fn without_any_agent_it_asks_for_one_and_links_to_all_three() {
+    let _lock = one_at_a_time();
+    let computer = with_agents(&[]);
+    for (code, start, how, why) in [
+        (
+            "es",
+            "Empezar",
+            "Cómo instalarlo",
+            "Falta al menos un agente. Instala lo que falta y vuelve a revisar.",
+        ),
+        (
+            "en",
+            "Get started",
+            "How to install",
+            "At least one agent is missing. Install what's missing, then check again.",
+        ),
+    ] {
+        let mut harness = open(&computer, &in_language(code));
+        expect(&mut harness, why);
+        let button = harness.get_by_role_and_label(Role::Button, start);
+        assert!(button.accesskit_node().is_disabled());
+        for (agent, url) in [
+            ("Claude Code", "https://code.claude.com/docs/en/setup"),
+            ("Codex", "https://learn.chatgpt.com/docs/codex/cli"),
+            ("Antigravity", "https://antigravity.google/docs/install/"),
+        ] {
+            let link = format!("{how}: {agent}");
+            expect(&mut harness, &link);
+            harness.get_by_label(&link).click();
+            let opened = (0..5).any(|_| {
+                harness.step();
+                let commands = &harness.output().platform_output.commands;
+                commands.iter().any(|command| {
+                    matches!(command, eframe::egui::OutputCommand::OpenUrl(open) if open.url == url)
+                })
+            });
+            assert!(opened, "{code}: {agent}");
+        }
+    }
 }

@@ -13,7 +13,7 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 | 0 | La versión 0.1.0 publicada | Lista |
 | 1 | Base: normas del repo, código neutral al agente y diseño al día | Lista |
 | 2 | Reglas del equipo garantizadas | En curso |
-| 3 | Codex y Antigravity, con recomendación de cuál usar | Pendiente |
+| 3 | Codex y Antigravity, con recomendación de cuál usar | En curso |
 | 4 | Interfaz: aspecto, paleta, revisión y avisos | En curso |
 
 ## Etapa 0: publicar la 0.1.0
@@ -24,8 +24,8 @@ Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que y
 
 - Normas del repo: versión fija de Rust, avisos de compilación, guías para colaborar, registro de
   cambios, plantillas y política de seguridad.
-- Código neutral al agente: separar lo común de lo que es propio de Claude Code. La app se comporta
-  igual y sigue ofreciendo solo Claude Code.
+- Código neutral al agente: separar lo común de lo que es propio de Claude Code. En esta etapa la app se
+  comportaba igual y ofrecía solo Claude Code.
 - Diseño al día: componentes y propuestas con el aspecto actual, y capturas para compararlo con la app.
 
 ## Etapa 2: reglas garantizadas
@@ -40,11 +40,12 @@ Las reglas del equipo van en un archivo compartido del workspace.
 
 ## Etapa 3: Codex y Antigravity
 
-- Comprobar primero qué permite cada programa.
-- Abrirlos sin modificar, con la sesión que inicias en cada uno.
-- Ver en Ajustes si cada uno está instalado y con sesión.
-- Recomendar un agente al crear uno nuevo. Tú confirmas.
-- Seguir un trabajo con otro agente cuando uno llega a su límite.
+Va en dos entregas.
+
+- Programado, todavía sin publicar: [Codex y Antigravity](codex-antigravity.md) junto a Claude Code, con su
+  estado en Ajustes y la recomendación de cuál usar.
+- Falta probar los tres agentes reales desde RepoDeck.
+- Entrega siguiente (`seguir-con-otro-agente`): seguir un trabajo con otro agente cuando uno llega a su límite.
 
 ## Etapa 4: interfaz
 
