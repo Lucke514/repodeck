@@ -11,8 +11,8 @@ use super::{Desk, overview};
 use crate::core::i18n;
 use crate::features::action::{Action, Closing, NavAction};
 use crate::ui::icons::Icon;
-use crate::ui::style;
 use crate::ui::theme::colors;
+use crate::ui::{brand as mark, style};
 
 const HEIGHT: f32 = 44.0;
 
@@ -113,7 +113,8 @@ fn brand(ui: &mut Ui, on: bool) -> Response {
     let name = ui
         .painter()
         .layout_no_wrap("RepoDeck".into(), font, colors().brand);
-    let size = vec2(name.size().x + 32.0, HEIGHT);
+    let (side, gap) = (20.0, 8.0);
+    let size = vec2(16.0 + side + gap + name.size().x + 16.0, HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     response.widget_info(|| WidgetInfo::selected(Role::Button, true, on, "RepoDeck"));
     if on {
@@ -122,7 +123,13 @@ fn brand(ui: &mut Ui, on: bool) -> Response {
         ui.painter().rect_filled(line, 0.0, colors().accent);
     }
     style::focus_ring(ui, rect, &response);
-    let at = rect.center() - name.size() / 2.0;
+    let middle = rect.center().y;
+    let square = Rect::from_min_size(
+        pos2(rect.left() + 16.0, middle - side / 2.0),
+        Vec2::splat(side),
+    );
+    mark::icon(ui.painter(), square);
+    let at = pos2(square.right() + gap, middle - name.size().y / 2.0);
     ui.painter().galley(at, name, colors().brand);
     response
 }
