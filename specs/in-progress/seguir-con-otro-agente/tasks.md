@@ -39,25 +39,25 @@
 
 ## T4 — La ventana «Seguir con otro agente»
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C3 · **Implements**: R3, R5, R9, E1, E2, E6, E7
 - **Files**: `src/features/work/continue_with.rs`, `src/features/work/new_agent.rs`, `src/features/work/dialog.rs`, `src/features/work/mod.rs`, `locales/`
 - **Do**: Compartir las piezas de «Nuevo agente» y dibujar `SeguirVentana` y `SeguirEstados`.
 - **Acceptance**: Cada estado del tablero se ve igual en la app, se usa con el teclado y está en los dos idiomas.
 - **Verify**: `cargo test --test seguir`, `cargo test --test temas`, `cargo test --test idiomas` y las capturas junto a los tableros
-- **Notes**: —
+- **Notes**: 2026-12-30, hecho. Los avisos de lo que no se pudo leer no estaban en los tableros. Sin código muerto ni duplicado.
 
 ## T5 — Detener uno y abrir el otro
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C4 · **Implements**: R6, R7, E4, E5
 - **Files**: `src/features/action.rs`, `src/features/work/workbench.rs`, `src/services/agent/mod.rs`, `tests/seguir.rs`
 - **Do**: La acción nueva, el título del trabajo y qué queda si el otro no se abre.
 - **Acceptance**: Nunca corren los dos a la vez, y dos confirmaciones abren un solo agente.
 - **Verify**: `cargo test --test seguir` con programas de prueba
-- **Notes**: —
+- **Notes**: 2026-12-30, hecho. El anterior se guarda hasta que el otro informa o pasan 5 s. Sin código muerto ni duplicado.
 
 ## T6 — La barra, «Reiniciar», la fila y el aviso
 
