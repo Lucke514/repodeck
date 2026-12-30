@@ -9,7 +9,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use comun::github::Computer;
 use comun::inicio::{fake_claude, is_focused, save, saved_with, workspace};
 use comun::taller::Setup;
-use comun::{Saved, app_with, click, contents, expect, has, on_screen, wait};
+use comun::{Saved, app_with, click, click_last, contents, expect, has, on_screen, wait};
 use eframe::egui::{self, Key};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
@@ -577,11 +577,7 @@ fn agentes_al_cerrar_ajustes_vuelve_nuevo_agente_con_el_pedido() {
         .type_text("Agrega la moneda");
     harness.run_steps(3);
     expect(&mut harness, "Instala Codex y Antigravity para usarlos.");
-    harness
-        .get_all_by_label("Abrir Ajustes")
-        .last()
-        .unwrap()
-        .click();
+    click_last(&mut harness, "Abrir Ajustes");
     expect(&mut harness, "Tu nombre");
     gone(&mut harness, NOTE);
     // La ventana de abajo no recibe el teclado.
