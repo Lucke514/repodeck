@@ -250,7 +250,11 @@ fn checks_of(verification: &Verification, id: u64) -> Checks {
 fn observed(desk: &Desk, session: &Session, agent: &Agent) -> Observed {
     Observed {
         id: session.id,
-        activity: session.reported(),
+        // Al pasar a otro, el anterior es como si se cerrara: no hay nada que avisar de él.
+        activity: match session.is_handing() {
+            true => Activity::Closed,
+            false => session.reported(),
+        },
         informs: agent.terminal.report().is_some(),
         reopening: agent.reopening(),
         checks: checks_of(&desk.checks, session.id),

@@ -150,8 +150,9 @@ fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Ac
     if !look.is_half && style::secondary(ui, t!("agent.stop")).clicked() {
         actions.push(Action::Agent(AgentAction::Stop(id)));
     }
-    if style::secondary(ui, t!("agent.restart")).clicked() {
-        actions.push(Action::Agent(AgentAction::AskRestart(id)));
+    let restart = style::secondary(ui, t!("agent.restart"));
+    if restart.clicked() {
+        actions.push(Action::Agent(AgentAction::AskRestart(id, Some(restart.id))));
     }
     pair(ui, look.others, actions);
 }
@@ -378,7 +379,7 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         return;
     };
     let activity = session.activity();
-    if agent.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
+    if session.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
         return;
     }
     let forgotten = agent.is_forgotten();

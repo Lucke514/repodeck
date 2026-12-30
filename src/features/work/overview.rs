@@ -266,7 +266,7 @@ fn buttons(desk: &Desk, session: &Session, agent: &AgentSession, group: Group) -
         } else {
             let stop = Action::Agent(AgentAction::Stop(id));
             put(false, t!("agent.stop"), stop);
-            let restart = Action::Agent(AgentAction::AskRestart(id));
+            let restart = Action::Agent(AgentAction::AskRestart(id, None));
             put(false, t!("agent.restart"), restart);
         }
     } else if agent.can_resume() && !agent.is_forgotten() {
@@ -310,7 +310,12 @@ fn put(ui: &mut Ui, session: &Session, buttons: Vec<Button>, actions: &mut Vec<A
         let name = format!("{}, {}", button.text, session.title());
         style::name(&shown, Role::Button, &name);
         if shown.clicked() {
-            actions.push(button.action);
+            let mut action = button.action;
+            // Al cancelar lo que abra, el teclado vuelve a este botón.
+            if let Action::Agent(AgentAction::AskRestart(_, opener)) = &mut action {
+                *opener = Some(shown.id);
+            }
+            actions.push(action);
         }
     }
 }

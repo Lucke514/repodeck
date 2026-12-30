@@ -403,7 +403,7 @@ impl eframe::App for App {
             self.show_publish(&ctx, &mut actions);
             self.show_creation(&ctx);
             self.show_palette(&ctx, &mut actions);
-            if !self.new_agent_waits() {
+            if !self.form_waits() {
                 self.show_dialog(&ctx, &mut actions);
             }
         }

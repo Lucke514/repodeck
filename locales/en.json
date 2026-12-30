@@ -1360,9 +1360,48 @@
     "new_keeps": "the files it already changed, and the previous conversation stays saved.",
     "new_cuts": "whatever it's doing now. %{agent} starts without knowing what you discussed.",
     "unknown": "A new conversation opens.",
+    "unknown_detail": "The conversation can't be resumed.",
     "unknown_keeps": "the files it already changed.",
     "keeps": "Kept:",
-    "cuts": "Lost:"
+    "cuts": "Lost:",
+    "other": "With another agent",
+    "other_detail": "%{first} or %{second} pick up the work where it left off.",
+    "other_keeps": "the files it already changed, and the conversation with %{agent} stays saved.",
+    "other_cuts": "whatever it's doing now. The other agent gets a summary, not the whole conversation.",
+    "other_apply": "Continue"
+  },
+  "continue": {
+    "title": "Continue with another agent",
+    "subtitle": "%{title}, in %{place}",
+    "subtitle_branch": "%{title}, in %{place}, branch %{branch}",
+    "limit": "Reached its limit",
+    "in_use": "In use",
+    "none": "To continue you need another agent that's ready.",
+    "chosen": "You chose %{agent}.",
+    "reason": {
+      "repo": "It's the last one you used in %{repo}, after %{from}.",
+      "workspace": "It's the last one you used in this workspace, after %{from}."
+    },
+    "receives": "What %{agent} gets",
+    "reading": "Reading the changes…",
+    "unread": "RepoDeck can't read %{agent}'s conversation. Add anything that's missing.",
+    "no_conversation": "Your conversation with %{agent} couldn't be read. Add anything that's missing.",
+    "no_changes": "The changes in %{repos} couldn't be read. Add anything that's missing.",
+    "the_workspace": "the workspace",
+    "sent": {
+      "conversation": "It comes from your conversation with %{from} and is sent to %{agent}. Check that it has nothing private.",
+      "request_changes": "It comes from your first request and the changes in %{place}, and is sent to %{agent}. Check that it has nothing private.",
+      "request": "It comes from your first request and is sent to %{agent}. Check that it has nothing private.",
+      "changes": "It comes from the changes in %{place} and is sent to %{agent}. Check that it has nothing private.",
+      "nothing": "It's sent to %{agent}. Check that it has nothing private."
+    },
+    "working": "%{agent} is working. Starting stops it wherever it is.",
+    "closes": "%{agent} closes when you start. Its conversation stays saved.",
+    "closes_unsaved": "%{agent} closes when you start. You won't be able to resume its conversation.",
+    "failed": "%{agent} couldn't be opened. Your conversation with %{from} is saved and you can resume it.",
+    "failed_unsaved": "%{agent} couldn't be opened. Your conversation with %{from} can't be resumed.",
+    "go": "Continue with %{agent}",
+    "retry": "Try again"
   },
   "closing": {
     "updating": "%{agent} is updating",

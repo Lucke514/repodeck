@@ -37,9 +37,9 @@ pub use options::{
 };
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
-const CLOSING: Duration = Duration::from_secs(5);
-/// Si termina antes de esto al abrirla con un pedido escrito, no aceptó la opción.
-const TOO_SOON: Duration = Duration::from_secs(5);
+pub const CLOSING: Duration = Duration::from_secs(5);
+/// Si termina antes de esto al abrirla con algo, no lo aceptó.
+pub const TOO_SOON: Duration = Duration::from_secs(5);
 const TITLE: usize = 60;
 
 /// Dónde trabaja: un repo del workspace `root`, o el workspace completo.
@@ -634,10 +634,28 @@ impl Session {
         self.reopen(self.current(), Start::New(String::new()));
     }
 
-    pub fn stop(&mut self) {
+    pub fn stop(&mut self) -> Stopping {
         self.pending = None;
         self.reopening = None;
-        self.terminal.stop();
+        self.terminal.stop()
+    }
+
+    /// Abre otro agente en la misma carpeta, para que siga este trabajo con `message`. La
+    /// conversación conserva su nombre mientras el programa no le ponga otro.
+    pub fn hand_over(
+        &self,
+        ctx: &Context,
+        provider: Provider,
+        options: Options,
+        message: String,
+    ) -> Result<Self, String> {
+        let (tools, guard, place) = (&self.tools, &self.guard, self.place.clone());
+        let start = Start::New(message);
+        let mut next = Self::open(ctx, tools, guard, provider, place, options, start)?;
+        if !self.title().is_empty() {
+            next.title = self.title().to_owned();
+        }
+        Ok(next)
     }
 
     fn same(&self) -> Start {

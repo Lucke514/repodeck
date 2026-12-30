@@ -25,6 +25,9 @@ use crate::ui::icons::Icon;
 use crate::ui::style::{self, Closed};
 use crate::ui::theme::colors;
 
+/// Los renglones del pedido y el alto desde el que se desplaza.
+const PROMPT: (usize, f32) = (3, 180.0);
+
 /// Lo que el formulario necesita saber de los agentes.
 pub struct Agents<'a> {
     pub readiness: &'a Statuses,
@@ -35,25 +38,36 @@ pub struct Agents<'a> {
 
 /// Con qué agente se empezaría, si alguno sirve, y cuál se recomienda.
 #[derive(Clone, Copy)]
-struct Pick {
-    agent: Option<Provider>,
+pub(super) struct Pick {
+    pub agent: Option<Provider>,
     recommended: Option<Recommendation>,
+}
+
+/// Lo que cambia al seguir el trabajo de otro agente.
+#[derive(Debug)]
+pub(super) struct Passing {
+    /// El que se deja.
+    pub from: Provider,
+    pub is_working: bool,
+    /// Los que llegaron a su límite.
+    pub limited: Vec<Provider>,
 }
 
 /// Lo que se va llenando.
 #[derive(Debug, Default)]
 pub struct Form {
-    prompt: String,
+    pub(super) prompt: String,
     /// El que eligió la persona. Sin elección, se sigue la recomendación.
-    chosen: Option<Provider>,
+    pub(super) chosen: Option<Provider>,
     /// De cuál son los ajustes.
-    provider: Provider,
+    pub(super) provider: Provider,
     repo: Option<String>,
-    options: Options,
+    pub(super) options: Options,
     /// Lo que rige si no se elige otra cosa.
     defaults: Options,
     /// La ventana ya le dio el foco al pedido.
-    is_ready: bool,
+    pub(super) is_ready: bool,
+    pub(super) passing: Option<Passing>,
     /// Los comentarios que lleva el pedido.
     parcel: Option<Parcel>,
 }
@@ -79,15 +93,22 @@ impl Form {
     }
 
     /// Pone el formulario en el agente que corresponde ahora. Los ajustes de otro no quedan.
-    fn follow(&mut self, ctx: &Context, desk: &Desk, agents: &mut Agents<'_>) -> Pick {
+    pub(super) fn follow(&mut self, ctx: &Context, desk: &Desk, agents: &mut Agents<'_>) -> Pick {
         let folder = self.repo.as_deref().map(|repo| desk.place(Some(repo)).cwd);
         let state = |provider| agents.readiness.state(provider);
         let root = &desk.workspace.root;
-        let recommended = recommend(agents.conversations, root, folder.as_deref(), state);
+        // Ni el que se deja ni los que están en su límite se recomiendan.
+        let passing = self.passing.as_ref();
+        let is_from = |provider| passing.is_some_and(|it| it.from == provider);
+        let offered = |provider| match passing {
+            Some(it) if it.from == provider || it.limited.contains(&provider) => State::Unavailable,
+            _ => state(provider),
+        };
+        let recommended = recommend(agents.conversations, root, folder.as_deref(), offered);
         // Lo que eligió se respeta, mientras se pueda abrir.
         let chosen = self
             .chosen
-            .filter(|chosen| state(*chosen) != State::Unavailable);
+            .filter(|chosen| state(*chosen) != State::Unavailable && !is_from(*chosen));
         let agent = chosen.or(recommended.map(|recommended| recommended.provider));
         if let Some(agent) = agent {
             if agent != self.provider {
@@ -116,17 +137,24 @@ impl Form {
         self.chosen = None;
     }
 
-    fn prompt(&mut self, ui: &mut Ui, id: &'static str, hint: &str) -> Response {
+    /// El campo del pedido, con sus renglones a la vista y el alto desde el que se desplaza.
+    pub(super) fn prompt(
+        &mut self,
+        ui: &mut Ui,
+        id: &'static str,
+        hint: &str,
+        (rows, height): (usize, f32),
+    ) -> Response {
         let edit = TextEdit::multiline(&mut self.prompt)
             .id(Id::unique(id))
             .hint_text(hint)
             .text_color(colors().strong)
             .margin(egui::Margin::symmetric(12, 10))
-            .desired_rows(3)
+            .desired_rows(rows)
             .desired_width(f32::INFINITY);
         egui::ScrollArea::vertical()
             .id_salt(id)
-            .max_height(180.0)
+            .max_height(height)
             // La barra va en el margen del campo.
             .content_margin(0.0)
             .show(ui, |ui| ui.add(edit))
@@ -274,8 +302,51 @@ impl Form {
         }
     }
 
+    /// El modelo, el esfuerzo y los permisos, cada uno en su lista.
+    pub(super) fn settings_row(&mut self, ui: &mut Ui, catalogs: &Catalogs) {
+        let width = (ui.available_width() - 28.0) / 3.0;
+        let catalog = catalogs.of(self.provider);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            labeled(ui, width, t!("settings.model"), |ui| {
+                self.model(ui, catalog, width)
+            });
+            labeled(ui, width, t!("settings.effort_title"), |ui| {
+                self.effort(ui, catalog, width)
+            });
+            labeled(ui, width, t!("settings.mode_title"), |ui| {
+                self.mode(ui, width)
+            });
+        });
+    }
+
+    /// Lo que dice la tarjeta de un agente, y si se puede elegir.
+    fn card(
+        &self,
+        readiness: &Statuses,
+        provider: Provider,
+        recommended: bool,
+    ) -> (Cow<'static, str>, bool) {
+        let enabled = readiness.state(provider) != State::Unavailable;
+        if let Some(passing) = &self.passing {
+            let is_from = passing.from == provider;
+            let is_limited = passing.limited.contains(&provider);
+            if is_limited && (is_from || enabled) {
+                return (t!("continue.limit"), !is_from);
+            }
+            if is_from {
+                let state = match passing.is_working {
+                    true => t!("work.state.working"),
+                    false => t!("continue.in_use"),
+                };
+                return (state, false);
+            }
+        }
+        (status(readiness.of(provider), recommended), enabled)
+    }
+
     /// Los tres agentes a la vista, con su estado.
-    fn agent_cards(&mut self, ui: &mut Ui, readiness: &Statuses, pick: Pick) {
+    pub(super) fn agent_cards(&mut self, ui: &mut Ui, readiness: &Statuses, pick: Pick) {
         const GAP: f32 = 6.0;
         const LEAST: f32 = 170.0;
         let width = ((ui.available_width() - 2.0 * GAP) / 3.0)
@@ -291,9 +362,8 @@ impl Form {
                 ui.spacing_mut().item_spacing.x = GAP;
                 for provider in Provider::ALL {
                     let recommended = pick.recommended.map(|it| it.provider) == Some(provider);
-                    let state = status(readiness.of(provider), recommended);
+                    let (state, enabled) = self.card(readiness, provider, recommended);
                     let on = pick.agent == Some(provider);
-                    let enabled = readiness.state(provider) != State::Unavailable;
                     let card = style::state_card(ui, width, on, enabled, provider.name(), &state);
                     if card.clicked() {
                         self.chosen = Some(provider);
@@ -336,8 +406,12 @@ impl Form {
 
     /// Por qué está elegido ese agente, o qué pasa con él. En la ventana el agente ya se ve, y en
     /// el inicio (`named`) la frase lo nombra.
-    fn explain(&self, ui: &mut Ui, readiness: &Statuses, pick: Pick, named: bool) {
+    pub(super) fn explain(&self, ui: &mut Ui, readiness: &Statuses, pick: Pick, named: bool) {
         let Some(agent) = pick.agent else {
+            if self.passing.is_some() {
+                warn(ui, t!("continue.none"));
+                return;
+            }
             let mut agents = Provider::ALL.into_iter();
             let none = agents.all(|agent| readiness.of(agent) == Some(Readiness::Missing));
             warn(
@@ -354,7 +428,10 @@ impl Form {
         if matches!(found, Some(Readiness::Unknown(_))) {
             warn(ui, t!("new_agent.unchecked", agent = name));
         } else if self.chosen == Some(agent) {
-            ui.label(t!("new_agent.chosen", agent = name));
+            ui.label(match self.passing {
+                Some(_) => t!("continue.chosen", agent = name),
+                None => t!("new_agent.chosen", agent = name),
+            });
         } else if let Some(recommended) = pick.recommended {
             let group = if named { "recommend" } else { "reason" };
             let key = match recommended.reason {
@@ -363,8 +440,16 @@ impl Form {
                 Reason::Order => "order",
             };
             let repo = self.repo.as_deref().unwrap_or_default();
-            let text = t!(format!("new_agent.{group}.{key}"));
-            ui.label(text.replace("%{agent}", name).replace("%{repo}", repo));
+            // Después del que se deja, que es el último que se usó.
+            let text = match &self.passing {
+                Some(_) if recommended.reason != Reason::Order => {
+                    t!(format!("continue.reason.{key}"))
+                }
+                _ => t!(format!("new_agent.{group}.{key}")),
+            };
+            let from = self.passing.as_ref().map_or("", |it| it.from.name());
+            let text = text.replace("%{agent}", name).replace("%{repo}", repo);
+            ui.label(text.replace("%{from}", from));
         }
         if let Some(Readiness::Outdated { found, needed }) = found {
             let (found, needed) = (dotted(found), dotted(needed));
@@ -433,7 +518,7 @@ fn unavailable(ui: &mut Ui, readiness: &Statuses, pick: Pick) -> Option<Id> {
 }
 
 /// El aviso de que Codex y Antigravity no reciben el `CLAUDE.md` del workspace.
-fn claude_md(ui: &mut Ui, desk: &Desk, pick: Pick) {
+pub(super) fn claude_md(ui: &mut Ui, desk: &Desk, pick: Pick) {
     let Some(agent) = pick.agent.filter(|agent| *agent != Provider::Claude) else {
         return;
     };
@@ -531,7 +616,7 @@ fn dialog_form(ui: &mut Ui, form: &mut Form, desk: &Desk, agents: &mut Agents<'_
     let prompt = ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = 6.0;
         let label = ui.label(style::strong(t!("new_agent.what")));
-        form.prompt(ui, "pedido", &t!("new_agent.example"))
+        form.prompt(ui, "pedido", &t!("new_agent.example"), PROMPT)
             .labelled_by(label.id)
     });
     let prompt = prompt.inner;
@@ -554,27 +639,14 @@ fn dialog_form(ui: &mut Ui, form: &mut Form, desk: &Desk, agents: &mut Agents<'_
     let pick = form.follow(ui.ctx(), desk, agents);
     form.explain(ui, agents.readiness, pick, false);
     let open_settings = unavailable(ui, agents.readiness, pick).is_some();
-    let width = (ui.available_width() - 28.0) / 3.0;
-    let catalog = agents.catalogs.of(form.provider);
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 14.0;
-        labeled(ui, width, t!("settings.model"), |ui| {
-            form.model(ui, catalog, width)
-        });
-        labeled(ui, width, t!("settings.effort_title"), |ui| {
-            form.effort(ui, catalog, width)
-        });
-        labeled(ui, width, t!("settings.mode_title"), |ui| {
-            form.mode(ui, width)
-        });
-    });
+    form.settings_row(ui, agents.catalogs);
     claude_md(ui, desk, pick);
     ui.label(t!("new_agent.note"));
     (pick, open_settings)
 }
 
 /// Ctrl o Cmd con Enter, desde cualquier parte de la ventana.
-fn submitted(ui: &Ui) -> bool {
+pub(super) fn submitted(ui: &Ui) -> bool {
     ui.input_mut(|input| input.consume_key(Modifiers::COMMAND, Key::Enter))
 }
 
@@ -637,7 +709,7 @@ fn start_card(
     agents: &mut Agents<'_>,
     actions: &mut Vec<Action>,
 ) {
-    let prompt = form.prompt(ui, "pedido-inicio", &t!("new_agent.hint"));
+    let prompt = form.prompt(ui, "pedido-inicio", &t!("new_agent.hint"), PROMPT);
     style::name(&prompt, Role::MultilineTextInput, &t!("new_agent.what"));
     let can_start = form.follow(ui.ctx(), desk, agents).agent.is_some();
     let start = t!("new_agent.start");

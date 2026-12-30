@@ -36,9 +36,18 @@ impl App {
         }
     }
 
-    /// «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
-    pub(super) fn new_agent_waits(&self) -> bool {
-        self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)))
+    /// «Nuevo agente» y «Seguir con otro agente» esperan a que se cierre Ajustes, con lo escrito y
+    /// sin recibir teclas.
+    pub(super) fn form_waits(&self) -> bool {
+        let dialog = &self.bench.dialog;
+        let is_form = matches!(dialog, Some(Dialog::New(_) | Dialog::Continue { .. }));
+        self.is_in_settings() && is_form
+    }
+
+    /// Deja el teclado en `button` cuando ya no esté la ventana que lo tapaba.
+    pub(super) fn focus_back(&mut self, ctx: &Context, button: egui::Id) {
+        self.opener = Some((button, 0));
+        self.give_back(ctx);
     }
 
     pub(super) fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
@@ -164,7 +173,7 @@ impl App {
     }
 
     pub(super) fn show_settings(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
-        let asks = self.bench.dialog.is_some() && !self.new_agent_waits();
+        let asks = self.bench.dialog.is_some() && !self.form_waits();
         let desk = self.bench.front().and_then(|at| self.bench.desks.get(at));
         let panel_asks =
             desk.is_some_and(|desk| matches!(&desk.view, View::Panel(panel) if panel.is_leaving()));
