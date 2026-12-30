@@ -2,11 +2,11 @@
 
 # Spec: Seguir con otro agente
 
-> Status: in-review
+> Status: approved
 > Owner: Lucas Gonzalez
 > Sign-off: — the session's user holds all of these: el contenido de la spec · lo que se envía de una conversación a otro agente (R4, R5)
 > Tracking: — this project tracks work in the repo only
-> Last updated: 2026-12-29
+> Last updated: 2026-12-30
 
 ## Objective
 
@@ -99,10 +99,11 @@ Cuando un agente llega a su límite, la persona pasa el trabajo a otro sin salir
 - 2026-12-29 Propuesta: también se puede pasar el trabajo sin un límite, desde «Reiniciar» — because es el mismo camino y cubre los límites que no se reconozcan.
 - 2026-12-29 Propuesta: el spec, el plan, las tareas y las pantallas se aprueban juntos — because el usuario pidió avanzar rápido.
 - 2026-12-29 Propuesta, pantallas: Claude Design, «Propuestas», `SeguirLimite`, `SeguirVentana`, `SeguirReiniciar` y `SeguirEstados`, con su versión en inglés.
+- 2026-12-30 Aprobación: el usuario escribió «continua con todo», sin elegir una opción en la tarjeta. Se lee como aprobar la spec, el plan, las tareas y las pantallas, incluida la entrada desde «Reiniciar» (R10). Se le avisó de esta lectura para que pueda corregirla.
 
 ## Open questions
 
-Ninguna. Las propuestas de Decisions rigen cuando se apruebe la spec.
+Ninguna.
 
 ## Success criteria
 
