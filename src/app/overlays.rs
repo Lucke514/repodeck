@@ -12,7 +12,8 @@ use crate::features::publish::dialog::{self as publish_dialog, Publish};
 use crate::features::repo::picker::{Picker, Request};
 use crate::features::settings::{self as preferences_screen, Settings};
 use crate::features::welcome;
-use crate::features::work::{shortcut_mods, tray};
+use crate::features::work::dialog::Dialog;
+use crate::features::work::{View, shortcut_mods, tray};
 
 /// La ventana que la persona abrió sobre la pantalla. Hay una a la vez.
 pub(super) enum Overlay {
@@ -25,6 +26,19 @@ pub(super) enum Overlay {
 impl App {
     pub(super) fn is_in_settings(&self) -> bool {
         matches!(self.overlay, Some(Overlay::Settings(_)))
+    }
+
+    /// El agente que se está actualizando en Ajustes.
+    pub(super) fn updating(&mut self) -> Option<Provider> {
+        match &mut self.overlay {
+            Some(Overlay::Settings(settings)) => settings.updating(),
+            _ => None,
+        }
+    }
+
+    /// «Nuevo agente» espera a que se cierre Ajustes, con lo escrito y sin recibir teclas.
+    pub(super) fn new_agent_waits(&self) -> bool {
+        self.is_in_settings() && matches!(self.bench.dialog, Some(Dialog::New(_)))
     }
 
     pub(super) fn open_settings(&mut self, ctx: &Context, opener: Option<egui::Id>) {
@@ -150,6 +164,11 @@ impl App {
     }
 
     pub(super) fn show_settings(&mut self, ctx: &Context, actions: &mut Vec<Action>) {
+        let asks = self.bench.dialog.is_some() && !self.new_agent_waits();
+        let desk = self.bench.front().and_then(|at| self.bench.desks.get(at));
+        let panel_asks =
+            desk.is_some_and(|desk| matches!(&desk.view, View::Panel(panel) if panel.is_leaving()));
+        let is_covered = asks || panel_asks || self.creation.is_asking();
         let Some(Overlay::Settings(settings)) = &mut self.overlay else {
             return;
         };
@@ -161,6 +180,8 @@ impl App {
             photo: self.photo.as_ref(),
             updater: &self.updater,
             notices: self.environment.notices.support(),
+            desks: &self.bench.desks,
+            is_covered,
         };
         match settings.show(ctx, shown) {
             None => {}

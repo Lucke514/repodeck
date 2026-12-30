@@ -3,9 +3,10 @@
 use std::collections::BTreeSet;
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, Color32, FontId, Frame, Margin, RichText, Stroke, Ui};
+use eframe::egui::{self, Color32, FontId, Frame, Margin, RichText, Stroke, Ui, Vec2};
 
-use super::RADIUS;
+use super::{RADIUS, scroll_in_margin};
+
 use crate::core::checks;
 use crate::core::diff::{Change, Line};
 use crate::ui::theme::colors;
@@ -26,19 +27,31 @@ pub fn command(text: &str, color: Color32) -> LayoutJob {
     job
 }
 
+const CODE_MARGIN: i8 = 12;
+
 /// El fondo de lo que va en letra de ancho fijo: un archivo, un comando, un cambio.
 pub fn code_block<T>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> T) -> T {
     Frame::new()
         .fill(colors().card)
         .stroke(Stroke::new(1.0, colors().line))
         .corner_radius(RADIUS)
-        .inner_margin(Margin::same(12))
+        .inner_margin(Margin::same(CODE_MARGIN))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.0;
             content(ui)
         })
         .inner
+}
+
+/// Lo que se desplaza dentro de un `code_block`, con las barras en su margen.
+fn in_code_margin(ui: &mut Ui, id: &str, height: f32, content: impl FnOnce(&mut Ui)) {
+    let margin = f32::from(CODE_MARGIN);
+    let area = egui::ScrollArea::both()
+        .id_salt(id)
+        .max_height(height + margin)
+        .auto_shrink([false, true]);
+    scroll_in_margin(ui, Vec2::splat(margin), area, content);
 }
 
 /// Un archivo completo, con un alto máximo.
@@ -49,36 +62,28 @@ pub fn file_view(ui: &mut Ui, id: &str, text: &str, height: f32) {
 /// Un archivo con algunas líneas marcadas, contadas desde 1.
 pub fn marked_file(ui: &mut Ui, id: &str, text: &str, marked: &BTreeSet<usize>, height: f32) {
     code_block(ui, |ui| {
-        egui::ScrollArea::both()
-            .id_salt(id)
-            .max_height(height)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                let mut job = LayoutJob::default();
-                for (index, line) in text.split_inclusive('\n').enumerate() {
-                    let mut format = TextFormat::simple(FontId::monospace(13.0), colors().text);
-                    if marked.contains(&(index + 1)) {
-                        format.background = colors().ok.gamma_multiply(0.22);
-                        format.color = colors().strong;
-                    }
-                    job.append(line, 0.0, format);
+        in_code_margin(ui, id, height, |ui| {
+            let mut job = LayoutJob::default();
+            for (index, line) in text.split_inclusive('\n').enumerate() {
+                let mut format = TextFormat::simple(FontId::monospace(13.0), colors().text);
+                if marked.contains(&(index + 1)) {
+                    format.background = colors().ok.gamma_multiply(0.22);
+                    format.color = colors().strong;
                 }
-                ui.add(egui::Label::new(job).extend().selectable(true));
-            });
+                job.append(line, 0.0, format);
+            }
+            ui.add(egui::Label::new(job).extend().selectable(true));
+        });
     });
 }
 
 /// Las líneas agregadas y quitadas. El signo dice lo mismo que el color.
 pub fn diff_view(ui: &mut Ui, id: &str, lines: &[Line], height: f32) {
     code_block(ui, |ui| {
-        egui::ScrollArea::both()
-            .id_salt(id)
-            .max_height(height)
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                diff_lines(ui, lines);
-            });
+        in_code_margin(ui, id, height, |ui| {
+            ui.set_min_width(ui.available_width());
+            diff_lines(ui, lines);
+        });
     });
 }
 

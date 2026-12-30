@@ -1,6 +1,7 @@
 //! Ajustes y «Borrar mis datos de este computador». Trabaja sobre una copia de lo guardado, y
 //! devuelve lo que pidió la persona.
 
+mod agent_update;
 mod agents;
 mod notices;
 
@@ -12,7 +13,9 @@ use rust_i18n::t;
 
 use crate::core::preferences::Preferences;
 use crate::core::profile::Profile;
+use crate::core::provider::Provider;
 use crate::features::welcome;
+use crate::features::work::Desk;
 use crate::services::agent::readiness::Statuses;
 use crate::services::github::{Connection, Failure, State};
 use crate::services::notices::Support;
@@ -33,6 +36,8 @@ pub struct Settings {
     signin: Option<SignIn>,
     /// Reemplaza el contenido mientras la persona inicia sesión en un agente.
     agent_signin: Option<AgentSignIn>,
+    /// Reemplaza el contenido mientras se actualiza un agente.
+    agent_update: Option<agent_update::AgentUpdate>,
     confirming: bool,
     /// El botón al que vuelve el teclado al cerrar la confirmación.
     refocus: bool,
@@ -58,6 +63,10 @@ pub struct Shown<'a> {
     pub updater: &'a Updater,
     /// Si el sistema permite los avisos.
     pub notices: Support,
+    /// Los workspaces abiertos, con sus agentes.
+    pub desks: &'a [Desk],
+    /// Hay una pregunta encima de Ajustes: las teclas son suyas.
+    pub is_covered: bool,
 }
 
 impl Settings {
@@ -76,9 +85,21 @@ impl Settings {
             preferences: preferences.clone(),
             signin: None,
             agent_signin: None,
+            agent_update: None,
             confirming: false,
             refocus: false,
         }
+    }
+
+    /// Pasa a la actualización de ese agente, como con su botón.
+    pub fn update_agent(&mut self, ctx: &Context, provider: Provider) {
+        self.agent_update = Some(agent_update::AgentUpdate::new(provider));
+        ctx.request_repaint();
+    }
+
+    /// El agente cuyo programa se está actualizando ahora.
+    pub fn updating(&mut self) -> Option<Provider> {
+        self.agent_update.as_mut()?.running()
     }
 
     pub fn show(&mut self, ctx: &Context, shown: Shown<'_>) -> Option<Request> {
@@ -89,13 +110,17 @@ impl Settings {
             self.sign_in(ctx, shown);
             return None;
         }
+        if self.agent_update.is_some() {
+            self.update(ctx, shown);
+            return None;
+        }
         let modal = style::modal(ctx, "ajustes", WIDTH, |ui| {
             ui.spacing_mut().interact_size.y = 34.0;
-            ScrollArea::vertical()
-                .max_height(ctx.content_rect().height() - 80.0)
-                .min_scrolled_height(ctx.content_rect().height() - 80.0)
-                .show(ui, |ui| self.content(ui, shown))
-                .inner
+            let room = ctx.content_rect().height() - 80.0;
+            let area = ScrollArea::vertical()
+                .max_height(room)
+                .min_scrolled_height(room);
+            style::scroll_in_modal(ui, area, |ui| self.content(ui, shown))
         });
         let dismissed = modal.should_close().then_some(Request::Cancel);
         modal.inner.or(dismissed)
@@ -133,8 +158,8 @@ impl Settings {
             shown.photo,
         );
         ui.add_space(6.0);
-        if let Some(provider) = agents::section(ui, shown.readiness, shown.tools) {
-            self.agent_signin = Some(AgentSignIn::start(ui.ctx(), shown.tools, provider));
+        if let Some(pick) = agents::section(ui, shown.readiness, shown.tools) {
+            self.pick(ui.ctx(), pick, shown.tools);
         }
         ui.add_space(6.0);
         ui.horizontal(|ui| {

@@ -5,6 +5,8 @@ use eframe::egui::{
     Stroke, StrokeKind, TextureHandle, Ui, Vec2, WidgetInfo, WidgetText, accesskit::Role, vec2,
 };
 
+use rust_i18n::t;
+
 use super::ICON;
 use crate::ui::icons::Icon;
 use crate::ui::theme::colors;
@@ -12,6 +14,12 @@ use crate::ui::theme::colors;
 /// Le pone nombre a un control que no tiene su texto al lado.
 pub fn name(response: &Response, role: Role, name: &str) {
     response.widget_info(|| WidgetInfo::labeled(role, response.enabled(), name));
+}
+
+/// El nombre de un botón que se repite, para que al escucharlo se sepa de quién es.
+pub fn named_for(response: &Response, action: &str, whose: &str) {
+    let text = t!("agent_signin.named", action = action, agent = whose);
+    name(response, Role::Button, &text);
 }
 
 /// Lo mismo para un campo de texto, que así conserva lo que dice su valor.
@@ -91,6 +99,12 @@ pub fn working_icon(ui: &mut Ui) {
 pub fn check_icon(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
     check(ui.painter(), rect, colors().ok);
+}
+
+/// Como `check_icon`, para lo que terminó sin cambiar nada.
+pub fn quiet_check_icon(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(ICON), Sense::hover());
+    check(ui.painter(), rect, colors().muted);
 }
 
 /// «Falta» o «falló», para poner antes de un texto.

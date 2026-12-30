@@ -1,5 +1,5 @@
 //! Los inicios de sesión, de `gh` y de cada agente, en una terminal dentro de la pantalla que los
-//! pidió.
+//! pidió. La terminal de un agente la usa también su actualización.
 
 use std::path::Path;
 
@@ -9,7 +9,7 @@ use rust_i18n::t;
 use crate::core::provider::Provider;
 use crate::services::agent::readiness;
 use crate::services::github::LOGIN;
-use crate::services::terminal::{Command, Status, Terminal};
+use crate::services::terminal::{Command, Status, Stopping, Terminal};
 use crate::services::tools::Tools;
 use crate::ui::style;
 use crate::ui::theme::{self, colors};
@@ -126,49 +126,27 @@ impl SignIn {
 /// se lee ni se guarda nada: solo importa con qué código termina.
 pub struct AgentSignIn {
     provider: Provider,
-    /// `Err` si no se pudo abrir la terminal.
-    terminal: Result<Terminal, String>,
+    terminal: AgentTerminal,
 }
 
 impl AgentSignIn {
     pub fn start(ctx: &Context, tools: &Tools, provider: Provider) -> Self {
-        let command = tools.command(readiness::sign_in_command(provider));
-        let terminal = open(ctx, command.drawn_for(theme::current()));
+        let command = readiness::sign_in_command(provider);
+        let terminal = AgentTerminal::start(ctx, tools, command);
         Self { provider, terminal }
     }
 
     /// `Done` si el programa terminó bien. Con otro código queda la terminal, con su motivo.
     pub fn show(&mut self, ui: &mut Ui) -> Outcome {
-        if let Ok(terminal) = &mut self.terminal {
-            terminal.poll();
-            if terminal.status() == Status::Exited(Some(0)) {
-                return Outcome::Done;
-            }
+        if self.terminal.status() == Some(Status::Exited(Some(0))) {
+            return Outcome::Done;
         }
         ui.spacing_mut().item_spacing.y = 12.0;
         let title = t!("agent_signin.title", agent = self.provider.name());
         ui.label(RichText::new(title).size(18.0).color(colors().strong));
         ui.label(t!("agent_signin.detail"));
-        match &mut self.terminal {
-            Ok(terminal) => {
-                let height =
-                    (ui.ctx().content_rect().height() - 240.0).clamp(TERMINAL_HEIGHT, 484.0);
-                let running = terminal.is_running();
-                Frame::new()
-                    .stroke(Stroke::new(1.0, colors().line))
-                    .corner_radius(6)
-                    .inner_margin(1)
-                    .show(ui, |ui| {
-                        let size = vec2(ui.available_width(), height);
-                        ui.allocate_ui(size, |ui| {
-                            terminal.show(ui, Id::unique("terminal de un agente"), running);
-                        });
-                    });
-            }
-            Err(err) => {
-                ui.label(RichText::new(err.as_str()).color(colors().error));
-            }
-        }
+        let height = (ui.ctx().content_rect().height() - 240.0).clamp(TERMINAL_HEIGHT, 484.0);
+        self.terminal.show(ui, height, true);
         let mut outcome = Outcome::Pending;
         style::buttons(ui, |ui| {
             if style::secondary(ui, t!("agent_signin.back")).clicked() {
@@ -179,7 +157,60 @@ impl AgentSignIn {
     }
 }
 
-/// Una terminal de inicio de sesión, en la carpeta personal.
+/// Un programa de un agente en una terminal con marco.
+pub struct AgentTerminal {
+    /// `Err` si no se pudo abrir la terminal.
+    terminal: Result<Terminal, String>,
+}
+
+impl AgentTerminal {
+    pub fn start(ctx: &Context, tools: &Tools, argv: &[&str]) -> Self {
+        let command = tools.command(argv).drawn_for(theme::current());
+        let terminal = open(ctx, command);
+        Self { terminal }
+    }
+
+    /// El control que tiene el teclado cuando se le responde al programa.
+    pub fn keyboard() -> Id {
+        Id::unique("terminal de un agente")
+    }
+
+    /// Cómo va el programa. Nada si no se pudo abrir la terminal.
+    pub fn status(&mut self) -> Option<Status> {
+        let terminal = self.terminal.as_mut().ok()?;
+        terminal.poll();
+        Some(terminal.status())
+    }
+
+    /// Corta el programa.
+    pub fn stop(&mut self) -> Option<Stopping> {
+        self.terminal.as_mut().ok().map(Terminal::stop)
+    }
+
+    /// Recibe el teclado y el mouse mientras el programa corre, si `interactive`.
+    pub fn show(&mut self, ui: &mut Ui, height: f32, interactive: bool) {
+        match &mut self.terminal {
+            Ok(terminal) => {
+                let interactive = interactive && terminal.is_running();
+                Frame::new()
+                    .stroke(Stroke::new(1.0, colors().line))
+                    .corner_radius(6)
+                    .inner_margin(1)
+                    .show(ui, |ui| {
+                        let size = vec2(ui.available_width(), height);
+                        ui.allocate_ui(size, |ui| {
+                            terminal.show(ui, Self::keyboard(), interactive);
+                        });
+                    });
+            }
+            Err(err) => {
+                ui.label(RichText::new(err.as_str()).color(colors().error));
+            }
+        }
+    }
+}
+
+/// Una terminal en la carpeta personal, que no es de ningún workspace.
 fn open(ctx: &Context, command: Command) -> Result<Terminal, String> {
     let home = std::env::home_dir().unwrap_or_else(|| Path::new("/").to_owned());
     Terminal::spawn(ctx, command, &home).map_err(|err| t!("error.terminal", err = err).into_owned())

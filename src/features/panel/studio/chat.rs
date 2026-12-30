@@ -61,19 +61,23 @@ impl Talk {
         let rect = bar.response.rect;
         ui.painter().hline(rect.x_range(), rect.top(), border);
         let mut again = false;
-        egui::ScrollArea::vertical()
+        let mut area = egui::ScrollArea::vertical()
             .id_salt("conversación")
             .auto_shrink([false, false])
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                Frame::new()
-                    .inner_margin(Margin::symmetric(margin, 20))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 12.0;
-                        again = self.bubbles(ui);
-                    });
-            });
+            .stick_to_bottom(true);
+        // Con margen a los lados, el canal va dentro de él.
+        if margin >= style::CHANNEL {
+            area = area.content_margin(0.0);
+        }
+        area.show(ui, |ui| {
+            Frame::new()
+                .inner_margin(Margin::symmetric(margin, 20))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 12.0;
+                    again = self.bubbles(ui);
+                });
+        });
         if again {
             let last = self.last_prompt();
             self.ask_for(&last, ui, cx);

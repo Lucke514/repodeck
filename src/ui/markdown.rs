@@ -110,6 +110,11 @@ fn table(ui: &mut Ui, index: usize, rows: &[Vec<&str>], look: Look) {
     let width = (ui.available_width() / columns as f32 - 16.0).max(90.0);
     egui::ScrollArea::horizontal()
         .id_salt(("tabla", index))
+        // Su barra va abajo.
+        .content_margin(egui::Margin {
+            bottom: style::CHANNEL,
+            ..egui::Margin::ZERO
+        })
         .show(ui, |ui| {
             egui::Grid::new(("tabla", index))
                 .num_columns(columns)

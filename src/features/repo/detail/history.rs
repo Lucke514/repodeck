@@ -37,6 +37,8 @@ pub fn show(
     egui::ScrollArea::vertical()
         .id_salt(("historial", name))
         .auto_shrink([false, false])
+        // El canal va en el margen de la página.
+        .content_margin(0.0)
         .show(ui, |ui| {
             Frame::new()
                 .inner_margin(Margin::symmetric(20, 16))

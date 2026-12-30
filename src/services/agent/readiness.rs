@@ -51,11 +51,14 @@ impl Reason {
     }
 }
 
+/// Lo que respondió un programa: cómo está y, si se pudo leer, qué versión es.
+type Answer = (Readiness, Option<[u32; 3]>);
+
 /// Lo último que se supo de cada agente, que se comprueba en segundo plano.
 #[derive(Debug, Default)]
 pub struct Statuses {
-    answers: [Option<Readiness>; Provider::ALL.len()],
-    asking: [Task<Readiness>; Provider::ALL.len()],
+    answers: [Option<Answer>; Provider::ALL.len()],
+    asking: [Task<Answer>; Provider::ALL.len()],
     /// Se pidió de nuevo mientras se preguntaba: la respuesta en camino puede ser vieja.
     again: [bool; Provider::ALL.len()],
 }
@@ -103,7 +106,12 @@ impl Statuses {
 
     /// Nada, mientras no haya una primera respuesta.
     pub fn of(&self, provider: Provider) -> Option<Readiness> {
-        self.answers[provider as usize]
+        self.answers[provider as usize].map(|(readiness, _)| readiness)
+    }
+
+    /// La versión instalada, con o sin sesión.
+    pub fn version(&self, provider: Provider) -> Option<[u32; 3]> {
+        self.answers[provider as usize].and_then(|(_, version)| version)
     }
 
     /// Lo que la recomendación necesita saber. Uno antiguo se puede abrir.
@@ -118,7 +126,7 @@ impl Statuses {
 }
 
 /// Corre el programa del agente, así que bloquea: se llama desde un `Task`.
-pub fn check(tools: &Tools, provider: Provider) -> Readiness {
+pub fn check(tools: &Tools, provider: Provider) -> (Readiness, Option<[u32; 3]>) {
     check_against(tools, provider, minimum(provider))
 }
 
@@ -149,16 +157,33 @@ pub fn sign_in_command(provider: Provider) -> &'static [&'static str] {
     }
 }
 
+/// El comando con que el programa se actualiza a sí mismo, en una terminal.
+pub fn update_command(provider: Provider) -> &'static [&'static str] {
+    match provider {
+        Provider::Claude => &["claude", "update"],
+        Provider::Codex => &["codex", "update"],
+        Provider::Antigravity => &["agy", "update"],
+    }
+}
+
+/// Si esa versión instalada tiene `update_command`.
+pub fn updates_itself(provider: Provider, version: [u32; 3]) -> bool {
+    match provider {
+        Provider::Codex => version >= codex::UPDATES_FROM,
+        Provider::Claude | Provider::Antigravity => true,
+    }
+}
+
 /// Una versión como se escribe: `0.180.0`.
 pub fn dotted(version: [u32; 3]) -> String {
     version.map(|part| part.to_string()).join(".")
 }
 
-fn check_against(tools: &Tools, provider: Provider, needed: Option<[u32; 3]>) -> Readiness {
+fn check_against(tools: &Tools, provider: Provider, needed: Option<[u32; 3]>) -> Answer {
     let version = match ask(tools, &probe(Tool::Agent(provider), false)) {
         Ok(output) if output.ok() => version(&output.text()),
-        Ok(output) => return failed(&output),
-        Err(reason) => return Readiness::Unknown(reason),
+        Ok(output) => return (failed(&output), None),
+        Err(reason) => return (Readiness::Unknown(reason), None),
     };
     let session = match ask(tools, session_question(provider)) {
         Ok(output) if output.ok() => Readiness::Ready,
@@ -166,13 +191,18 @@ fn check_against(tools: &Tools, provider: Provider, needed: Option<[u32; 3]>) ->
         Ok(output) => failed(&output),
         Err(reason) => Readiness::Unknown(reason),
     };
-    match (version, needed) {
+    let readiness = match (version, needed) {
         // Sin sesión no sirve, sea cual sea su versión. Uno antiguo puede no entender la pregunta.
         (Some(found), Some(needed)) if found < needed && session != Readiness::SignedOut => {
             Readiness::Outdated { found, needed }
         }
         _ => session,
-    }
+    };
+    // De uno que no está no hay versión.
+    (
+        readiness,
+        version.filter(|_| readiness != Readiness::Missing),
+    )
 }
 
 fn ask(tools: &Tools, argv: &[&str]) -> Result<Output, Reason> {
@@ -225,7 +255,7 @@ mod tests {
     }
 
     fn checked(tools: &Tools, needed: Option<[u32; 3]>) -> Readiness {
-        let readiness = check_against(tools, Provider::Claude, needed);
+        let (readiness, _) = check_against(tools, Provider::Claude, needed);
         assert!(!format!("{readiness:?}").contains('@'), "{readiness:?}");
         readiness
     }
@@ -291,13 +321,39 @@ mod tests {
             );
         };
         codex("0.180.0");
-        assert_eq!(check(&tools, Provider::Codex), Readiness::Ready);
+        assert_eq!(check(&tools, Provider::Codex).0, Readiness::Ready);
         codex("0.179.0");
         let old = Readiness::Outdated {
             found: [0, 179, 0],
             needed: [0, 180, 0],
         };
-        assert_eq!(check(&tools, Provider::Codex), old);
+        assert_eq!(check(&tools, Provider::Codex).0, old);
+    }
+
+    #[test]
+    fn the_version_is_read_with_or_without_a_session_and_only_its_number_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = tools(dir.path());
+        let version = |session: &str| {
+            claude(dir.path(), "echo '2.1.358 (Claude Code)'", session);
+            let answer = check(&tools, Provider::Claude);
+            assert!(!format!("{answer:?}").contains('@'), "{answer:?}");
+            answer.1
+        };
+        for session in ["exit 0", "exit 1", "exit 3"] {
+            assert_eq!(version(session), Some([2, 1, 358]), "{session}");
+        }
+        assert_eq!(version("exit 127"), None);
+        claude(dir.path(), "echo 'sin número'", "exit 0");
+        assert_eq!(check(&tools, Provider::Claude).1, None);
+    }
+
+    #[test]
+    fn only_an_old_codex_cannot_update_itself() {
+        assert!(!updates_itself(Provider::Codex, [0, 127, 9]));
+        assert!(updates_itself(Provider::Codex, [0, 128, 0]));
+        assert!(updates_itself(Provider::Claude, [0, 0, 1]));
+        assert!(updates_itself(Provider::Antigravity, [0, 0, 1]));
     }
 
     #[test]
@@ -334,10 +390,10 @@ mod tests {
             );
         };
         agy("1.6.4");
-        assert_eq!(check(&tools, Provider::Antigravity), Readiness::Ready);
+        assert_eq!(check(&tools, Provider::Antigravity).0, Readiness::Ready);
         agy("1.6.3");
         let (found, needed) = ([1, 6, 3], [1, 6, 4]);
         let old = Readiness::Outdated { found, needed };
-        assert_eq!(check(&tools, Provider::Antigravity), old);
+        assert_eq!(check(&tools, Provider::Antigravity).0, old);
     }
 }

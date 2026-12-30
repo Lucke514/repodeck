@@ -127,6 +127,8 @@ impl Form {
         egui::ScrollArea::vertical()
             .id_salt(id)
             .max_height(180.0)
+            // La barra va en el margen del campo.
+            .content_margin(0.0)
             .show(ui, |ui| ui.add(edit))
             .inner
     }
@@ -488,13 +490,13 @@ pub fn dialog(
         ui.spacing_mut().item_spacing.y = 14.0;
         // En una ventana baja se desplaza lo de arriba: los botones quedan siempre a la vista.
         let room = ui.ctx().content_rect().height() - 144.0;
-        let (pick, mut open_settings) = egui::ScrollArea::vertical()
+        let area = egui::ScrollArea::vertical()
             .max_height(room)
             // Sin esto, una ventana recién abierta se queda con un alto menor.
             .min_scrolled_height(room)
-            .auto_shrink([false, true])
-            .show(ui, |ui| dialog_form(ui, form, desk, &mut agents))
-            .inner;
+            .auto_shrink([false, true]);
+        let (pick, mut open_settings) =
+            style::scroll_in_modal(ui, area, |ui| dialog_form(ui, form, desk, &mut agents));
         ui.add_space(8.0);
         let can_start = pick.agent.is_some();
         let (mut start, mut cancel) = (submitted(ui) && can_start, false);
@@ -591,7 +593,9 @@ fn start_form(
     agents: &mut Agents<'_>,
     actions: &mut Vec<Action>,
 ) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    // El canal va en el margen de la página.
+    let area = egui::ScrollArea::vertical().content_margin(0.0);
+    area.show(ui, |ui| {
         egui::Frame::new()
             .inner_margin(egui::Margin::symmetric(40, 40))
             .show(ui, |ui| {
