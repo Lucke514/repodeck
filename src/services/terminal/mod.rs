@@ -181,12 +181,16 @@ impl Dimensions for Size {
     }
 }
 
+/// Se desconecta cuando el proceso terminó. Lo comparten todos los que lo detuvieron, para que
+/// detenerlo de nuevo no lo dé por terminado antes.
+type Ended = Arc<Mutex<Receiver<()>>>;
+
 pub struct Terminal {
     pub(crate) term: Arc<FairMutex<Term<Proxy>>>,
     pub(crate) pty: EventLoopSender,
     events: Receiver<Event>,
     reports: Receiver<Option<Report>>,
-    ended: Option<Receiver<()>>,
+    ended: Ended,
     pub(crate) size: Arc<Mutex<WindowSize>>,
     pub(crate) status: Status,
     title: Option<String>,
@@ -254,7 +258,7 @@ impl Terminal {
             pty,
             events,
             reports,
-            ended: Some(ended),
+            ended: Arc::new(Mutex::new(ended)),
             size,
             status: Status::Running,
             title: None,
@@ -298,7 +302,7 @@ impl Terminal {
     pub fn stop(&mut self) -> Stopping {
         let _ = self.pty.send(Msg::Shutdown);
         self.status = Status::Exited(Some(0));
-        Stopping(self.ended.take())
+        Stopping(self.ended.clone())
     }
 
     pub fn status(&self) -> Status {
@@ -379,14 +383,13 @@ impl Terminal {
 }
 
 /// Un proceso que se está cerrando.
-pub struct Stopping(Option<Receiver<()>>);
+pub struct Stopping(Ended);
 
 impl Stopping {
     /// El proceso ya terminó y no va a escribir nada más.
     pub fn is_done(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_none_or(|ended| ended.try_recv() == Err(TryRecvError::Disconnected))
+        let ended = self.0.lock().unwrap();
+        ended.try_recv() == Err(TryRecvError::Disconnected)
     }
 }
 
@@ -410,7 +413,7 @@ mod tests {
         let command = Command::direct("/bin/sh", &["-c", "echo hola-final; exit 1"]);
         let mut terminal =
             Terminal::spawn(&egui::Context::default(), command, Path::new("/")).unwrap();
-        let ended = terminal.ended.take().unwrap();
+        let ended = terminal.ended.clone();
         let done = AtomicBool::new(false);
         let term = &terminal.term;
         std::thread::scope(|scope| {
@@ -422,7 +425,7 @@ mod tests {
                 }
             });
             // Se desconecta cuando el hilo del PTY ya no tiene nada más que entregar.
-            let ended = ended.recv_timeout(Duration::from_secs(20));
+            let ended = ended.lock().unwrap().recv_timeout(Duration::from_secs(20));
             done.store(true, Ordering::Relaxed);
             assert_eq!(ended, Err(std::sync::mpsc::RecvTimeoutError::Disconnected));
         });
