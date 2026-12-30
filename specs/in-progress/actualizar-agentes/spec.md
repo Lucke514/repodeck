@@ -72,6 +72,9 @@ Desde RepoDeck se puede actualizar Claude Code, Codex y Antigravity con un botó
 - 2026-12-29 La spec y las pantallas quedan aprobadas (respuesta del usuario: «Aprobar y programar»).
 - 2026-12-29 Comprobado, Codex sin `update` (E2) — la 0.105.0 y la 0.125.0 toman «update» como pedido y abren una sesión, sin error; la 0.128.0, la publicada después de la 0.125.0, ya lo conoce. Con una anterior no se corre nada: se dice que no sabe actualizarse y se ofrece «Cómo actualizarlo».
 - 2026-12-29 Textos y pasos que no estaban en las pantallas aprobadas, por confirmar con el usuario: «Codex 0.125.0 no sabe actualizarse solo.», la pregunta al cerrar RepoDeck («Codex se está actualizando»), «Comprobando» antes y después de actualizar, y que Escape pase el teclado a «Detener».
+- 2026-12-29 Esos cuatro detalles se quedan como están programados para no frenar la entrega. El usuario los conoce, no los confirmó uno por uno y puede pedir cambiarlos.
+- 2026-12-29 Comprobado en el Mac del usuario, Homebrew — Codex se actualizó desde la app y quedó en la 0.180.0.
+- 2026-12-29 La barra de desplazamiento tiene su propio espacio en toda la app, en este mismo PR (diseño `BarraDeScroll`, «Aprobar y programar»; en su Mac: «si, ya se ve bien»).
 
 ## Open questions
 
@@ -148,4 +151,4 @@ Parte cuando el usuario apruebe esta spec y las pantallas.
 - **Do**: actualizar los tres desde la app, con Codex instalado como lo tenga el usuario.
 - **Acceptance**: la versión que muestra Ajustes es la que responde `--version` en una terminal.
 - **Verify**: prueba a mano, con el usuario
-- **Notes**: —
+- **Notes**: Codex con Homebrew, comprobado; faltan Claude Code y Antigravity
