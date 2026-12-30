@@ -16,6 +16,7 @@ use egui_kittest::kittest::Queryable;
 use repodeck::app::App;
 use repodeck::core::conversations::{Conversation, Conversations};
 use repodeck::core::provider::Provider;
+use repodeck::ui::brand::cropped_icon;
 
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 
@@ -33,6 +34,16 @@ fn any_language() -> RwLockWriteGuard<'static, ()> {
 
 fn open(computer: &Computer, saved: &Saved) -> Harness<'static, App> {
     app_with(saved, None, SIZE, computer.environment())
+}
+
+/// El recorte sigue al PNG: si cambia su margen, el icono quedaría chico o cortado.
+#[test]
+fn the_icon_fills_its_box() {
+    let icon = cropped_icon();
+    let (last, middle) = (icon.width() - 1, icon.width() / 2);
+    for (x, y) in [(middle, 0), (middle, last), (0, middle), (last, middle)] {
+        assert_eq!(icon.get_pixel(x, y)[3], 255, "hay margen en {x}, {y}");
+    }
 }
 
 #[test]
