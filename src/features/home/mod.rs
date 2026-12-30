@@ -17,8 +17,8 @@ use crate::core::place;
 use crate::core::recents::Recents;
 use crate::services::workspace_reader as reader;
 use crate::ui::icons::Icon;
-use crate::ui::style;
 use crate::ui::theme::colors;
+use crate::ui::{brand, style};
 
 const MAX_WIDTH: f32 = 1160.0;
 const MARGIN: f32 = 60.0;
@@ -146,7 +146,7 @@ impl Home {
             ui.set_min_height(34.0);
             // Con pestañas, el nombre ya está en la franja de arriba.
             if !has_tabs {
-                ui.label(RichText::new("RepoDeck").size(22.0).color(colors().brand));
+                brand::title(ui);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().interact_size.y = 34.0;
