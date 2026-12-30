@@ -119,8 +119,14 @@ El agente anterior se detiene y después se abre el otro, en la misma carpeta. A
 archivos, y el anterior no sigue solo cuando vuelve su cupo. Si todavía estaba trabajando, se detiene donde esté.
 
 - Si ningún otro está listo, la ventana muestra qué le falta a cada uno y ofrece **Abrir Ajustes**.
-- Si el otro no se puede abrir, lo dice y puedes **Reintentar** con el mismo mensaje. Si cancelas, el mensaje sigue ahí
-  en **Con otro agente**, hasta que retomes el anterior.
+- Si el otro no se puede abrir, lo dice y puedes **Reintentar** con el mismo mensaje, o elegir otro. Si cancelas, el
+  mensaje sigue ahí en **Con otro agente**, hasta que retomes el anterior, empieces de cero o vuelva a trabajar.
+- El otro cuenta como abierto cuando empieza a trabajar. Antes de eso puede preguntarte si confías en la carpeta o
+  pedirte iniciar sesión: ya se ve como un agente más, y respondes en su terminal. Si se cierra sin haber empezado,
+  vuelve el anterior con la ventana y el error. Uno que no informa nada y se cierra después de un minuto no vuelve atrás.
+  Si pulsas **Detener**, **Reiniciar** o cambias sus ajustes, el anterior ya no vuelve.
+- Nunca corren dos a la vez. Si el programa anterior no termina de cerrarse en 5 segundos, no se abre nada y RepoDeck lo
+  dice. Al intentarlo de nuevo, vuelve a esperarlo. Lo mismo al retomar, empezar de cero o cambiar los ajustes.
 
 ### Qué recibe el otro agente
 
@@ -130,7 +136,10 @@ archivos, y el anterior no sigue solo cuando vuelve su cupo. Si todavía estaba 
 | Codex o Antigravity | Solo el pedido con que se abrió, si lo hubo, la rama y los nombres de los archivos sin commit |
 
 En un trabajo de todo el workspace van los archivos de cada repo con cambios. Con cambios, el mensaje pide revisarlos
-antes de seguir y no deshacerlos.
+antes de seguir y no deshacerlos. En un trabajo de un repo sin cambios, dice en qué rama está.
+
+Los comandos que Claude Code resuelve solo, como `/usage`, no cuentan como pedidos ni su salida como respuesta. Uno que
+le pide algo al agente, como una skill, sí cuenta.
 
 - **No van** el contenido de los archivos, la salida de los comandos ni las imágenes.
 - **Tiene 20.000 caracteres como máximo.** Si no cabe, se recorta y dice que se quitó una parte.
@@ -145,7 +154,8 @@ citar, lo escribes tú.
 ### La conversación anterior
 
 Queda guardada y la puedes [retomar](#retomar), por ejemplo cuando vuelva el cupo. No se entera de lo que hizo el otro,
-pero el código ya habrá cambiado. La fila nueva conserva el nombre del trabajo hasta que el otro agente le ponga uno.
+pero el código ya habrá cambiado. La fila nueva conserva el nombre del trabajo hasta que el otro agente le ponga uno. El
+comienzo del mensaje enviado no cuenta como nombre.
 
 Si el programa no informó cuál era la conversación, no se puede retomar, y la ventana lo dice.
 
@@ -157,8 +167,11 @@ vuelve el cupo. El [aviso del sistema](avisos.md) también lo dice.
 | Agente | Qué pasa |
 |---|---|
 | Claude Code | Lo informa el programa. También cuenta un error de facturación de la cuenta |
-| Codex | Se reconoce por el mensaje «You've hit your usage limit» en su terminal |
+| Codex | Se reconoce por el error «■ You've hit your usage limit» en su terminal |
 | Antigravity | No se reconoce |
+
+RepoDeck recuerda qué programa llegó a su límite, aunque esa sesión ya no esté, y no lo recomienda. Lo olvida cuando
+una sesión de ese programa vuelve a trabajar, a las 5 horas o al cerrar RepoDeck.
 
 - **Antigravity, y cualquier límite que RepoDeck no reconozca, dicen «Se cortó»** o lo que informe el programa. Usa
   **Con otro agente**, en **Reiniciar** o en la barra de abajo.
