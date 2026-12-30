@@ -493,10 +493,10 @@ pub(crate) mod tests {
         // Uno que tarda más que el límite, pero sigue escribiendo, termina. El límite es más holgado,
         // para que el arranque de un programa nuevo no cuente como silencio.
         let tools = Tools {
-            silence: Duration::from_secs(2),
+            silence: Duration::from_secs(5),
             ..tools
         };
-        let slow = "for i in 1 2 3 4 5 6; do echo $i; sleep 0.5; done";
+        let slow = "for i in 1 2 3 4 5 6; do echo $i; sleep 1; done";
         script(&dir.path().join("bin/constante"), slow);
         assert_eq!(
             tools.run(&["constante"]).unwrap().text(),
@@ -561,7 +561,8 @@ pub(crate) mod tests {
     fn an_agent_that_does_not_answer_counts_as_absent_if_another_does() {
         let dir = tempfile::tempdir().unwrap();
         let tools = Tools {
-            silence: Duration::from_secs(2),
+            // Holgado: macOS revisa cada programa nuevo la primera vez que se corre.
+            silence: Duration::from_secs(5),
             ..tools(dir.path())
         };
         let program = |name: &str, text: &str| script(&dir.path().join("bin").join(name), text);
