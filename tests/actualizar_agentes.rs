@@ -3,6 +3,7 @@
 mod comun;
 
 use std::fs;
+use std::process::Command;
 use std::sync::{PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use comun::github::Computer;
@@ -205,7 +206,9 @@ fn leave_unsaved(harness: &mut Harness<'_, App>) {
 
 fn alive(computer: &Computer) -> bool {
     let pid = fs::read_to_string(computer.path("pid")).unwrap();
-    std::path::Path::new(&format!("/proc/{}", pid.trim())).exists()
+    // macOS no tiene `/proc`.
+    let asked = Command::new("kill").args(["-0", pid.trim()]).output();
+    asked.unwrap().status.success()
 }
 
 #[test]
