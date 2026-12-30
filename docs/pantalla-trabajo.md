@@ -1,7 +1,7 @@
 # Pantalla de trabajo
 
 > Estado: activa
-> Última actualización: 2026-12-29
+> Última actualización: 2026-12-30
 
 ## Qué hace
 
@@ -33,7 +33,8 @@ de los otros está en [Qué ves de cada uno](codex-antigravity.md#qué-ves-de-ca
 - **Cambiar los ajustes:** pulsa cualquiera de los tres. Valen solo para ese agente. La sesión se cierra y se
   vuelve a abrir con la misma conversación, así que los permisos que diste «en esta sesión» se piden de nuevo.
   Si Claude está trabajando, el cambio espera a que termine y se puede cancelar.
-- **Reiniciar:** sigue la misma conversación o empieza de cero.
+- **Reiniciar:** sigue la misma conversación, empieza de cero o
+  [sigue con otro agente](codex-antigravity.md#seguir-con-otro-agente).
 - **Detener:** corta la sesión. Después puedes retomarla.
 
 El modo que nunca pregunta (`bypassPermissions`) no se ofrece.

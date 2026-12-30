@@ -61,14 +61,14 @@
 
 ## T6 — La barra, «Reiniciar», la fila y el aviso
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: C5 · **Implements**: R1, R2, R8, R10
 - **Files**: `src/features/work/agent.rs`, `src/features/work/closing.rs`, `src/features/work/session.rs`, `src/features/work/notices.rs`, `locales/`
 - **Do**: Dibujar `SeguirLimite` y `SeguirReiniciar`, y los textos de la fila y del aviso.
 - **Acceptance**: Desde las dos entradas se llega a la ventana, también en la ventana mínima.
 - **Verify**: `cargo test --test seguir`, `cargo test --test avisos` y las capturas
-- **Notes**: —
+- **Notes**: 2026-12-30, hecho. En un agente que se cortó y ya no está abierto, donde no hay «Reiniciar», la barra ofrece «Con otro agente». Sin código muerto ni duplicado.
 
 ## T7 — Documentar
 
@@ -79,7 +79,7 @@
 - **Do**: Explicar cómo pasar un trabajo, qué recibe el otro agente y qué no. Sumar las capturas y pasar los tableros a «App hoy» cuando esté en `main`.
 - **Acceptance**: La guía describe lo que hace la app, con sus límites.
 - **Verify**: seguir la guía en la app
-- **Notes**: —
+- **Notes**: 2026-12-30, escrita la documentación y las capturas. Falta pasar los tableros a «App hoy», cuando esté en `main`.
 
 ---
 

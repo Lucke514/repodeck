@@ -30,6 +30,8 @@ historial; el workspace los ignora en git.
 - Tiene varios workspaces abiertos, cada uno con sus agentes, en la raíz o dentro de un repo, y dice cuál te
   espera. Más en [Pantalla de trabajo](docs/pantalla-trabajo.md).
 - Abre Claude Code, Codex o Antigravity y te recomienda cuál usar. Más en [Codex y Antigravity](docs/codex-antigravity.md).
+- Pasa un trabajo a otro agente, por ejemplo cuando uno llega a su límite, y antes te muestra lo que va a recibir. Más
+  en [Seguir con otro agente](docs/codex-antigravity.md#seguir-con-otro-agente).
 - Junta los cambios sin commit de todos los repos para comentarlos por línea y enviarlos a un agente. Más en
   [Cambios sin commit](docs/revision-cambios.md).
 - Con un atajo, lleva a un agente, repo o workspace y hace acciones comunes. Más en

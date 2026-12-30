@@ -1,7 +1,7 @@
 # Avisos
 
 > Estado: activa
-> Última actualización: 2026-12-29
+> Última actualización: 2026-12-30
 
 ## Qué hace
 
@@ -14,7 +14,8 @@ Llegan solo con RepoDeck en segundo plano, es decir, cuando ninguna de sus venta
 
 - **Te espera:** pide permiso, te hizo una pregunta o pide que inicies sesión. Avisa si sigue así 2 segundos.
 - **Terminó o se cortó.** Si el agente cambió repos con [verificaciones](verificaciones-agente.md), llega un solo
-  aviso, cuando acaban, con el resultado: «Terminó, verificado» o, por ejemplo, «Falla Pruebas».
+  aviso, cuando acaban, con el resultado: «Terminó, verificado» o, por ejemplo, «Falla Pruebas». Si se cortó por
+  [su límite](codex-antigravity.md#cómo-se-reconoce-el-límite), lo dice.
 
 No hay aviso si cierras o reinicias tú el agente, ni por las terminales y los scripts. Tampoco si el agente no
 informa su estado, como con un [Claude Code anterior](pantalla-trabajo.md#lo-que-conviene-saber).
