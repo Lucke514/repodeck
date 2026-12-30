@@ -312,7 +312,9 @@ mod tests {
             let said = notices.into_iter().map(|notice| match notice {
                 Notice::Mode(mode) => format!("{mode:?}"),
                 Notice::Conversation(id) => format!("conversación {id:?}"),
-                Notice::Asked(_) | Notice::Named(_) => unreachable!(),
+                Notice::Asked(_) | Notice::Named(_) | Notice::Limit(_) | Notice::NoLimit => {
+                    unreachable!()
+                }
             });
             said.collect::<Vec<_>>()
         };
