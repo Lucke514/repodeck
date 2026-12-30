@@ -3,8 +3,8 @@
 # Plan: Seguir con otro agente
 
 > Spec: [spec.md](./spec.md)
-> Status: in-review
-> Last updated: 2026-12-29
+> Status: approved
+> Last updated: 2026-12-30
 
 ## Approach
 
@@ -26,12 +26,12 @@ Pasar un trabajo es abrir un agente nuevo con un mensaje que RepoDeck arma y la 
 
 | Gate | Command | Where | Baseline |
 |---|---|---|---|
-| Tests | `cargo test --config .github/pruebas.toml --locked --no-fail-fast` | `here` | al empezar |
-| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | al empezar |
-| Format | `cargo fmt --check` | `here` | al empezar |
+| Tests | `cargo test --config .github/pruebas.toml --locked --no-fail-fast` | `here` | 892 pasan, 0 fallan, 101 ignoradas, 2026-12-30 |
+| Lint | `cargo clippy --config .github/pruebas.toml --locked --workspace --all-targets -- -D warnings` | `here` | sin avisos, 2026-12-30 |
+| Format | `cargo fmt --check` | `here` | sin cambios, 2026-12-30 |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `feat/actualizar-agentes` @ `ad9d4e7`
+**Base**: `9f663f9`, que reúne `feat/actualizar-agentes` y `main` del 2026-12-30
 
 **Integration**: un PR a `main`, después del 16 y el 21, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Se abre cuando esos dos estén en `main`, para gastar una sola corrida. Commits de 20 archivos como máximo y sin coautoría de IA.
 

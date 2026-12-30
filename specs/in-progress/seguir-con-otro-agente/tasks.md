@@ -1,8 +1,8 @@
 # Tasks: Seguir con otro agente
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
-> Status: in-review
-> Last updated: 2026-12-29
+> Status: approved
+> Last updated: 2026-12-30
 
 ## T1 [P] — Ver un límite real
 
@@ -13,12 +13,12 @@
 - **Do**: Anotar lo corrido con servicios simulados. Cuando una cuenta del usuario llegue a su límite en el uso diario, anotar qué informa cada programa, sin datos de la cuenta. No se gasta cupo a propósito.
 - **Acceptance**: Se sabe qué informa Claude Code mientras espera el cupo, y si Antigravity se puede reconocer. No detiene a las demás tareas.
 - **Verify**: lo anotado, con la versión de cada programa
-- **Notes**: —
+- **Notes**: 2026-12-30, anotado lo simulado en `comprobado.md`. Falta ver un límite real, que depende del uso diario.
 
 ## T2 [P] — Reconocer el límite de cada programa
 
 - [ ] Done
-- **Owner**: —
+- **Owner**: feat/seguir-con-otro-agente, 2026-12-30
 - **Component**: C1 · **Implements**: R1, E3
 - **Files**: `src/services/agent/mod.rs`, `src/services/agent/claude/mod.rs`, `src/services/agent/codex/mod.rs`, `src/services/agent/antigravity/mod.rs`, `src/services/agent_status.rs`
 - **Do**: Sumar `StopFailure` y `Session::limit()`, y borrarlo cuando el agente vuelve a trabajar.
