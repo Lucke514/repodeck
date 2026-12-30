@@ -16,8 +16,8 @@ use crate::services::task::Task;
 use crate::services::tools::{Tool, Tools, needed};
 use crate::ui::icons::Icon;
 use crate::ui::signin::{Outcome, SignIn};
-use crate::ui::style;
 use crate::ui::theme::colors;
+use crate::ui::{brand, style};
 
 /// Ancho de los nombres de los programas, para que su estado quede alineado.
 const TOOL: f32 = 98.0;
@@ -422,7 +422,9 @@ pub fn privacy(ui: &mut Ui) {
 /// El nombre de la app y el idioma.
 fn header(ui: &mut Ui, preferences: &mut Preferences) {
     ui.horizontal(|ui| {
-        ui.label(RichText::new("RepoDeck").size(22.0).color(colors().brand));
+        // Lo que mide el selector de idioma, para que queden centrados entre sí.
+        ui.set_min_height(38.0);
+        brand::title(ui);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             preferences.language_choices(ui);
         });
