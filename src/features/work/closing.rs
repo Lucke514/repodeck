@@ -1,7 +1,7 @@
 //! Las preguntas antes de cerrar o reiniciar algo.
 
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, Context, FontId, RichText, Ui};
+use eframe::egui::{self, Context, FontId, Label, RichText, Ui};
 use rust_i18n::t;
 
 use super::{Desk, Session};
@@ -227,39 +227,72 @@ pub enum Restart {
     Cancel,
     Resume,
     StartOver,
+    Other,
 }
 
-/// Cómo reiniciar un agente. `over` es lo elegido: empezar de cero o seguir.
-pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Restart> {
+/// Lo elegido para reiniciar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum How {
+    /// Seguir la misma conversación.
+    #[default]
+    Same,
+    /// Empezar de cero.
+    Over,
+    /// Con otro agente.
+    Other,
+}
+
+/// Cómo reiniciar un agente.
+pub fn restart(ctx: &Context, session: &Session, how: &mut How) -> Option<Restart> {
     let modal = style::modal(ctx, "reiniciar", 480.0, |ui| {
         heading(ui, t!("restart.title", name = session.title()).into_owned());
         let provider = session.agent().map(AgentSession::provider);
         let agent = provider.map_or("", |provider| provider.short_name());
         let blank = session.reopens_blank();
-        // Sin conversación que retomar no hay nada que elegir.
+        // Sin conversación que retomar no se puede seguir la misma.
+        if blank && *how == How::Same {
+            *how = How::Over;
+        }
         if blank {
-            *over = true;
             ui.label(t!("restart.unknown"));
-        } else {
-            let (same, new) = (t!("restart.same"), t!("restart.new"));
-            let detail = match provider.is_none_or(reports_settings) {
-                true => t!("restart.same_detail", agent = agent),
-                false => t!("restart.same_detail_chosen", agent = agent),
-            };
-            if style::option(ui, !*over, &same, &detail).clicked() {
-                *over = false;
-            }
-            if style::option(ui, *over, &new, &t!("restart.new_detail")).clicked() {
-                *over = true;
+        }
+        let same = t!("restart.same");
+        let same_detail = match provider.is_none_or(reports_settings) {
+            true => t!("restart.same_detail", agent = agent),
+            false => t!("restart.same_detail_chosen", agent = agent),
+        };
+        let new_detail = match blank {
+            true => t!("restart.unknown_detail"),
+            false => t!("restart.new_detail"),
+        };
+        let others = Provider::ALL.into_iter();
+        let mut others = others.filter(|other| Some(*other) != provider);
+        let mut name = || others.next().map_or("", Provider::name);
+        let other_detail = t!("restart.other_detail", first = name(), second = name());
+        let options = [
+            (!blank).then_some((How::Same, same, same_detail)),
+            Some((How::Over, t!("restart.new"), new_detail)),
+            Some((How::Other, t!("restart.other"), other_detail)),
+        ];
+        for (option, text, detail) in options.into_iter().flatten() {
+            if style::option(ui, *how == option, &text, &detail).clicked() {
+                *how = option;
             }
         }
-        let (kept, cut) = if blank {
-            (t!("restart.unknown_keeps"), t!("restart.same_cuts"))
-        } else if *over {
-            let cut = t!("restart.new_cuts", agent = agent);
-            (t!("restart.new_keeps"), cut)
-        } else {
-            (t!("restart.same_keeps"), t!("restart.same_cuts"))
+        let can_resume = session.agent().is_some_and(AgentSession::can_resume);
+        let (kept, cut) = match *how {
+            How::Same => (t!("restart.same_keeps"), t!("restart.same_cuts")),
+            How::Over if blank => (t!("restart.unknown_keeps"), t!("restart.same_cuts")),
+            How::Over => {
+                let cut = t!("restart.new_cuts", agent = agent);
+                (t!("restart.new_keeps"), cut)
+            }
+            How::Other if can_resume => {
+                let name = provider.map_or("", Provider::name);
+                let kept = t!("restart.other_keeps", agent = name);
+                (kept, t!("restart.other_cuts"))
+            }
+            How::Other => (t!("restart.unknown_keeps"), t!("restart.other_cuts")),
         };
         for (icon, title, text) in [
             (Icon::Ready, t!("restart.keeps"), kept),
@@ -273,16 +306,23 @@ pub fn restart(ctx: &Context, session: &Session, over: &mut bool) -> Option<Rest
                 let format = |color| TextFormat::simple(font.clone(), color);
                 line.append(&title, 0.0, format(colors().strong));
                 line.append(&text, 4.0, format(colors().text));
-                ui.label(line);
+                ui.add(Label::new(line).wrap());
             });
         }
         ui.add_space(4.0);
         style::trailing(ui, |ui| {
-            let apply = style::primary(ui, true, t!("agent.restart")).clicked();
+            let apply = match *how {
+                How::Other => t!("restart.other_apply"),
+                How::Same | How::Over => t!("agent.restart"),
+            };
+            let apply = style::primary(ui, true, apply).clicked();
             let cancel = style::secondary(ui, t!("confirm.cancel")).clicked();
             match (apply, cancel) {
-                (true, _) if *over => Some(Restart::StartOver),
-                (true, _) => Some(Restart::Resume),
+                (true, _) => Some(match *how {
+                    How::Same => Restart::Resume,
+                    How::Over => Restart::StartOver,
+                    How::Other => Restart::Other,
+                }),
                 (_, true) => Some(Restart::Cancel),
                 _ => None,
             }

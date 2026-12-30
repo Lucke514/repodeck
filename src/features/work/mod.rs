@@ -5,6 +5,7 @@ pub mod broken_commits;
 pub mod check_results;
 pub mod checks;
 pub mod closing;
+mod continue_with;
 mod conversation;
 mod desk;
 pub mod dialog;
@@ -27,6 +28,7 @@ mod workbench;
 
 use std::time::Duration;
 
+pub use continue_with::Continuation;
 pub use desk::{Desk, View};
 pub use review::Parcel;
 pub use screen_state::Screen;

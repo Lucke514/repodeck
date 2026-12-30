@@ -1,15 +1,16 @@
 //! Algo que corre en un workspace.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
 use rust_i18n::t;
 
+use super::Continuation;
 use super::broken_commits::Audit;
 use super::conversation::Chat;
 use crate::core::dates;
-use crate::services::agent::{Activity, Session as AgentSession};
-use crate::services::terminal::{Need, Status, Terminal};
+use crate::services::agent::{Activity, CLOSING, Session as AgentSession, TOO_SOON};
+use crate::services::terminal::{Need, Status, Stopping, Terminal};
 use crate::ui::icons::Icon;
 
 pub enum Work {
@@ -31,6 +32,20 @@ pub enum Hold {
     Forgotten,
 }
 
+/// El paso de su trabajo a otro agente, que queda en su mismo lugar.
+struct Handover {
+    form: Box<Continuation>,
+    since: Instant,
+    phase: Phase,
+}
+
+enum Phase {
+    /// El anterior se está cerrando: hasta que termine, no se abre el otro.
+    Stopping(Stopping),
+    /// El otro ya se abrió. El anterior se guarda hasta saber que anda.
+    Opening(Box<AgentSession>),
+}
+
 /// Algo que corre en un workspace.
 pub struct Session {
     pub id: u64,
@@ -48,6 +63,10 @@ pub struct Session {
     pub chat: Chat,
     /// Los commits que hizo desde que se abrió y no cumplen. Solo de un agente.
     pub audit: Audit,
+    handover: Option<Handover>,
+    /// La ventana para seguir con otro agente, guardada con su mensaje. `true` si hay que
+    /// mostrarla apenas no haya otra encima.
+    pub kept: Option<(Box<Continuation>, bool)>,
 }
 
 impl Session {
@@ -62,7 +81,96 @@ impl Session {
             noted: None,
             chat: Chat::default(),
             audit: Audit::new(dates::now()),
+            handover: None,
+            kept: None,
         }
+    }
+
+    /// Detiene a su agente para que otro siga el trabajo. Si ya está en eso, no hace nada.
+    pub fn hand_over(&mut self, form: Box<Continuation>) {
+        if self.handover.is_some() {
+            return;
+        }
+        let Some(agent) = self.agent_mut() else {
+            return;
+        };
+        let phase = Phase::Stopping(agent.stop());
+        self.handover = Some(Handover {
+            form,
+            since: Instant::now(),
+            phase,
+        });
+    }
+
+    /// Su trabajo está pasando a otro agente.
+    pub fn is_handing(&self) -> bool {
+        self.handover.is_some()
+    }
+
+    /// Se está volviendo a abrir, con el mismo agente o con otro.
+    pub fn is_reopening(&self) -> bool {
+        self.is_handing() || self.agent().is_some_and(AgentSession::is_reopening)
+    }
+
+    /// Abre el otro agente cuando el anterior termina, y vuelve a él si el otro no se abre.
+    fn advance(&mut self, ctx: &Context) {
+        let Some(mut handover) = self.handover.take() else {
+            return;
+        };
+        let Work::Agent(agent) = &mut self.work else {
+            return;
+        };
+        let waited = handover.since.elapsed();
+        match handover.phase {
+            Phase::Stopping(stopping) if stopping.is_done() => {
+                let form = &handover.form;
+                let (provider, options) = (form.provider(), form.options());
+                match agent.hand_over(ctx, provider, options, form.message()) {
+                    Ok(next) => {
+                        let previous = std::mem::replace(&mut **agent, next);
+                        handover.phase = Phase::Opening(Box::new(previous));
+                        handover.since = Instant::now();
+                        self.handover = Some(handover);
+                        self.begin_again();
+                    }
+                    Err(_) => self.fail(handover.form),
+                }
+            }
+            // Nunca corren los dos: sin que el anterior termine, el otro no se abre.
+            Phase::Stopping(_) if waited >= CLOSING => self.fail(handover.form),
+            Phase::Opening(previous) => {
+                let has_reported = agent.terminal.report().is_some();
+                let status = agent.terminal.status();
+                let is_cut = matches!(status, Status::Exited(code) if code != Some(0));
+                if !has_reported && is_cut && waited < TOO_SOON {
+                    *agent = previous;
+                    self.begin_again();
+                    self.fail(handover.form);
+                } else if !has_reported && status == Status::Running && waited < TOO_SOON {
+                    ctx.request_repaint_after(Duration::from_millis(30));
+                    handover.phase = Phase::Opening(previous);
+                    self.handover = Some(handover);
+                }
+            }
+            phase @ Phase::Stopping(_) => {
+                ctx.request_repaint_after(Duration::from_millis(30));
+                handover.phase = phase;
+                self.handover = Some(handover);
+            }
+        }
+    }
+
+    /// Lo que se veía y se recordaba era de otro agente.
+    fn begin_again(&mut self) {
+        self.chat = Chat::default();
+        self.noted = None;
+        self.unread = false;
+        self.since = Instant::now();
+    }
+
+    fn fail(&mut self, mut form: Box<Continuation>) {
+        form.fail();
+        self.kept = Some((form, true));
     }
 
     pub fn terminal(&self) -> &Terminal {
@@ -103,6 +211,7 @@ impl Session {
                 None
             }
         };
+        self.advance(ctx);
         let activity = match &self.work {
             Work::Agent(session) => session.activity(),
             Work::Shell(terminal) | Work::Script(_, terminal) => match terminal.status() {
@@ -141,8 +250,7 @@ impl Session {
 
     /// Trabaja o espera: lo que ya hizo todavía no dice nada de él.
     pub fn is_working(&self) -> bool {
-        let reopening = self.agent().is_some_and(AgentSession::is_reopening);
-        matches!(self.activity, Activity::Working | Activity::Waiting(_)) || reopening
+        matches!(self.activity, Activity::Working | Activity::Waiting(_)) || self.is_reopening()
     }
 
     /// Nada, si no es un agente o si su estado permite enviarle algo. Cerrado, se retoma.
@@ -188,6 +296,7 @@ impl Session {
     pub fn is_busy(&self) -> bool {
         match self.work {
             Work::Shell(_) => false,
+            _ if self.is_handing() => true,
             _ => matches!(
                 self.activity,
                 Activity::Open | Activity::Working | Activity::Waiting(_)
@@ -221,7 +330,7 @@ impl Session {
 
     /// Su estado, en palabras.
     pub fn state(&self) -> String {
-        if self.agent().is_some_and(AgentSession::is_reopening) {
+        if self.is_reopening() {
             return t!("work.state.reopening").into_owned();
         }
         let text = match (&self.work, self.activity()) {

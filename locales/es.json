@@ -1360,9 +1360,48 @@
     "new_keeps": "los archivos que ya cambió, y la conversación anterior queda guardada.",
     "new_cuts": "lo que esté haciendo ahora. %{agent} parte sin saber lo conversado.",
     "unknown": "Se abre una conversación nueva.",
+    "unknown_detail": "Lo conversado no se puede retomar.",
     "unknown_keeps": "los archivos que ya cambió.",
     "keeps": "Se conserva:",
-    "cuts": "Se corta:"
+    "cuts": "Se corta:",
+    "other": "Con otro agente",
+    "other_detail": "%{first} o %{second} siguen el trabajo desde donde quedó.",
+    "other_keeps": "los archivos que ya cambió, y la conversación con %{agent} queda guardada.",
+    "other_cuts": "lo que esté haciendo ahora. El otro agente recibe un resumen, no toda la conversación.",
+    "other_apply": "Continuar"
+  },
+  "continue": {
+    "title": "Seguir con otro agente",
+    "subtitle": "%{title}, en %{place}",
+    "subtitle_branch": "%{title}, en %{place}, rama %{branch}",
+    "limit": "Llegó a su límite",
+    "in_use": "En uso",
+    "none": "Para seguir hace falta otro agente listo.",
+    "chosen": "Elegiste %{agent}.",
+    "reason": {
+      "repo": "Es el último que usaste en %{repo}, después de %{from}.",
+      "workspace": "Es el último que usaste en este workspace, después de %{from}."
+    },
+    "receives": "Lo que recibe %{agent}",
+    "reading": "Leyendo los cambios…",
+    "unread": "RepoDeck no lee la conversación de %{agent}. Agrega lo que falte.",
+    "no_conversation": "No se pudo leer la conversación de %{agent}. Agrega lo que falte.",
+    "no_changes": "No se pudieron leer los cambios de %{repos}. Agrega lo que falte.",
+    "the_workspace": "el workspace",
+    "sent": {
+      "conversation": "Sale de tu conversación con %{from} y se envía a %{agent}. Revisa que no lleve nada privado.",
+      "request_changes": "Sale de tu primer pedido y de los cambios en %{place}, y se envía a %{agent}. Revisa que no lleve nada privado.",
+      "request": "Sale de tu primer pedido y se envía a %{agent}. Revisa que no lleve nada privado.",
+      "changes": "Sale de los cambios en %{place} y se envía a %{agent}. Revisa que no lleve nada privado.",
+      "nothing": "Se envía a %{agent}. Revisa que no lleve nada privado."
+    },
+    "working": "%{agent} está trabajando. Al empezar, se detiene donde esté.",
+    "closes": "%{agent} se cierra al empezar. Su conversación queda guardada.",
+    "closes_unsaved": "%{agent} se cierra al empezar. Su conversación no se podrá retomar.",
+    "failed": "No se pudo abrir %{agent}. La conversación con %{from} está guardada y la puedes retomar.",
+    "failed_unsaved": "No se pudo abrir %{agent}. La conversación con %{from} no se puede retomar.",
+    "go": "Seguir con %{agent}",
+    "retry": "Reintentar"
   },
   "closing": {
     "updating": "%{agent} se está actualizando",
