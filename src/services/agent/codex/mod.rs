@@ -27,6 +27,8 @@ const PREFIX: usize = 29;
 const LIMIT: [&str; 2] = ["You’ve hit your usage limit", "You've hit your usage limit"];
 /// Con qué empieza, en la pantalla, un pedido enviado y la línea donde se escribe.
 const PROMPT: char = '›';
+/// La marca con que empieza, en la pantalla, la línea de un error.
+const ERROR: char = '■';
 /// Lo más largo que puede ser el aviso del límite hasta decir cuándo volver.
 const NOTICE: usize = 400;
 
@@ -84,13 +86,12 @@ impl Link {
 }
 
 /// Con `state=error`, que no trae mensaje, si fue por el límite: se sabe por lo que quedó en la
-/// pantalla. Sin ese estado no dice nada.
+/// pantalla. Sin ese estado, o si ahí no está, no dice nada.
 pub(super) fn limit_notice(terminal: &Terminal) -> Option<Notice> {
     if terminal.report()?.state != State::Error {
         return None;
     }
-    let said = limit(&terminal.text());
-    Some(said.map_or(Notice::NoLimit, |said| Notice::Limit(Some(said))))
+    limit(&terminal.text()).map(|said| Notice::Limit(Some(said)))
 }
 
 /// El aviso del límite que hay en la pantalla: su oración y, si sigue, hasta la que dice cuándo
@@ -101,15 +102,17 @@ fn limit(screen: &str) -> Option<String> {
     let prompts = lines.iter().enumerate().rev();
     let mut prompts = prompts.filter(|(_, line)| line.starts_with(PROMPT));
     let from = prompts.nth(1).map_or(0, |(at, _)| at);
-    // El ancho de la terminal parte las líneas donde quiere.
-    let words = lines[from..]
-        .iter()
-        .flat_map(|line| line.split_whitespace());
-    let text = words.collect::<Vec<_>>().join(" ");
-    let found = LIMIT.iter();
-    let found = found.filter_map(|start| Some((text.rfind(start)?, start.len())));
-    let (at, start) = found.max()?;
-    let text = &text[at..];
+    // El aviso empieza su línea con la marca de error: una respuesta que lo cite no la lleva. El
+    // ancho de la terminal parte las líneas donde quiere.
+    let mut marked = (from..lines.len())
+        .rev()
+        .filter(|&at| lines[at].starts_with(ERROR));
+    let (text, start) = marked.find_map(|at| {
+        let words = lines[at..].iter().flat_map(|line| line.split_whitespace());
+        let text = words.skip(1).collect::<Vec<_>>().join(" ");
+        let start = LIMIT.iter().find(|start| text.starts_with(**start))?;
+        Some((text, start.len()))
+    })?;
     // Un punto seguido de otra cosa es parte de una dirección o de un número.
     let sentence = |from: usize| {
         let end = text[from..].match_indices('.');
@@ -275,6 +278,9 @@ mod tests {
         for other in [
             "■ stream disconnected before completion\n› ",
             "■ Selected model is at capacity. Please try again at 9:18 PM.\n› ",
+            // Una respuesta que cita el aviso no empieza su línea con la marca.
+            "• Decía «You've hit your usage limit. Try again at 9:18 PM.»\n› ",
+            "• You've hit your usage limit. Try again at 9:18 PM.\n› ",
             "",
         ] {
             assert_eq!(limit(other), None, "{other}");

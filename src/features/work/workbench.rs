@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use eframe::egui::{Context, Id, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
@@ -12,6 +13,7 @@ use super::checks;
 use super::closing::How;
 use super::dialog::Dialog;
 use super::git_gate::Gate;
+use super::limits::Limits;
 use super::new_agent::Form;
 use super::profile_card::Card;
 use super::tray::Tray;
@@ -87,6 +89,8 @@ pub struct Workbench {
     /// El agente de un aviso pulsado, al que todavía no se va. Se olvida si antes la persona va a
     /// otra parte.
     pub awaited: Option<u64>,
+    /// Los programas que llegaron a su límite.
+    pub limits: Limits,
 }
 
 /// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
@@ -136,11 +140,14 @@ impl Workbench {
         }
     }
 
-    /// El agente sigue por su cuenta: el mensaje guardado queda viejo.
-    fn forget_kept(&mut self, id: u64) {
-        if let Some(session) = self.session(id) {
-            session.kept = None;
+    /// Como `agent_mut`, para lo que la persona hace con él: del que dejó ya no hay a qué volver.
+    fn taken_agent(&mut self, id: u64) -> Option<&mut AgentSession> {
+        let session = self.session(id)?;
+        if session.is_handing() {
+            return None;
         }
+        session.release();
+        session.agent_mut()
     }
 
     fn ask_continue(&mut self, ctx: &Context, tools: &Tools, id: u64, opener: Option<Id>) {
@@ -805,7 +812,7 @@ impl Workbench {
                 }
             }
             AgentAction::Change(id, options) => {
-                if let Some(agent) = self.agent_mut(id)
+                if let Some(agent) = self.taken_agent(id)
                     && agent.current() != options
                 {
                     agent.change(options);
@@ -827,21 +834,22 @@ impl Workbench {
                 }
             }
             AgentAction::Resume(id) => {
-                self.forget_kept(id);
-                self.agent_mut(id).map(AgentSession::resume);
+                self.taken_agent(id).map(AgentSession::resume);
             }
             AgentAction::ResumeWith(id, prompt) => {
-                self.forget_kept(id);
-                if let Some(agent) = self.agent_mut(id) {
+                if let Some(agent) = self.taken_agent(id) {
                     agent.resume_with(prompt);
                 }
             }
             AgentAction::StartOver(id) => {
-                self.forget_kept(id);
-                self.agent_mut(id).map(AgentSession::start_over);
+                // Es otra conversación: el mensaje guardado era de la anterior.
+                if let Some(session) = self.session(id) {
+                    session.kept = None;
+                }
+                self.taken_agent(id).map(AgentSession::start_over);
             }
             AgentAction::Stop(id) => {
-                self.agent_mut(id).map(AgentSession::stop);
+                self.taken_agent(id).map(AgentSession::stop);
             }
             AgentAction::ForgetConversation(id) => conversations.forget(&id),
             // Solo pedía saber si el Git alcanza.
@@ -934,6 +942,7 @@ impl Workbench {
         self.error = None;
         self.checking.clear();
         self.seen = LastSeen::default();
+        self.limits = Limits::default();
     }
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
@@ -945,12 +954,20 @@ impl Workbench {
         for desk in &mut self.desks {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
+        self.note_limits();
         self.start_checks(ctx, tools);
         self.confirm_comments();
         self.show_kept();
         let on_view = self.on_view();
         self.seen.note(&self.desks, on_view);
         tool_failed
+    }
+
+    fn note_limits(&mut self) {
+        let sessions = self.desks.iter_mut().flat_map(|desk| &mut desk.sessions);
+        for (provider, reached) in sessions.filter_map(Session::limit_news) {
+            self.limits.note(provider, reached, Instant::now());
+        }
     }
 
     /// Ocupa los lugares libres para verificar, por turnos entre los workspaces.

@@ -54,6 +54,13 @@ pub fn message(handoff: &Handoff) -> String {
         (!text.trim().is_empty()).then(|| text.trim().to_owned())
     };
     let prompts = handoff.prompts.iter().filter_map(|prompt| quoted(prompt));
+    // La rama de un repo sin cambios, que por sí sola no es un trabajo.
+    let clean_branch = handoff.changes.iter().filter(|it| it.files.is_empty());
+    let clean_branch = clean_branch.filter_map(|it| {
+        let safe = |text: &str| without_mentions(&visible(text));
+        let (repo, branch) = (safe(&it.repo), safe(it.branch.as_ref()?));
+        Some(t!("handoff.clean", repo = repo, branch = branch).into_owned())
+    });
     let parts = Parts {
         prompts: prompts
             .enumerate()
@@ -61,6 +68,7 @@ pub fn message(handoff: &Handoff) -> String {
             .collect(),
         answer: handoff.answer.and_then(quoted),
         repos: handoff.changes.iter().filter_map(listed).collect(),
+        clean: clean_branch.collect(),
     };
     if parts.prompts.is_empty() && parts.answer.is_none() && parts.repos.is_empty() {
         return String::new();
@@ -78,7 +86,8 @@ pub fn message(handoff: &Handoff) -> String {
         t!("handoff.review").into_owned(),
     ];
     let notes = 4 * (length(&t!("handoff.trimmed")) + 2);
-    let around: usize = around.iter().map(|text| length(text)).sum();
+    let around = around.iter().chain(&parts.clean);
+    let around: usize = around.map(|text| length(text) + 2).sum();
     let room = MAX.saturating_sub(around + notes + 32);
     parts.write(handoff, shares(parts.sizes(), room))
 }
@@ -113,6 +122,8 @@ struct Parts {
     prompts: Vec<String>,
     answer: Option<String>,
     repos: Vec<Listed>,
+    /// Lo que se dice de los que no tienen cambios.
+    clean: Vec<String>,
 }
 
 impl Parts {
@@ -200,6 +211,9 @@ impl Parts {
         }
         if !self.repos.is_empty() {
             out.add(t!("handoff.review").into_owned());
+        }
+        for line in &self.clean {
+            out.add(line.clone());
         }
         out.0.join("\n\n")
     }
@@ -373,6 +387,26 @@ mod tests {
     }
 
     #[test]
+    fn a_repo_without_changes_says_its_branch_only_with_something_else() {
+        for (language, line) in [
+            (
+                "es",
+                "api está en la rama feature/moneda, sin cambios sin commit.",
+            ),
+            (
+                "en",
+                "api is on branch feature/moneda, with no uncommitted changes.",
+            ),
+        ] {
+            let _language = i18n::testing(language);
+            let api = || [changes("api", Some("feature/moneda"), &[])];
+            let text = written(&["sigue"], None, &api());
+            assert!(text.ends_with(&format!("\n\n{line}")), "{text}");
+            assert_eq!(written(&[], None, &api()), "");
+        }
+    }
+
+    #[test]
     fn each_repo_with_changes_has_its_heading() {
         let _language = i18n::testing("es");
         let repos = [
@@ -412,6 +446,17 @@ mod tests {
         ];
         assert_eq!(said(&blocks), (vec!["uno", "dos"], Some("segunda")));
         assert_eq!(said(&[]), (vec![], None));
+    }
+
+    #[test]
+    fn local_commands_are_neither_requests_nor_answers() {
+        let blocks = [
+            Block::Prompt("uno".into()),
+            Block::Text("respuesta".into()),
+            Block::LocalCommand("/usage".into()),
+            Block::LocalOutput("80% usado".into()),
+        ];
+        assert_eq!(said(&blocks), (vec!["uno"], Some("respuesta")));
     }
 
     #[test]

@@ -58,11 +58,20 @@ if [ $resumed ]; then
 else
     id=$(new_id $$)
     # Los dos llegan juntos, con y sin nombre.
-    if [ -n "$prompt" ] && [ ! -e ROOT/sin-nombre ]; then
-        printf '\033]0;%s | %s\007\033]0;%s | %s\007' "$(short "$id")" "$id" "$(short "$id")" "$prompt | ..."
+    if [ -n "$prompt" ]; then
+        # Como el de verdad, con el comienzo del pedido en una línea.
+        name=$(printf '%s' "$prompt" | tr '\n' ' ')
+        if [ ${#name} -gt 40 ]; then name="$(printf '%.40s' "$name")..."; fi
+        printf '\033]0;%s | %s\007\033]0;%s | %s\007' "$(short "$id")" "$id" "$(short "$id")" "$name"
     else
         title "$id" "$id"
     fi
+fi
+# Duda de la carpeta y se cierra, sin llegar a empezar.
+if [ -e ROOT/duda ]; then
+    say blocked ":kind=permission:id=startup/trust"
+    while [ ! -e ROOT/rechaza ]; do sleep 0.03; done
+    exit 0
 fi
 if [ -e ROOT/desconfia ]; then
     say blocked ":kind=permission:id=startup/trust"
@@ -79,7 +88,7 @@ while :; do
         trabaja) say working ;;
         permiso) say blocked ":kind=permission" ;;
         termina) say done ;;
-        limite) echo 'You’ve hit your usage limit. Try again at 9:18 PM.'; say error ;;
+        limite) echo '■ You’ve hit your usage limit. Try again at 9:18 PM.'; say error ;;
         sale) exit $rest ;;
         nueva) id=$(new_id $(($$ + 100000))); title "$id" "$id" ;;
         otra) id=$(new_id $(($$ + 200000))); title "$id" "$rest" ;;
@@ -145,7 +154,7 @@ status() {
         sh -c "$line" > ROOT/linea-$here.tmp
     mv ROOT/linea-$here.tmp ROOT/linea-$here
 }
-name=$prompt
+name=$(printf '%s' "$prompt" | tr '\n"\\' '   ' | cut -c1-40)
 if [ -n "$id" ] && [ -e ROOT/perdida ]; then
     echo "warning: conversation \"$id\" not found"
     id=$(new_id $$)
@@ -154,6 +163,11 @@ elif [ -n "$id" ]; then
     name='Moneda en los pedidos'
 elif [ -n "$prompt" ]; then
     id=$(new_id $$)
+fi
+if [ -e ROOT/duda ]; then
+    say blocked ":kind=auth:msg=U2lnbiBpbiByZXF1aXJlZA=="
+    while [ ! -e ROOT/rechaza ]; do sleep 0.03; done
+    exit 0
 fi
 if [ -e ROOT/desconfia ]; then
     say blocked ":kind=permission:id=startup/trust:msg=VHJ1c3QgdGhpcyBmb2xkZXI/"

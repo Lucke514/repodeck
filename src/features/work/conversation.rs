@@ -359,8 +359,10 @@ fn step(ui: &mut Ui, color: Color32, content: impl FnOnce(&mut Ui)) {
 
 fn one(ui: &mut Ui, whole: &mut HashSet<usize>, index: usize, block: &Block, place: &Place) {
     match block {
-        Block::Prompt(text) => prompt(ui, text, colors().strong),
-        Block::Text(text) => step(ui, colors().ok, |ui| markdown::show_fixed(ui, text)),
+        Block::Prompt(text) | Block::LocalCommand(text) => prompt(ui, text, colors().strong),
+        Block::Text(text) | Block::LocalOutput(text) => {
+            step(ui, colors().ok, |ui| markdown::show_fixed(ui, text))
+        }
         Block::Interrupted => step(ui, colors().warn, |ui| {
             line(ui, &[(&t!("chat.interrupted"), colors().text)]);
         }),

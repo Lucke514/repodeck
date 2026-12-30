@@ -10,6 +10,7 @@ mod conversation;
 mod desk;
 pub mod dialog;
 mod git_gate;
+mod limits;
 pub mod new_agent;
 pub mod notices;
 pub mod overview;
