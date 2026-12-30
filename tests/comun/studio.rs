@@ -3,6 +3,7 @@
 /// Encuentra su borrador en los permisos que recibe, anota el turno como lo haría el hook y
 /// escribe según el pedido. Después cada línea que recibe es otro turno.
 pub const FAKE_CLAUDE: &str = r##"#!/bin/sh
+case "$1" in --version|auth) exit 0 ;; esac
 printf '%s\n' "$@" > "$HOME/$(basename "$(dirname "$PWD")")"
 session=$(printf '%s\n' "$@" | sed -n -e '/^--session-id$/{n;p;q;}' -e '/^--resume$/{n;p;q;}')
 mkdir -p "$HOME/.claude/projects/ws"

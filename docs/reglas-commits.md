@@ -218,8 +218,8 @@ dice.
 La fila abre esa lista solo la primera vez, o cuando aparece otro commit que no cumple. Después lleva directo al
 agente, y la lista sigue en **Ver commits**.
 
-Con un Claude Code que [no informa su estado](pantalla-trabajo.md#lo-que-conviene-saber), la revisión espera a que
-la sesión termine.
+Con un agente que [no informa su estado](codex-antigravity.md#qué-ves-de-cada-uno), la revisión espera a que la
+sesión termine.
 
 ### Deshacerlos
 
@@ -276,7 +276,10 @@ cerrar el aviso, también con **Abrir una terminal**, se pierde el pedido que ha
   ramas del remoto. Al subir puede revisar commits de otra persona que ya estaban ahí. Y en una rama que no trae del
   remoto no se sabe si un commit ya se subió, así que no se ofrece deshacerlo.
 - **Commits sueltos.** Los que no están en ninguna rama no aparecen en la fila del agente.
-- **Antigravity.** Su coautoría se reconoce solo por el nombre.
+- **Antigravity.** Su coautoría se reconoce solo por el nombre. La versión 1.6.4 no firmó el commit que hizo en la
+  prueba con una sesión real.
+- **Codex con `include_only`.** Las reglas pueden no regir en sus commits. Mira
+  [cómo revisarlo](codex-antigravity.md#un-límite-en-codex).
 - **Lo que publica RepoDeck.** El commit y la subida de [publicar el workspace](workspace-en-github.md) no se
   revisan.
 - **Firmas nuevas.** Solo se quitan las que RepoDeck conoce.

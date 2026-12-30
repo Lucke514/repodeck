@@ -13,8 +13,9 @@ use repodeck::core::rules::{RuleSet, Rules};
 use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::notices::Click;
 
+use super::comun::agentes::{arguments, install};
 use super::comun::taller::Setup;
-use super::comun::{Saved, choose, click, expect, has, start_agent, wait};
+use super::comun::{Saved, choose, click, expect, has, reach, start_agent, wait};
 use super::{click_part, comment, expect_gone, expect_part, is_focused, press, tab_to, write};
 
 const INTRO: &str = "Revisé los cambios sin commit.";
@@ -49,7 +50,10 @@ impl Shop {
         start_agent(&mut self.harness, title, repo);
         let folder = repo.unwrap_or("ws").to_owned();
         self.setup.arguments(&mut self.harness, &folder, 1);
-        expect_part(&mut self.harness, &format!("{title}. Sin actividad"));
+        expect_part(
+            &mut self.harness,
+            &format!("{title}. Claude Code, sin actividad"),
+        );
         folder
     }
 
@@ -111,6 +115,16 @@ impl Shop {
         let event =
             serde_json::json!({"hook_event_name": "UserPromptSubmit", "transcript_path": path});
         self.order(folder, &format!("avisa {event}"));
+    }
+
+    /// Espera a que `program` se abra en el workspace con ese comentario en su pedido.
+    fn gets(&mut self, program: &str, text: &str) {
+        let (setup, harness) = (&self.setup, &mut self.harness);
+        let quoted = format!("> {text}");
+        assert!(wait(|| {
+            harness.step();
+            arguments(setup, program, "ws").contains(&quoted)
+        }));
     }
 
     fn disabled(&mut self, button: &str) -> bool {
@@ -263,17 +277,17 @@ fn the_first_choice_is_the_last_agent_seen_in_a_commented_repo() {
     shop.comment_api("cambia");
     // De los dos con comentarios, el último que se vio.
     expect(&mut shop.harness, "Enviar a: De web");
-    click_part(&mut shop.harness, "De api. Sin actividad");
+    click_part(&mut shop.harness, "De api. Claude Code, sin actividad");
     shop.review();
     expect(&mut shop.harness, "Enviar a: De api");
     // Lo elegido por la persona se conserva aunque vea otro.
-    shop.pick("Todo. Sin actividad, todo el workspace");
-    click_part(&mut shop.harness, "De web. Sin actividad");
+    shop.pick("Todo. Claude Code, sin actividad, todo el workspace");
+    click_part(&mut shop.harness, "De web. Claude Code, sin actividad");
     shop.review();
     expect(&mut shop.harness, "Enviar a: Todo");
 
     // Cerrado el elegido, no salta solo a otro.
-    click_part(&mut shop.harness, "Todo. Sin actividad");
+    click_part(&mut shop.harness, "Todo. Claude Code, sin actividad");
     shop.harness.run_steps(5);
     let mods = if cfg!(target_os = "macos") {
         Modifiers::COMMAND
@@ -281,7 +295,7 @@ fn the_first_choice_is_the_last_agent_seen_in_a_commented_repo() {
         Modifiers::CTRL | Modifiers::SHIFT
     };
     shop.harness.key_press_modifiers(mods, Key::W);
-    expect_gone(&mut shop.harness, "Todo. Sin actividad");
+    expect_gone(&mut shop.harness, "Todo. Claude Code, sin actividad");
     shop.review();
     expect(&mut shop.harness, GONE);
     expect(&mut shop.harness, "Enviar a: Elige un agente");
@@ -434,6 +448,51 @@ fn a_new_agent_opens_with_the_message_written_and_takes_the_comments_when_it_get
 }
 
 #[test]
+fn a_codex_o_antigravity_se_les_envia_al_abrirlos_y_cuenta_cuando_trabajan() {
+    for (name, program, orders) in [("Codex", "codex", "ws"), ("Antigravity", "agy", "agy-ws")] {
+        let mut shop = shop();
+        install(&shop.setup);
+        shop.review();
+        shop.comment_api("cambia");
+        click(&mut shop.harness, "Enviar 1 comentario");
+        click(&mut shop.harness, &format!("{name}, Listo"));
+        click(&mut shop.harness, "Empezar");
+        shop.gets(program, "cambia");
+        click_part(&mut shop.harness, "Cambios. 2 archivos");
+        // Abrirse con el mensaje no basta.
+        expect(&mut shop.harness, SENDING);
+        expect(&mut shop.harness, "api/a.txt:1. cambia");
+        shop.order(orders, "trabaja");
+        expect_gone(&mut shop.harness, "api/a.txt:1. cambia");
+        shop.order(orders, "termina");
+
+        // Abierto, no se sabe qué hay escrito en su terminal.
+        shop.comment_api("otra vez");
+        shop.pick(&format!("{name}, "));
+        let why = format!(
+            "A {name} no se le puede enviar mientras está abierto. Elige otro agente o uno nuevo."
+        );
+        expect(&mut shop.harness, &why);
+        assert!(shop.disabled("Enviar 1 comentario"));
+
+        // Cerrado, se retoma con ellos. Lo que hizo antes no cuenta.
+        shop.order(orders, "sale 0");
+        expect_gone(&mut shop.harness, &why);
+        // Con un comentario y un título largo, el botón se ve entero.
+        let window = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let button = shop.harness.get_by_label("Enviar 1 comentario").rect();
+        assert!(window.contains_rect(button), "{button:?}");
+        click(&mut shop.harness, "Enviar 1 comentario");
+        shop.gets(program, "otra vez");
+        click_part(&mut shop.harness, "Cambios. 2 archivos");
+        expect(&mut shop.harness, SENDING);
+        expect(&mut shop.harness, "api/a.txt:1. otra vez");
+        shop.order(orders, "trabaja");
+        expect_gone(&mut shop.harness, "api/a.txt:1. otra vez");
+    }
+}
+
+#[test]
 fn a_new_agent_started_without_the_message_leaves_the_comments() {
     let mut shop = shop();
     shop.review();
@@ -517,7 +576,10 @@ fn choosing_and_sending_work_with_the_keyboard() {
     press(&mut shop.harness, Key::Enter);
     expect_part(&mut shop.harness, "Nuevo agente, Enviar a");
     // Parte en lo elegido; las flechas y Enter eligen otro.
-    assert!(is_focused(&shop.harness, "Moneda. Sin actividad, api"));
+    assert!(is_focused(
+        &shop.harness,
+        "Moneda. Claude Code, sin actividad, api"
+    ));
     press(&mut shop.harness, Key::ArrowDown);
     press(&mut shop.harness, Key::Enter);
     expect(&mut shop.harness, "Enviar a: De web");
@@ -685,7 +747,7 @@ fn what_was_chosen_by_hand_is_forgotten_once_delivered() {
     shop.agent("De api", Some("api"));
     shop.review();
     shop.comment_api("cambia");
-    shop.pick("Todo. Sin actividad, todo el workspace");
+    shop.pick("Todo. Claude Code, sin actividad, todo el workspace");
     shop.listen("ws");
     click(&mut shop.harness, "Enviar 1 comentario");
     let heard = shop.heard("ws");
@@ -817,7 +879,7 @@ fn erasing_the_data_does_not_lose_comments_without_saying_it() {
     click(&mut shop.harness, "RepoDeck");
     click(&mut shop.harness, "Ajustes de Ana");
     // «Borrar mis datos» está al final de Ajustes.
-    click(&mut shop.harness, "Borrar mis datos de este computador");
+    reach(&mut shop.harness, "Borrar mis datos de este computador");
     click(&mut shop.harness, "Borrar mis datos");
     expect(&mut shop.harness, "Hay 1 comentario sin enviar en ws");
     click(&mut shop.harness, "Cancelar");

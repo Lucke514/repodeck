@@ -86,6 +86,10 @@ impl Talk {
     fn reopen(&mut self, asked: Option<Option<&str>>, ctx: &Context, cx: &mut Cx<'_>) {
         let asked = asked.map(|more| Held::Retry(more.map(str::to_owned)));
         if let Some(Held::Retry(more)) = cx.assist(asked) {
+            // Lo escrito sale del campo recién cuando se va a enviar.
+            if more.as_deref() == Some(self.reply.text.trim()) {
+                self.reply.text.clear();
+            }
             self.retry(more.as_deref(), ctx, cx);
         }
     }
@@ -236,7 +240,9 @@ impl Talk {
             if text.is_empty() {
                 return;
             }
-            self.reply.text.clear();
+            if self.terminal.is_running() {
+                self.reply.text.clear();
+            }
             self.ask_for(&text, ui, cx);
             return;
         };

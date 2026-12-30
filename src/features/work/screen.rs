@@ -101,20 +101,25 @@ pub fn show(
         View::Session(id) => {
             let id = *id;
             let look = agent::Look {
+                readiness: &bench.readiness,
                 interactive,
                 is_half: false,
                 others: &others,
             };
-            agent::show(ui, desk, id, &look, actions);
+            agent::show(ui, desk, id, &bench.catalogs, &look, actions);
         }
         View::Repo(name) => {
             let name = name.clone();
             repo::show(ui, desk, &name, &environment.tools, conversations, actions);
         }
         View::Start => {
-            let root = desk.workspace.root.clone();
-            let last = conversations.of_workspace(&root);
-            new_agent::start_view(ui, desk, last, actions);
+            let agents = new_agent::Agents {
+                readiness: &bench.readiness,
+                catalogs: &mut bench.catalogs,
+                conversations,
+                tools: &environment.tools,
+            };
+            new_agent::start_view(ui, desk, agents, actions);
         }
         View::Changes => review::show(ui, desk, bench.seen.list(), actions),
         View::Panel(_) => show_panel(ui, desk, environment, reviewed, actions),
@@ -144,16 +149,19 @@ fn show_pair(
 ) {
     let rect = ui.available_rect_before_wrap();
     let (left, right) = rect.split_left_right_at_fraction(0.5);
-    let look = agent::Look {
-        interactive,
-        is_half: true,
-        others: &[],
-    };
     for (id, half) in [(pair.0, left), (pair.1, right)] {
         if let Some(index) = bench.desk_of(id) {
+            let look = agent::Look {
+                readiness: &bench.readiness,
+                interactive,
+                is_half: true,
+                others: &[],
+            };
             let desk = &mut bench.desks[index];
             let half = egui::UiBuilder::new().id_salt(id).max_rect(half);
-            ui.scope_builder(half, |ui| agent::show(ui, desk, id, &look, actions));
+            ui.scope_builder(half, |ui| {
+                agent::show(ui, desk, id, &bench.catalogs, &look, actions);
+            });
         }
     }
     let line = egui::Stroke::new(1.0, colors().line);

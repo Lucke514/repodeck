@@ -9,7 +9,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use comun::github::Computer;
 use comun::inicio::{fake_claude, is_focused, save, saved_with, workspace};
 use comun::taller::Setup;
-use comun::{Saved, app_with, click, contents, expect, has, start_agent, wait};
+use comun::{Saved, app_with, click, contents, expect, has, reach, start_agent, wait};
 use eframe::egui::{self, Key, accesskit::Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable};
@@ -22,7 +22,7 @@ use repodeck::services::notices::Support;
 const SIZE: [f32; 2] = [1280.0, 1000.0];
 const DELETE: &str = "Borrar mis datos de este computador";
 /// Todo lo que la app guarda de la persona.
-const KEYS: [&str; 11] = [
+const KEYS: [&str; 12] = [
     "recents",
     "opened",
     "language",
@@ -32,6 +32,7 @@ const KEYS: [&str; 11] = [
     "welcomed",
     "reviewed_scripts",
     "conversations",
+    "agent_conversations",
     "notices_waiting",
     "notices_ended",
 ];
@@ -182,7 +183,7 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     environment.guard = Guard::new("repodeck", dir.path().join("datos"), None);
     let mut harness = open(&saved, environment);
     click(&mut harness, "Ajustes de Ana");
-    click(&mut harness, DELETE);
+    reach(&mut harness, DELETE);
     expect(&mut harness, "¿Borrar tus datos de este computador?");
     for text in ["Se borra", "No se toca", "Después vuelves a la bienvenida."] {
         expect(&mut harness, text);
@@ -193,7 +194,7 @@ fn deleting_asks_first_and_then_nothing_of_the_person_is_left() {
     assert!(saved.dump().contains("ana") && saved.dump().contains("Nord"));
     assert!(accepted.path().exists());
 
-    click(&mut harness, DELETE);
+    reach(&mut harness, DELETE);
     click(&mut harness, "Borrar mis datos");
     // Vuelve la bienvenida, con el idioma del equipo.
     assert!(wait(|| {
@@ -221,11 +222,15 @@ fn a_working_agent_is_named_before_deleting() {
     click(&mut harness, "Abrir con Claude");
     assert!(wait(|| {
         harness.step();
-        args.exists() && harness.query_all_by_label_contains("Trabajando").count() > 0
+        args.exists()
+            && harness
+                .query_all_by_label_contains("Claude Code, trabajando")
+                .count()
+                > 0
     }));
     click(&mut harness, "RepoDeck");
     click(&mut harness, "Ajustes de Ana");
-    click(&mut harness, DELETE);
+    reach(&mut harness, DELETE);
     click(&mut harness, "Borrar mis datos");
     expect(&mut harness, "Hay 1 agente sin terminar");
     click(&mut harness, "Seguir trabajando");
@@ -234,7 +239,7 @@ fn a_working_agent_is_named_before_deleting() {
     assert!(has(&harness, "Ir"), "el agente sigue");
 
     click(&mut harness, "Ajustes de Ana");
-    click(&mut harness, DELETE);
+    reach(&mut harness, DELETE);
     click(&mut harness, "Borrar mis datos");
     click(&mut harness, "Detener y cerrar");
     assert!(wait(|| {
@@ -255,7 +260,7 @@ fn what_could_not_be_deleted_is_said() {
     environment.data_file = Some(data);
     let mut harness = open(&person(&[]), environment);
     click(&mut harness, "Ajustes de Ana");
-    click(&mut harness, DELETE);
+    reach(&mut harness, DELETE);
     click(&mut harness, "Borrar mis datos");
     assert!(wait(|| {
         harness.step();
@@ -412,7 +417,7 @@ fn once_saved_off_no_more_notices_arrive() {
     let root = setup.workspace("ws", &["api"]);
     let mut harness = setup.open_with(&person(&[]), &root);
     start_agent(&mut harness, "Moneda", Some("api"));
-    expect(&mut harness, "Moneda. Sin actividad, api");
+    expect(&mut harness, "Moneda. Claude Code, sin actividad, api");
     harness.input_mut().focused = false;
     setup.order("api", "permiso");
     let arrived = wait(|| {
@@ -431,9 +436,12 @@ fn once_saved_off_no_more_notices_arrive() {
     assert!(!has(&harness, "Activados") && !has(&harness, "Desactivados"));
 
     setup.order("api", "trabaja");
-    expect(&mut harness, "Moneda. Trabajando, api");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
     setup.order("api", "pregunta");
-    expect(&mut harness, "Moneda. Te hizo una pregunta, api");
+    expect(
+        &mut harness,
+        "Moneda. Claude Code, te hizo una pregunta, api",
+    );
     // Más de lo que se espera antes de avisar.
     std::thread::sleep(std::time::Duration::from_millis(2500));
     harness.run_steps(4);

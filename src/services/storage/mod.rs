@@ -45,7 +45,7 @@ pub fn keys_left(file: &Path) -> Vec<&'static str> {
         .into_iter()
         .chain(preferences::KEYS)
         .chain(profile::KEYS)
-        .chain([conversations::KEY])
+        .chain(conversations::KEYS)
         .chain(others)
         .filter(|key| text.contains(&format!("\"{key}\":")))
         .collect()

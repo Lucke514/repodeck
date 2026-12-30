@@ -38,7 +38,7 @@ const QUIET: [(&str, &str); 7] = [
 const WATCHED: &str = "exec 3<&0; ( { read -r _; kill -9 0; } <&3 >/dev/null 2>&1 & ); \
                        exec \"$0\" \"$@\" </dev/null 3<&-";
 
-/// Los programas que RepoDeck necesita.
+/// Los programas que RepoDeck usa. De los agentes basta con tener uno.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
     Git,
@@ -48,7 +48,13 @@ pub enum Tool {
 }
 
 impl Tool {
-    pub const ALL: [Self; 3] = [Self::Git, Self::Agent(Provider::Claude), Self::GitHub];
+    pub const ALL: [Self; 5] = [
+        Self::Git,
+        Self::GitHub,
+        Self::Agent(Provider::Claude),
+        Self::Agent(Provider::Codex),
+        Self::Agent(Provider::Antigravity),
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -63,6 +69,8 @@ impl Tool {
         match self {
             Self::Git => "https://git-scm.com/downloads",
             Self::Agent(Provider::Claude) => "https://code.claude.com/docs/en/setup",
+            Self::Agent(Provider::Codex) => "https://learn.chatgpt.com/docs/codex/cli",
+            Self::Agent(Provider::Antigravity) => "https://antigravity.google/docs/install/",
             Self::GitHub => "https://cli.github.com",
         }
     }
@@ -92,7 +100,7 @@ impl Output {
 
 #[derive(Debug)]
 pub enum Failure {
-    /// Pasó el límite sin escribir nada.
+    /// Pasó el límite sin escribir nada o, en `run_brief`, sin terminar.
     Silent,
     /// Quien esperaba la respuesta ya no la quiere.
     Dropped,
@@ -130,6 +138,12 @@ impl Tools {
 
     pub fn run(&self, argv: &[&str]) -> Result<Output, Failure> {
         self.stream(argv, |_| true)
+    }
+
+    /// Como `run`, para una pregunta corta: el límite de silencio vale además para todo lo que
+    /// tarda, y uno que sigue escribiendo también se corta.
+    pub(crate) fn run_brief(&self, argv: &[&str]) -> Result<Output, Failure> {
+        self.run_until(argv, Instant::now() + self.silence)
     }
 
     /// Abre el shell de la persona, que corre `script` con `argv`: en su propia sesión, sin entrada,
@@ -198,7 +212,14 @@ impl Tools {
         let mut next: Option<usize> = None;
         loop {
             let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
-            match receiver.recv_timeout(left.map_or(self.silence, |it| it.min(self.silence))) {
+            // Con el plazo cumplido no se lee más, aunque siga llegando salida.
+            let chunk = match left {
+                Some(Duration::ZERO) => Err(RecvTimeoutError::Timeout),
+                _ => {
+                    receiver.recv_timeout(left.map_or(self.silence, |left| left.min(self.silence)))
+                }
+            };
+            match chunk {
                 Ok(Chunk::Out(bytes)) => {
                     out.extend(bytes);
                     next = next.or_else(|| after_mark(&out));
@@ -212,9 +233,24 @@ impl Tools {
                     }
                 }
                 Ok(Chunk::Err(bytes)) => err.extend(bytes),
-                Err(RecvTimeoutError::Timeout) => return Err(Failure::Silent),
+                Err(RecvTimeoutError::Timeout) => {
+                    // Con plazo se corta todo el grupo, aunque el que lo encabeza ya haya salido.
+                    if deadline.is_some() {
+                        child.kill();
+                    }
+                    return Err(Failure::Silent);
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
             }
+        }
+        // Puede haber cerrado sus salidas y seguir corriendo: el plazo también vale para eso.
+        while let Some(at) = deadline
+            && !child.has_ended()
+        {
+            if Instant::now() >= at {
+                return Err(Failure::Silent);
+            }
+            thread::sleep(Duration::from_millis(10));
         }
         let status = child
             .0
@@ -239,23 +275,51 @@ impl Tools {
         guard::git_version(&output.ok().filter(Output::ok)?.text())
     }
 
-    /// Los programas que faltan.
-    pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
+    /// Los que no están instalados, también los agentes que no hacen falta.
+    pub fn absent(&self) -> Result<Vec<Tool>, Failure> {
         let checks = Tool::ALL.map(|tool| {
             let tools = self.clone();
             thread::spawn(move || tools.run(&probe(tool, cfg!(target_os = "macos"))))
         });
-        let mut missing = Vec::new();
+        let mut absent = Vec::new();
+        let mut failed = None;
+        let mut any_agent = false;
         for (tool, check) in Tool::ALL.into_iter().zip(checks) {
             let output = check
                 .join()
-                .unwrap_or_else(|_| Err(Failure::Shell(String::new())))?;
-            if !output.ok() {
-                missing.push(tool);
+                .unwrap_or_else(|_| Err(Failure::Shell(String::new())));
+            let is_agent = matches!(tool, Tool::Agent(_));
+            match output {
+                Ok(output) if output.ok() => any_agent |= is_agent,
+                Ok(_) => absent.push(tool),
+                // Un agente que no responde cuenta como ausente: con otro se puede trabajar.
+                Err(failure) if is_agent => {
+                    failed = Some(failure);
+                    absent.push(tool);
+                }
+                Err(failure) => return Err(failure),
             }
         }
-        Ok(missing)
+        match failed {
+            Some(failure) if !any_agent => Err(failure),
+            _ => Ok(absent),
+        }
     }
+
+    /// Lo que falta para poder usar la app.
+    pub fn missing(&self) -> Result<Vec<Tool>, Failure> {
+        self.absent().map(needed)
+    }
+}
+
+/// De los que no están, los que de verdad faltan: Git, GitHub CLI y, solo si no hay ningún agente,
+/// los agentes.
+pub fn needed(mut absent: Vec<Tool>) -> Vec<Tool> {
+    let is_agent = |tool: &Tool| matches!(tool, Tool::Agent(_));
+    if absent.iter().filter(|tool| is_agent(tool)).count() < Provider::ALL.len() {
+        absent.retain(|tool| !is_agent(tool));
+    }
+    absent
 }
 
 fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result<Group> {
@@ -278,13 +342,15 @@ fn spawn(mut command: Command, prepare: impl FnOnce(&mut Command)) -> io::Result
 
 /// Cómo saber si un programa está y funciona. El `git` de Apple es un señuelo hasta que se instalan
 /// sus herramientas, y llamarlo antes abre un diálogo del sistema.
-fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
+pub(crate) fn probe(tool: Tool, apple: bool) -> Vec<&'static str> {
     const APPLE_GIT: &str = "case \"$(command -v git)\" in \
          /usr/bin/git) xcode-select -p >/dev/null 2>&1 || exit 127 ;; esac; exec git --version";
     match tool {
         Tool::Git if apple => vec!["/bin/sh", "-c", APPLE_GIT],
         Tool::Git => vec!["git", "--version"],
         Tool::Agent(Provider::Claude) => vec!["claude", "--version"],
+        Tool::Agent(Provider::Codex) => vec!["codex", "--version"],
+        Tool::Agent(Provider::Antigravity) => vec!["agy", "--version"],
         Tool::GitHub => vec!["gh", "--version"],
     }
 }
@@ -360,21 +426,21 @@ impl Drop for Group {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::Instant;
 
-    fn script(path: &Path, text: &str) {
+    pub(crate) fn script(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, format!("#!/bin/sh\n{text}\n")).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// Un shell que, como el de una persona, agrega una carpeta al PATH e imprime un saludo.
-    fn tools(dir: &Path) -> Tools {
+    pub(crate) fn tools(dir: &Path) -> Tools {
         let shell = dir.join("bash");
         let bin = dir.join("bin");
         fs::create_dir_all(&bin).unwrap();
@@ -439,6 +505,31 @@ mod tests {
     }
 
     #[test]
+    fn a_brief_question_is_cut_even_if_it_keeps_writing_or_closes_its_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools(dir.path())
+        };
+        let alive = dir.path().join("vivo");
+        let late = format!("(sleep 3; touch {}) &", alive.display());
+        for (name, text) in [
+            ("hablador", "while :; do echo x; sleep 0.1; done"),
+            ("callado", "exec >/dev/null 2>&1; sleep 60"),
+        ] {
+            script(
+                &dir.path().join("bin").join(name),
+                &format!("{late}\n{text}"),
+            );
+            let start = Instant::now();
+            assert!(matches!(tools.run_brief(&[name]), Err(Failure::Silent)));
+            assert!(start.elapsed() < Duration::from_secs(3), "{name}");
+        }
+        thread::sleep(Duration::from_millis(3500));
+        assert!(!alive.exists());
+    }
+
+    #[test]
     fn lines_arrive_as_they_are_written_and_can_be_dropped() {
         let dir = tempfile::tempdir().unwrap();
         let tools = tools(dir.path());
@@ -458,9 +549,33 @@ mod tests {
         let tools = tools(dir.path());
         script(&dir.path().join("bin/git"), "echo git version 2");
         script(&dir.path().join("bin/gh"), "echo gh version 2");
-        assert_eq!(tools.missing().unwrap(), [Tool::Agent(Provider::Claude)]);
-        script(&dir.path().join("bin/claude"), "echo 2");
+        let agents = Provider::ALL.map(Tool::Agent);
+        assert_eq!(tools.missing().unwrap(), agents);
+        // Con uno basta, sea cual sea: los otros no faltan, aunque no estén.
+        script(&dir.path().join("bin/codex"), "echo 2");
         assert!(tools.missing().unwrap().is_empty());
+        assert_eq!(tools.absent().unwrap(), [agents[0], agents[2]]);
+    }
+
+    #[test]
+    fn an_agent_that_does_not_answer_counts_as_absent_if_another_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let tools = Tools {
+            silence: Duration::from_secs(2),
+            ..tools(dir.path())
+        };
+        let program = |name: &str, text: &str| script(&dir.path().join("bin").join(name), text);
+        program("git", "echo git version 2");
+        program("gh", "echo gh version 2");
+        program("codex", "sleep 60");
+        // Ninguno responde bien y uno falla: no se sabe qué falta.
+        assert!(matches!(tools.absent(), Err(Failure::Silent)));
+        program("claude", "echo 2");
+        let [_, codex, antigravity] = Provider::ALL.map(Tool::Agent);
+        assert_eq!(tools.absent().unwrap(), [codex, antigravity]);
+        // De Git o GitHub CLI, en cambio, sí se avisa.
+        program("gh", "sleep 60");
+        assert!(matches!(tools.absent(), Err(Failure::Silent)));
     }
 
     #[test]

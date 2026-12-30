@@ -19,6 +19,7 @@ pub mod profile;
 pub mod provider;
 pub(crate) mod quote;
 pub(crate) mod recents;
+pub mod recommendation;
 pub mod review;
 pub mod rules;
 pub mod scripts;

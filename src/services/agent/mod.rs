@@ -5,10 +5,14 @@
 //! No sabe nada de la interfaz. Quien la use la dibuja con `terminal` y la mantiene al día con
 //! `poll`.
 
+pub(super) mod antigravity;
 mod ask;
 // Las pantallas no lo ven: usan la sesión común.
 pub(super) mod claude;
+pub(super) mod codex;
 mod options;
+pub mod readiness;
+mod status_line;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -27,7 +31,10 @@ use crate::services::tools::Tools;
 pub use claude::launch::Launch as ClaudeLaunch;
 
 pub use ask::{Ask, Demand, Facts, Model, Response};
-pub use options::{Effort, Mode, Options, defaults, efforts, is_model, models, modes};
+pub use options::{
+    Catalog, Catalogs, Effort, Mode, ModelChoice, Options, catalog, defaults, is_model, modes,
+    reports_settings,
+};
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
 const CLOSING: Duration = Duration::from_secs(5);
@@ -73,7 +80,9 @@ pub enum Activity {
 
 /// La conexión con el programa de cada agente.
 enum Link {
-    Claude(claude::Link),
+    Claude(Box<claude::Link>),
+    Codex(codex::Link),
+    Antigravity(antigravity::Link),
 }
 
 /// Lo que el programa avisa de la sesión.
@@ -82,6 +91,10 @@ enum Notice {
     Asked(Option<String>),
     /// Rige este modo. Nada, si no es uno de los que se ofrecen.
     Mode(Option<Mode>),
+    /// Cuál es la conversación. Nada, si cambió y todavía no se sabe cuál es.
+    Conversation(Option<String>),
+    /// El nombre que el programa le da a la conversación.
+    Named(String),
 }
 
 pub struct Session {
@@ -93,7 +106,8 @@ pub struct Session {
     provider: Provider,
     link: Link,
     place: Place,
-    id: String,
+    /// El de la conversación. Falta mientras el programa no lo informe.
+    id: Option<String>,
     /// Lo que se eligió al abrirla.
     options: Options,
     /// Un cambio que espera a que el agente termine.
@@ -108,6 +122,10 @@ pub struct Session {
     title: String,
     /// El pedido con que se abrió, sin enviar.
     draft: Option<String>,
+    /// El pedido que recibió al abrirse, si su conversación no se lee.
+    opening: Option<String>,
+    /// Ya trabajó en `opening`.
+    has_begun: bool,
     opened: Instant,
 }
 
@@ -133,19 +151,39 @@ impl Session {
             Start::New(prompt) => (beginning(prompt), !prompt.trim().is_empty(), None),
             Start::Resume { title, .. } => (title.clone(), true, None),
         };
-        let opened = match provider {
-            Provider::Claude => claude::Link::open(ctx, tools, guard, &place, &options, start),
+        let opening = match &start {
+            Start::New(prompt) | Start::Resume { prompt, .. }
+                if provider != Provider::Claude && !prompt.trim().is_empty() =>
+            {
+                Some(prompt.clone())
+            }
+            _ => None,
         };
-        let opened = opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
+        let opened = match provider {
+            Provider::Claude => {
+                claude::Link::open(ctx, tools, guard, &place, &options, start).map(|opened| {
+                    let link = Link::Claude(Box::new(opened.link));
+                    (link, opened.terminal, opened.id, opened.warning)
+                })
+            }
+            Provider::Codex => codex::Link::open(ctx, tools, guard, &place, &options, start)
+                .map(|(link, terminal, id)| (Link::Codex(link), terminal, id, None)),
+            Provider::Antigravity => {
+                antigravity::Link::open(ctx, tools, guard, &place, &options, start)
+                    .map(|(link, terminal, id)| (Link::Antigravity(link), terminal, id, None))
+            }
+        };
+        let (link, terminal, id, warning) =
+            opened.map_err(|err| t!("error.terminal", err = err).into_owned())?;
         Ok(Self {
-            terminal: opened.terminal,
-            warning: opened.warning,
+            terminal,
+            warning,
             tools: tools.clone(),
             guard: guard.clone(),
             provider,
-            link: Link::Claude(opened.link),
+            link,
             place,
-            id: opened.id,
+            id,
             options,
             pending: None,
             reopening: None,
@@ -155,6 +193,8 @@ impl Session {
             talked,
             title,
             draft,
+            opening,
+            has_begun: false,
             opened: Instant::now(),
         })
     }
@@ -162,30 +202,41 @@ impl Session {
     /// Pone al día lo que informó el agente, y hace los cambios que esperaban. Si la reabre para
     /// aplicar uno, entrega lo que hacía justo antes: después ya no se puede saber.
     pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
-        self.terminal.poll();
+        let titles = self.terminal.poll();
         self.talked |= self.activity() == Activity::Working;
+        self.has_begun |= matches!(self.activity(), Activity::Working | Activity::Done);
+        let mut said = None;
         let notices = match &mut self.link {
             Link::Claude(link) => link.hear(&self.terminal),
+            Link::Codex(link) => link.hear(&titles),
+            Link::Antigravity(link) => {
+                let (notices, facts) = link.hear(ctx, &self.terminal);
+                said = facts;
+                notices
+            }
         };
+        if let Some(facts) = said {
+            self.learn(facts);
+        }
         for notice in notices {
             self.hear(notice);
         }
-        let is_due = match &mut self.link {
-            Link::Claude(link) => link.is_due(),
-        };
-        if is_due {
-            let facts = match &mut self.link {
-                Link::Claude(link) => link.facts(),
-            };
-            if let Some(facts) = facts {
+        // Sigue abierto con una conversación nueva, que no es la que se pidió.
+        if self.is_lost() && self.terminal.is_running() {
+            self.stop();
+        }
+        if let Link::Claude(link) = &mut self.link
+            && link.is_due()
+        {
+            if let Some(facts) = link.facts() {
                 self.learn(facts);
             }
             let activity = self.activity();
             // Mientras se cierra, lo que muestre la terminal ya no espera a nadie.
             let is_busy = activity == Activity::Working || self.reopening.is_some();
             let is_blocked = matches!(activity, Activity::Waiting(_));
-            match &mut self.link {
-                Link::Claude(link) => link.dialogue.look(&self.terminal, is_busy, is_blocked),
+            if let Link::Claude(link) = &mut self.link {
+                link.dialogue.look(&self.terminal, is_busy, is_blocked);
             }
         }
         let busy = matches!(self.activity(), Activity::Working | Activity::Waiting(_));
@@ -206,7 +257,8 @@ impl Session {
 
     /// Una versión que no acepta un pedido ya escrito: termina apenas se abre.
     fn is_draft_refused(&self) -> bool {
-        self.draft.is_some()
+        matches!(self.link, Link::Claude(_))
+            && self.draft.is_some()
             && self.opened.elapsed() < TOO_SOON
             && self.activity() == Activity::Cut
             && !self.terminal.is_running()
@@ -214,24 +266,52 @@ impl Session {
 
     /// El pedido que el agente no aceptó, para entregárselo a la persona de otra forma.
     pub fn take_refused_draft(&mut self) -> Option<String> {
-        if self.is_draft_refused() {
+        // Codex y Antigravity no tienen cómo dejar un pedido escrito: se abrieron sin él.
+        if matches!(self.link, Link::Codex(_) | Link::Antigravity(_)) || self.is_draft_refused() {
             return self.draft.take();
         }
         None
     }
 
+    /// Lo que se entiende de la conversación. De Codex y Antigravity no se lee: se ve en su
+    /// terminal.
+    fn dialogue(&self) -> Option<&claude::Dialogue> {
+        match &self.link {
+            Link::Claude(link) => Some(&link.dialogue),
+            Link::Codex(_) | Link::Antigravity(_) => None,
+        }
+    }
+
+    fn dialogue_mut(&mut self) -> Option<&mut claude::Dialogue> {
+        match &mut self.link {
+            Link::Claude(link) => Some(&mut link.dialogue),
+            Link::Codex(_) | Link::Antigravity(_) => None,
+        }
+    }
+
+    /// Si su conversación se puede ver aparte de la terminal.
+    pub fn has_conversation(&self) -> bool {
+        self.dialogue().is_some()
+    }
+
     /// Lo conversado.
     pub fn blocks(&self) -> &[Block] {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.blocks(),
-        }
+        self.dialogue().map_or(&[], claude::Dialogue::blocks)
     }
 
     /// Lo que se envió y el agente todavía no recibe.
     pub fn sent(&self) -> impl Iterator<Item = &str> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.sent(),
-        }
+        self.dialogue().into_iter().flat_map(claude::Dialogue::sent)
+    }
+
+    /// El pedido que recibió al abrirse, solo de los que no dejan leer su conversación.
+    pub fn opening(&self) -> Option<&str> {
+        self.opening.as_deref()
+    }
+
+    /// Como `opening`, cuando ya se puso a trabajar en él: es lo único que confirma que lo tiene.
+    pub fn begun(&self) -> Option<&str> {
+        self.opening().filter(|_| self.has_begun)
     }
 
     /// El pedido con que se abrió, todavía sin enviar.
@@ -241,22 +321,18 @@ impl Session {
 
     /// Lo que espera a la persona.
     pub fn ask(&self) -> Option<&Ask> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.ask(),
-        }
+        self.dialogue()?.ask()
     }
 
     pub fn respond(&mut self, response: Response) {
-        match &mut self.link {
-            Link::Claude(link) => link.dialogue.respond(response),
+        if let Some(dialogue) = self.dialogue_mut() {
+            dialogue.respond(response);
         }
     }
 
     /// Lo que solo se puede responder en la terminal.
     pub fn demand(&self) -> Option<Demand> {
-        match &self.link {
-            Link::Claude(link) => link.dialogue.demand(),
-        }
+        self.dialogue()?.demand()
     }
 
     /// Si se sabe que enviarle algo no borra nada: la línea donde se escribe está a la vista y no
@@ -289,6 +365,8 @@ impl Session {
     fn input(&self) -> Option<claude::Typed> {
         match self.link {
             Link::Claude(_) => claude::input(&self.terminal.solid_text()),
+            // No se sabe qué hay escrito en la de Codex ni en la de Antigravity.
+            Link::Codex(_) | Link::Antigravity(_) => None,
         }
     }
 
@@ -296,8 +374,9 @@ impl Session {
     pub fn say(&mut self, ctx: &Context, text: &str) {
         // Borra el pedido con que se abrió, si todavía está escrito.
         let written = self.draft.take().unwrap_or_default();
-        match &mut self.link {
-            Link::Claude(link) => link.dialogue.say(ctx, &self.terminal, text, &written),
+        // A Codex y Antigravity no se les escribe: `is_input_empty` nunca lo permite.
+        if let Link::Claude(link) = &mut self.link {
+            link.dialogue.say(ctx, &self.terminal, text, &written);
         }
     }
 
@@ -333,19 +412,29 @@ impl Session {
                     self.unmet |= self.options.mode != self.mode;
                 }
             }
+            Notice::Conversation(id) => {
+                // Lo que se sabía de la anterior no vale para esta.
+                if id.is_none() {
+                    self.title.clear();
+                    self.talked = false;
+                }
+                self.id = id;
+            }
+            Notice::Named(name) => self.title = name,
         }
     }
 
     fn learn(&mut self, facts: Facts) {
         if let Some(id) = &facts.session
-            && *id != self.id
+            && self.id.as_ref() != Some(id)
         {
-            // Otra conversación en la misma sesión.
-            self.id.clone_from(id);
-            self.title.clear();
-            self.talked = false;
-            match &mut self.link {
-                Link::Claude(link) => link.dialogue.recall(id),
+            // Otra conversación en la misma sesión, si ya se sabía cuál era.
+            if self.id.replace(id.clone()).is_some() {
+                self.title.clear();
+                self.talked = false;
+            }
+            if let Some(dialogue) = self.dialogue_mut() {
+                dialogue.recall(id);
             }
         }
         if let Some(name) = &facts.name {
@@ -362,7 +451,14 @@ impl Session {
         self.facts = facts;
     }
 
+    fn is_lost(&self) -> bool {
+        matches!(&self.link, Link::Antigravity(link) if link.is_lost())
+    }
+
     pub fn activity(&self) -> Activity {
+        if self.is_lost() {
+            return Activity::Cut;
+        }
         match self.terminal.status() {
             Status::Exited(Some(0)) => return Activity::Closed,
             Status::Exited(_) => return Activity::Cut,
@@ -373,6 +469,9 @@ impl Session {
             Some(State::Idle) => Activity::Idle,
             Some(State::Working) => Activity::Working,
             Some(State::Done) => Activity::Done,
+            Some(State::Blocked(Need::SignIn)) if matches!(&self.link, Link::Antigravity(link) if link.hides_sign_in()) => {
+                Activity::Open
+            }
             Some(State::Blocked(need)) => Activity::Waiting(need),
             Some(State::Error) => Activity::Cut,
         }
@@ -384,6 +483,17 @@ impl Session {
             return self.terminal.report()?.message.clone();
         }
         let text = self.terminal.text();
+        let status = self.terminal.status();
+        let is_outdated = match self.link {
+            Link::Claude(_) => false,
+            Link::Codex(_) => codex::is_outdated(status, &text),
+            Link::Antigravity(_) => antigravity::is_outdated(status, &text),
+        };
+        if is_outdated && let Some(needed) = readiness::minimum(self.provider) {
+            let version = readiness::dotted(needed);
+            let agent = self.provider.name();
+            return Some(t!("agent.outdated", agent = agent, version = version).into_owned());
+        }
         let last = text.lines().map(str::trim).rfind(|line| !line.is_empty());
         last.map(str::to_owned)
     }
@@ -393,6 +503,8 @@ impl Session {
         self.activity() == Activity::Cut
             && match self.link {
                 Link::Claude(_) => claude::is_forgotten(&self.terminal.text()),
+                Link::Codex(_) => codex::is_forgotten(&self.terminal.text()),
+                Link::Antigravity(_) => self.is_lost(),
             }
     }
 
@@ -400,8 +512,8 @@ impl Session {
         self.provider
     }
 
-    pub fn id(&self) -> &str {
-        &self.id
+    pub fn id(&self) -> Option<&str> {
+        self.id.as_deref()
     }
 
     pub fn place(&self) -> &Place {
@@ -412,19 +524,21 @@ impl Session {
         &self.facts
     }
 
-    /// Hay una conversación que se puede retomar.
-    pub fn has_talked(&self) -> bool {
-        self.talked
+    /// Hay una conversación que se puede retomar: ya tiene algo y se sabe cuál es.
+    pub fn can_resume(&self) -> bool {
+        self.talked && self.id.is_some()
     }
 
     /// El que le da el agente o la persona; si no hay, el comienzo del pedido. Vacío, si todavía
     /// no hay ninguno.
     pub fn title(&self) -> &str {
         let own_title = match self.link {
-            Link::Claude(_) => claude::own_title,
+            Link::Claude(_) => self.terminal.title().and_then(claude::own_title),
+            // El de su terminal trae un identificador recortado: el nombre llega como aviso.
+            Link::Codex(_) | Link::Antigravity(_) => None,
         };
         if self.facts.name.is_none()
-            && let Some(title) = self.terminal.title().and_then(own_title)
+            && let Some(title) = own_title
         {
             return title;
         }
@@ -440,9 +554,12 @@ impl Session {
             (Some(model), _) => Some(model.id.clone()),
             (None, chosen) => chosen.clone(),
         };
+        // En Antigravity el esfuerzo es parte del modelo.
+        let is_in_model = self.provider == Provider::Antigravity && model.is_some();
+        let effort = self.facts.effort.or(self.options.effort);
         Options {
             model,
-            effort: self.facts.effort.or(self.options.effort),
+            effort: effort.filter(|_| !is_in_model),
             mode: self.mode.or(self.options.mode),
         }
     }
@@ -492,14 +609,13 @@ impl Session {
     }
 
     fn same(&self) -> Start {
-        if self.talked {
-            Start::Resume {
-                id: self.id.clone(),
+        match &self.id {
+            Some(id) if self.talked => Start::Resume {
+                id: id.clone(),
                 title: self.title().to_owned(),
                 prompt: String::new(),
-            }
-        } else {
-            Start::New(String::new())
+            },
+            _ => Start::New(String::new()),
         }
     }
 
@@ -549,7 +665,83 @@ fn beginning(prompt: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
+
+    /// Una sesión sobre un shell de mentira, que no corre ningún agente y se queda esperando.
+    fn session(dir: &std::path::Path) -> Session {
+        let shell = dir.join("bash");
+        fs::write(&shell, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
+        let tools = Tools::new(shell.display().to_string(), CLOSING);
+        let guard = Guard::new("/bin/true", dir, None);
+        let place = Place {
+            root: dir.to_owned(),
+            cwd: dir.to_owned(),
+        };
+        let start = Start::New("Moneda".into());
+        let ctx = Context::default();
+        let options = Options::default();
+        Session::open(
+            &ctx,
+            &tools,
+            &guard,
+            Provider::Claude,
+            place,
+            options,
+            start,
+        )
+        .unwrap()
+    }
+
+    fn informed(id: &str) -> Facts {
+        Facts {
+            session: Some(id.into()),
+            ..Facts::default()
+        }
+    }
+
+    #[test]
+    fn without_an_id_there_is_nothing_to_resume() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = session(dir.path());
+        session.id = None;
+        assert!(!session.can_resume());
+        assert_eq!(session.same(), Start::New(String::new()));
+
+        // El primero que informa es el de esta conversación: no borra nada.
+        session.learn(informed("uno"));
+        assert_eq!(session.id(), Some("uno"));
+        assert!(session.can_resume());
+        assert_eq!(session.title(), "Moneda");
+
+        session.learn(informed("dos"));
+        assert_eq!(session.id(), Some("dos"));
+        assert!(!session.can_resume());
+        assert_eq!(session.title(), "");
+    }
+
+    #[test]
+    fn antigravity_keeps_the_informed_model_without_a_separate_effort() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = session(dir.path());
+        session.provider = Provider::Antigravity;
+        session.options.effort = Some(Effort::High);
+        assert_eq!(session.current().effort, Some(Effort::High));
+        session.learn(Facts {
+            model: Some(Model {
+                id: "informado-low".into(),
+                name: "Informado (Low)".into(),
+            }),
+            effort: Some(Effort::Low),
+            ..Facts::default()
+        });
+        let current = session.current();
+        assert_eq!(current.model.as_deref(), Some("informado-low"));
+        assert_eq!(current.effort, None);
+    }
 
     #[test]
     fn a_long_request_is_cut_at_a_word() {

@@ -258,7 +258,7 @@
     "before": "Antes",
     "no_conversations": "Todavía no hay conversaciones en este repo.",
     "no_conversation_found": "Ninguna conversación coincide.",
-    "history_note": "Al retomar, Claude vuelve con todo lo conversado. El código está como lo tienes ahora, no como estaba ese día.",
+    "history_note": "Al retomar, cada agente vuelve con todo lo conversado. El código está como lo tienes ahora, no como estaba ese día.",
     "arrived": "Lo que llegó",
     "mine_uncommitted": "Lo tuyo, sin commit",
     "action_failed": "No se pudo terminar",
@@ -425,7 +425,35 @@
     "missing_one": "Falta %{name}.",
     "missing_many": "Faltan %{names} y %{last}.",
     "shell": "No se pudo usar tu shell: %{err}",
-    "how_to": "Se instala desde %{url}"
+    "how_to": "Se instala desde %{url}",
+    "where": "%{name}: %{url}",
+    "no_agent": "Falta al menos un agente."
+  },
+  "readiness": {
+    "slow": "no respondió a tiempo.",
+    "code": "terminó con el código %{code}.",
+    "stopped": "terminó antes de responder.",
+    "shell": "no se pudo abrir el shell.",
+    "state": {
+      "checking": "Comprobando",
+      "ready": "Listo",
+      "missing": "No está instalado",
+      "signed_out": "Sin sesión",
+      "unknown": "No se pudo comprobar"
+    },
+    "outdated": "Tienes la %{found}. Desde la %{needed} te mostramos su estado.",
+    "unknown_because": "No se pudo comprobar: %{reason}",
+    "silent": "%{agent} %{found} no informa su estado. Actualízalo a la %{needed} para verlo aquí.",
+    "update": "Cómo actualizarlo"
+  },
+  "agent_signin": {
+    "agents": "Agentes",
+    "sign_in": "Iniciar sesión",
+    "recheck": "Volver a revisar",
+    "named": "%{action}: %{agent}",
+    "title": "Iniciar sesión en %{agent}",
+    "detail": "Es el inicio del propio programa. RepoDeck no ve ni guarda tu cuenta.",
+    "back": "Volver a Ajustes"
   },
   "git_gate": {
     "title_agent": "Actualiza Git para abrir un agente",
@@ -461,14 +489,20 @@
     "kept": "Lo que ya escribiste sigue guardado.",
     "back": "Volver"
   },
+  "needs_claude": {
+    "title": "Esto funciona con Claude Code",
+    "assistant": "El asistente de Configurar usa Claude Code, y no está instalado. Lo demás funciona con el agente que tienes.",
+    "other": "Esto usa Claude Code, y no está instalado. Lo demás funciona con el agente que tienes.",
+    "back": "Volver"
+  },
   "welcome": {
     "title": "Te damos la bienvenida",
     "hello": "Hola, %{name}",
     "subtitle": "Deja RepoDeck a tu gusto antes de empezar. Lo puedes cambiar cuando quieras.",
     "point_repos": "Junta tus repos",
     "point_repos_detail": "Un workspace reúne los que trabajas juntos.",
-    "point_claude": "Abre Claude donde lo necesites",
-    "point_claude_detail": "En todo el workspace o dentro de un repo.",
+    "point_agent": "Abre un agente donde lo necesites",
+    "point_agent_detail": "En todo el workspace o dentro de un repo.",
     "point_state": "Mira cómo va cada uno",
     "point_state_detail": "Rama, cambios y commits por subir o traer.",
     "connect_why": "Lo necesitas para empezar. Trae tu nombre y tu foto.",
@@ -477,6 +511,8 @@
     "name": "¿Cómo te llamas?",
     "name_hint": "Tu nombre o apodo",
     "needs": "Lo que necesitas instalado",
+    "one_agent": "Al menos un agente",
+    "optional": "Opcional, no está instalado",
     "ready": "Listo",
     "not_installed": "No está instalado",
     "checking": "Revisando…",
@@ -871,6 +907,7 @@
       "verifying": "Podrás enviar un fallo al agente cuando terminen todas.",
       "looking": "Revisando qué cambió. Espera un momento.",
       "typed": "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviarle el fallo.",
+      "unreadable": "A %{agent} no se le puede enviar desde aquí mientras está abierto: copia la salida y pégala en su terminal.",
       "sent": "Ya se le envió. Espera a que el agente lo reciba.",
       "unknown": "El agente no informa su estado: no se sabe si está libre.",
       "stale": "El repo cambió después de este resultado. Verifica de nuevo para enviarlo."
@@ -1153,7 +1190,6 @@
     "no_agents": "Ninguno por ahora",
     "open_terminal": "Abrir una terminal en el workspace",
     "terminal": "Terminal",
-    "untitled": "Claude",
     "whole": "todo el workspace",
     "close": "Cerrar",
     "gone": "La carpeta de este workspace ya no está",
@@ -1173,30 +1209,36 @@
     }
   },
   "agent": {
+    "outdated": "Esta versión de %{agent} no acepta una opción que RepoDeck necesita. Instala la %{version} o una más nueva.",
     "place": "%{place}, rama %{branch}",
     "stop": "Detener",
     "restart": "Reiniciar",
     "context": "Contexto",
     "context_hint": "Contexto usado de la conversación",
-    "pending": "El cambio se aplica cuando Claude termine.",
+    "pending": "El cambio se aplica cuando %{agent} termine.",
     "cancel_change": "Cancelar el cambio",
-    "unmet": "Claude Code no aceptó todo lo que elegiste. Rige lo que ves aquí.",
+    "unmet": "%{agent} no aceptó todo lo que elegiste. Rige lo que ves aquí.",
     "was_cut": "Esta sesión se cortó",
     "was_closed": "Esta sesión se cerró",
     "is_saved": "La conversación está guardada.",
-    "forgotten": "Claude Code ya no tiene esta conversación.",
+    "forgotten": "%{agent} ya no tiene esta conversación.",
+    "start_new_with": "Puedes empezar una nueva con %{agent} en el mismo repo.",
+    "start_new": "Empezar una nueva",
+    "in_place": "%{agent} en %{place}",
     "forget": "Quitar de la lista",
     "resume": "Retomar",
     "start_over": "Empezar de cero",
     "prompt_copied": "Esta versión de Claude Code no abre con un pedido escrito. Lo copiamos para que lo pegues.",
+    "prompt_unsupported": "%{agent} no abre con un pedido escrito. Lo copiamos para que lo pegues.",
     "pair": "Ver dos a la vez",
     "unpair": "Sacar «%{title}» de la vista",
     "effort": "esfuerzo %{effort}"
   },
   "chat": {
     "title": "Conversación",
-    "trust": "Responde aquí. Claude Code pide confiar en esta carpeta.",
-    "only_there": "Responde aquí. Claude Code pregunta algo que solo se responde en su terminal.",
+    "permission": "Responde aquí. %{agent} pide permiso en su terminal.",
+    "trust": "Responde aquí. %{agent} pide confiar en esta carpeta.",
+    "only_there": "Responde aquí. %{agent} pregunta algo que solo se responde en su terminal.",
     "back": "Volver a la conversación",
     "typed": "Hay algo escrito en la terminal del agente. Envíalo o bórralo antes de enviar esto.",
     "see_terminal": "Ver la terminal",
@@ -1265,21 +1307,39 @@
       "plan": "Solo lee y te propone un plan antes de cambiar algo.",
       "auto": "Trabaja solo, y otro modelo revisa cada acción antes de correrla."
     },
-    "when_done": "Se aplica cuando Claude termine lo que está haciendo. La sesión se cierra y se vuelve a abrir con la misma conversación, y los permisos que diste para esta sesión se piden de nuevo.",
+    "mode_detail_codex": {
+      "ask": "Solo lee. Para cambiar archivos o hacer algo más, te pide permiso.",
+      "accept_edits": "Edita y corre comandos dentro de la carpeta sin preguntar. Para salir de ella, te pide permiso.",
+      "auto": "Trabaja dentro de la carpeta, y Codex revisa solo cada permiso que pida."
+    },
+    "mode_detail_antigravity": {
+      "ask": "Puede editar archivos del repo sin preguntar. Los comandos te los pregunta.",
+      "accept_edits": "Edita sin preguntar. Lo demás, según tus ajustes de Antigravity.",
+      "plan": "Solo lee y te propone un plan antes de cambiar algo.",
+      "auto": "Necesita el entorno aislado de Antigravity. Si no está disponible, sigue pidiendo permiso."
+    },
+    "when_done": "Se aplica cuando %{agent} termine lo que está haciendo. La sesión se cierra y se vuelve a abrir con la misma conversación, y los permisos que diste para esta sesión se piden de nuevo.",
     "reopens": "La sesión se cierra y se vuelve a abrir con la misma conversación. Los permisos que diste para esta sesión se piden de nuevo.",
+    "when_done_new": "Se aplica cuando %{agent} termine lo que está haciendo. La sesión se cierra y se abre una conversación nueva. Los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens_new": "La sesión se cierra y se abre una conversación nueva. Los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens_now": "La sesión se cierra ahora y se vuelve a abrir con la misma conversación. Se corta lo que esté haciendo. Los permisos que diste para esta sesión se piden de nuevo.",
+    "reopens_now_new": "La sesión se cierra ahora y se abre una conversación nueva. Se corta lo que esté haciendo. Los permisos que diste para esta sesión se piden de nuevo.",
     "apply": "Aplicar",
     "for_workspace": "Cambiar para todo el workspace"
   },
   "restart": {
     "title": "Reiniciar «%{name}»",
     "same": "Seguir la misma conversación",
-    "same_detail": "Claude vuelve con todo lo conversado, el mismo modelo y los mismos permisos.",
+    "same_detail": "%{agent} vuelve con todo lo conversado, el mismo modelo y los mismos permisos.",
+    "same_detail_chosen": "%{agent} vuelve con todo lo conversado, y con el modelo y los permisos que elegiste al abrirlo.",
     "new": "Empezar de cero",
     "new_detail": "Abre una conversación nueva. La anterior queda guardada y la puedes retomar.",
     "same_keeps": "lo conversado y los archivos que ya cambió.",
     "same_cuts": "lo que esté haciendo ahora y los permisos que diste para esta sesión.",
     "new_keeps": "los archivos que ya cambió, y la conversación anterior queda guardada.",
-    "new_cuts": "lo que esté haciendo ahora. Claude parte sin saber lo conversado.",
+    "new_cuts": "lo que esté haciendo ahora. %{agent} parte sin saber lo conversado.",
+    "unknown": "Se abre una conversación nueva.",
+    "unknown_keeps": "los archivos que ya cambió.",
     "keeps": "Se conserva:",
     "cuts": "Se corta:"
   },
@@ -1309,14 +1369,11 @@
     "title": "¿En qué trabajamos?",
     "none_open": "No hay agentes abiertos en este workspace.",
     "what": "¿Qué quieres que haga?",
-    "hint": "Cuéntale a Claude qué necesitas",
+    "hint": "Cuéntale qué necesitas",
     "example": "Agrega el campo moneda a los pedidos y muéstralo en la web",
     "settings": "Modelo, esfuerzo y permisos",
-    "usual_settings": "Los ajustes de siempre",
-    "note": {
-      "one": "Puedes dejar el pedido vacío y escribirlo en la sesión. En todo el workspace, Claude ve %{count} repo.",
-      "other": "Puedes dejar el pedido vacío y escribirlo en la sesión. En todo el workspace, Claude ve los %{count} repos."
-    },
+    "usual_settings": "El modelo de siempre",
+    "note": "Puedes dejar el pedido vacío y escribirlo en la sesión.",
     "where": "Dónde trabaja",
     "whole": "Todo el workspace",
     "from_workspace": "%{name}, el del workspace",
@@ -1324,7 +1381,35 @@
     "start": "Empezar",
     "resume": "O retoma una conversación",
     "usual_mode": "Los de siempre",
-    "from_workspace_mode": "%{name}, los del workspace"
+    "from_workspace_mode": "%{name}, los del workspace",
+    "agent": "Agente",
+    "recommended": "Recomendado",
+    "reason": {
+      "repo": "Es el último que usaste en %{repo}.",
+      "workspace": "Es el último que usaste en este workspace.",
+      "order": "Es el primero disponible."
+    },
+    "recommend": {
+      "repo": "Recomendamos %{agent}: es el último que usaste en %{repo}.",
+      "workspace": "Recomendamos %{agent}: es el último que usaste en este workspace.",
+      "order": "Recomendamos %{agent}: es el primero disponible."
+    },
+    "chosen": "Elegiste %{agent}. Si cambias de repo, lo mantenemos.",
+    "none_ready": "Ningún agente está listo. Inicia sesión en uno para empezar.",
+    "none_installed": "Ningún agente está instalado. Instala uno para empezar.",
+    "unchecked": "%{agent} no respondió. Puedes abrirlo igual: si falta la sesión, te la pedirá en su terminal.",
+    "install": {
+      "one": "Instala %{names} para usarlo.",
+      "other": "Instala %{names} para usarlos."
+    },
+    "sign_in": {
+      "one": "Inicia sesión en %{names} para usarlo.",
+      "other": "Inicia sesión en %{names} para usarlos."
+    },
+    "install_or_sign_in": "Instala %{install} o inicia sesión en %{sign_in} para usarlos.",
+    "and": "%{first} y %{second}",
+    "open_settings": "Abrir Ajustes",
+    "no_claude_md": "No recibe el CLAUDE.md de este workspace. %{agent} lee sus propias instrucciones, como AGENTS.md."
   },
   "dates": {
     "today": "hoy",
@@ -1403,7 +1488,7 @@
     "deleted_lists": "La lista de workspaces y de conversaciones",
     "kept": "No se toca",
     "kept_workspaces": "Tus workspaces y sus repos",
-    "kept_conversations": "Las conversaciones de Claude Code",
+    "kept_conversations": "Las conversaciones de tus agentes",
     "kept_github": "Tu sesión de GitHub",
     "then": "Después vuelves a la bienvenida.",
     "confirm": "Borrar mis datos",
@@ -1577,6 +1662,7 @@
       "working": "Está trabajando. Podrás enviar cuando termine.",
       "typed": "Hay algo escrito en su terminal. Envíalo o bórralo y podrás enviar.",
       "unknown": "No informa su estado: no se sabe si está libre.",
+      "unreadable": "A %{agent} no se le puede enviar mientras está abierto. Elige otro agente o uno nuevo.",
       "gone": "Ese agente se cerró. Elige otro.",
       "sending": "Enviado. Esperando que lo reciba.",
       "unconfirmed": "No se confirmó que lo recibiera. Los comentarios siguen aquí."

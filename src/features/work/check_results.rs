@@ -304,13 +304,15 @@ fn send_blocked(
     } else if hold == Some(Hold::Unknown) {
         t!("checks.send.unknown")
     } else if hold == Some(Hold::Forgotten) {
-        t!("agent.forgotten")
+        t!("agent.forgotten", agent = agent.provider().name())
     } else if verifying {
         t!("checks.send.verifying")
     } else if checks.is_looking() {
         t!("checks.send.looking")
     } else if current_failures(checks, entries).is_empty() {
         t!("checks.send.stale")
+    } else if session.is_unwritable() {
+        t!("checks.send.unreadable", agent = agent.provider().name())
     } else if session.would_erase() {
         t!("checks.send.typed")
     } else {

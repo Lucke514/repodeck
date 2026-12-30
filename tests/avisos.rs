@@ -116,7 +116,7 @@ fn the_tray_says_who_waits_without_changing_what_is_in_view() {
         assert!(has(&harness, text), "{text}: {:#?}", on_screen(&harness));
     }
     // Lo que está a la vista sigue ahí.
-    assert!(has(&harness, "web, rama main"));
+    assert!(has(&harness, "Claude Code en web, rama main"));
     // Primero el que lleva más tiempo.
     let first = rect(&harness, "Ir, Moneda");
     assert!(first.bottom() < rect(&harness, "Ir, Pagos").top());
@@ -136,7 +136,7 @@ fn going_shows_the_agent_of_any_workspace() {
     let mut harness = two_waiting(&setup);
     open(&mut harness, 2);
     click(&mut harness, "Ir, Moneda");
-    expect(&mut harness, "api, rama main");
+    expect(&mut harness, "Claude Code en api, rama main");
     assert!(!is_open(&harness));
 }
 
@@ -282,7 +282,10 @@ fn a_long_list_scrolls_in_the_smallest_window() {
         start(&mut harness, repo, Some(repo));
         if index == 0 {
             setup.order(repo, &format!("titulo {long}"));
-            expect(&mut harness, &format!("{long}. Sin actividad, {repo}"));
+            expect(
+                &mut harness,
+                &format!("{long}. Claude Code, sin actividad, {repo}"),
+            );
         }
         setup.order(repo, "permiso");
         expect(&mut harness, &button(index + 1));
@@ -315,8 +318,8 @@ fn any_change_of_screen_closes_the_tray_also_with_a_shortcut() {
     let mut harness = two_waiting(&setup);
     // Al workspace siguiente y, ahí, a su primer agente.
     for (modifiers, key, shown) in [
-        (Modifiers::CTRL, Key::Tab, "api, rama main"),
-        (mods(), Key::Num1, "api, rama main"),
+        (Modifiers::CTRL, Key::Tab, "Claude Code en api, rama main"),
+        (mods(), Key::Num1, "Claude Code en api, rama main"),
     ] {
         open(&mut harness, 2);
         harness.key_press_modifiers(modifiers, key);

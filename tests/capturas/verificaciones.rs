@@ -141,13 +141,13 @@ impl Scene {
     /// Un turno del agente de `folder` que cambia `files`.
     fn turn(&self, screen: &mut Screen, folder: &str, files: &[&str], order: &str) {
         self.setup.order(folder, "trabaja");
-        expect_part(screen, "Trabajando");
+        expect_part(screen, "Claude Code, trabajando");
         self.looked(screen);
         for file in files {
             fs::write(self.design.root.join(file), format!("{folder} {order}\n")).unwrap();
         }
         self.setup.order(folder, order);
-        gone_part(screen, "Trabajando");
+        gone_part(screen, "Claude Code, trabajando");
         self.looked(screen);
     }
 
@@ -273,7 +273,7 @@ fn checks_on_rows() {
     scene.turn(&mut screen, "mi-workspace", &files, "termina");
     click(
         &mut screen,
-        "Moneda en los pedidos. Terminó · Falla Pruebas",
+        "Moneda en los pedidos. Claude Code, terminó · Falla Pruebas",
     );
     talk(&scene.setup, &sample(&scene.design.root));
     shots(

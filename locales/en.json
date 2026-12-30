@@ -258,7 +258,7 @@
     "before": "Earlier",
     "no_conversations": "There are no conversations in this repo yet.",
     "no_conversation_found": "No conversation matches.",
-    "history_note": "When you resume, Claude comes back with the whole conversation. The code is as you have it now, not as it was that day.",
+    "history_note": "When you resume, each agent comes back with the whole conversation. The code is as you have it now, not as it was that day.",
     "arrived": "What came in",
     "mine_uncommitted": "Yours, uncommitted",
     "action_failed": "Couldn't finish",
@@ -425,7 +425,35 @@
     "missing_one": "%{name} is missing.",
     "missing_many": "%{names} and %{last} are missing.",
     "shell": "Couldn't use your shell: %{err}",
-    "how_to": "Get it at %{url}"
+    "how_to": "Get it at %{url}",
+    "where": "%{name}: %{url}",
+    "no_agent": "At least one agent is missing."
+  },
+  "readiness": {
+    "slow": "it didn't respond in time.",
+    "code": "it ended with code %{code}.",
+    "stopped": "it ended before answering.",
+    "shell": "the shell couldn't be opened.",
+    "state": {
+      "checking": "Checking",
+      "ready": "Ready",
+      "missing": "Not installed",
+      "signed_out": "Not signed in",
+      "unknown": "Couldn't check"
+    },
+    "outdated": "You have %{found}. From %{needed} on, we show its state.",
+    "unknown_because": "Couldn't check: %{reason}",
+    "silent": "%{agent} %{found} doesn't report its state. Update to %{needed} to see it here.",
+    "update": "How to update"
+  },
+  "agent_signin": {
+    "agents": "Agents",
+    "sign_in": "Sign in",
+    "recheck": "Check again",
+    "named": "%{action}: %{agent}",
+    "title": "Sign in to %{agent}",
+    "detail": "This is the program's own sign-in. RepoDeck doesn't see or store your account.",
+    "back": "Back to Settings"
   },
   "git_gate": {
     "title_agent": "Update Git to open an agent",
@@ -461,14 +489,20 @@
     "kept": "What you typed is still saved.",
     "back": "Back"
   },
+  "needs_claude": {
+    "title": "This works with Claude Code",
+    "assistant": "The assistant in Configure uses Claude Code, and it isn't installed. Everything else works with the agent you have.",
+    "other": "This uses Claude Code, and it isn't installed. Everything else works with the agent you have.",
+    "back": "Back"
+  },
   "welcome": {
     "title": "Welcome",
     "hello": "Hi, %{name}",
     "subtitle": "Set up RepoDeck your way before you start. You can change it at any time.",
     "point_repos": "Bring your repos together",
     "point_repos_detail": "A workspace holds the ones you work on together.",
-    "point_claude": "Open Claude where you need it",
-    "point_claude_detail": "Across the whole workspace or inside one repo.",
+    "point_agent": "Open an agent where you need it",
+    "point_agent_detail": "Across the whole workspace or inside one repo.",
     "point_state": "See how each one is doing",
     "point_state_detail": "Branch, changes, and commits to push or pull.",
     "connect_why": "You need it to get started. It brings in your name and photo.",
@@ -477,6 +511,8 @@
     "name": "What should we call you?",
     "name_hint": "Your name or nickname",
     "needs": "What you need installed",
+    "one_agent": "At least one agent",
+    "optional": "Optional, not installed",
     "ready": "Ready",
     "not_installed": "Not installed",
     "checking": "Checking…",
@@ -871,6 +907,7 @@
       "verifying": "You can send a failure to the agent when they all finish.",
       "looking": "Looking at what changed. Wait a moment.",
       "typed": "Something is typed in the agent’s terminal. Send it or delete it before sending the failure.",
+      "unreadable": "You can't send to %{agent} from here while it's open: copy the output and paste it into its terminal.",
       "sent": "It was already sent. Wait for the agent to get it.",
       "unknown": "The agent doesn’t report its state: there is no way to know it is free.",
       "stale": "The repo changed after this result. Check again to send it."
@@ -1153,7 +1190,6 @@
     "no_agents": "None yet",
     "open_terminal": "Open a shell in the workspace",
     "terminal": "Shell",
-    "untitled": "Claude",
     "whole": "the whole workspace",
     "close": "Close",
     "gone": "This workspace's folder is gone",
@@ -1173,30 +1209,36 @@
     }
   },
   "agent": {
+    "outdated": "This version of %{agent} doesn't accept an option RepoDeck needs. Install %{version} or a newer one.",
     "place": "%{place}, branch %{branch}",
     "stop": "Stop",
     "restart": "Restart",
     "context": "Context",
     "context_hint": "How much of the conversation's context is used",
-    "pending": "The change applies when Claude finishes.",
+    "pending": "The change applies when %{agent} finishes.",
     "cancel_change": "Cancel the change",
-    "unmet": "Claude Code didn't accept everything you chose. What you see here is in effect.",
+    "unmet": "%{agent} didn't accept everything you chose. What you see here is in effect.",
     "was_cut": "This session stopped",
     "was_closed": "This session is closed",
     "is_saved": "The conversation is saved.",
-    "forgotten": "Claude Code no longer has this conversation.",
+    "forgotten": "%{agent} no longer has this conversation.",
+    "start_new_with": "You can start a new one with %{agent} in the same repo.",
+    "start_new": "Start a new one",
+    "in_place": "%{agent} in %{place}",
     "forget": "Remove from the list",
     "resume": "Resume",
     "start_over": "Start over",
     "prompt_copied": "This version of Claude Code can't open with a prompt already written. We copied it so you can paste it.",
+    "prompt_unsupported": "%{agent} can't open with a prompt already written. We copied it so you can paste it.",
     "pair": "View two at once",
     "unpair": "Remove “%{title}” from view",
     "effort": "%{effort} effort"
   },
   "chat": {
     "title": "Conversation",
-    "trust": "Answer here. Claude Code asks you to trust this folder.",
-    "only_there": "Answer here. Claude Code asks something that can only be answered in its terminal.",
+    "permission": "Answer here. %{agent} needs permission in its terminal.",
+    "trust": "Answer here. %{agent} asks you to trust this folder.",
+    "only_there": "Answer here. %{agent} asks something that can only be answered in its terminal.",
     "back": "Back to the conversation",
     "typed": "Something is typed in the agent’s terminal. Send it or delete it before sending this.",
     "see_terminal": "View shell",
@@ -1265,21 +1307,39 @@
       "plan": "Only reads, and proposes a plan before changing anything.",
       "auto": "Works on its own, and another model reviews each action before it runs."
     },
-    "when_done": "Applies when Claude finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
+    "mode_detail_codex": {
+      "ask": "Only reads. It asks for permission to change files or do anything else.",
+      "accept_edits": "Edits and runs commands inside the folder without asking. It asks for permission to leave it.",
+      "auto": "Works inside the folder, and Codex reviews each permission request on its own."
+    },
+    "mode_detail_antigravity": {
+      "ask": "It can edit files in the repo without asking. It asks before running commands.",
+      "accept_edits": "Edits without asking. Everything else follows your Antigravity settings.",
+      "plan": "Only reads, and proposes a plan before changing anything.",
+      "auto": "Needs Antigravity's sandbox. If it isn't available, it keeps asking for permission."
+    },
+    "when_done": "Applies when %{agent} finishes what it's doing. The session closes and reopens with the same conversation, and permissions you gave for this session are asked again.",
     "reopens": "The session closes and reopens with the same conversation. Permissions you gave for this session are asked again.",
+    "when_done_new": "Applies when %{agent} finishes what it's doing. The session closes and a new conversation opens. Permissions you gave for this session are asked again.",
+    "reopens_new": "The session closes and a new conversation opens. Permissions you gave for this session are asked again.",
+    "reopens_now": "The session closes now and reopens with the same conversation. Whatever it's doing is cut off. Permissions you gave for this session are asked again.",
+    "reopens_now_new": "The session closes now and a new conversation opens. Whatever it's doing is cut off. Permissions you gave for this session are asked again.",
     "apply": "Apply",
     "for_workspace": "Change for the whole workspace"
   },
   "restart": {
     "title": "Restart “%{name}”",
     "same": "Keep the same conversation",
-    "same_detail": "Claude comes back with the whole conversation, the same model and the same permissions.",
+    "same_detail": "%{agent} comes back with the whole conversation, the same model and the same permissions.",
     "new": "Start over",
+    "same_detail_chosen": "%{agent} comes back with the whole conversation, and with the model and permissions you chose when you opened it.",
     "new_detail": "Opens a new conversation. The previous one is saved and you can resume it.",
     "same_keeps": "the conversation and the files it already changed.",
     "same_cuts": "whatever it's doing now and the permissions you gave for this session.",
     "new_keeps": "the files it already changed, and the previous conversation stays saved.",
-    "new_cuts": "whatever it's doing now. Claude starts without knowing what you discussed.",
+    "new_cuts": "whatever it's doing now. %{agent} starts without knowing what you discussed.",
+    "unknown": "A new conversation opens.",
+    "unknown_keeps": "the files it already changed.",
     "keeps": "Kept:",
     "cuts": "Lost:"
   },
@@ -1309,14 +1369,11 @@
     "title": "What are we working on?",
     "none_open": "There are no open agents in this workspace.",
     "what": "What do you want it to do?",
-    "hint": "Tell Claude what you need",
+    "hint": "Say what you need",
     "example": "Add the currency field to orders and show it on the web",
     "settings": "Model, effort and permissions",
-    "usual_settings": "The usual settings",
-    "note": {
-      "one": "You can leave the request empty and write it in the session. In the whole workspace, Claude sees %{count} repo.",
-      "other": "You can leave the request empty and write it in the session. In the whole workspace, Claude sees all %{count} repos."
-    },
+    "usual_settings": "The usual model",
+    "note": "You can leave the prompt empty and write it in the session.",
     "where": "Where it works",
     "whole": "The whole workspace",
     "from_workspace": "%{name}, from the workspace",
@@ -1324,7 +1381,35 @@
     "start": "Start",
     "resume": "Or resume a conversation",
     "usual_mode": "Your default",
-    "from_workspace_mode": "%{name}, from the workspace"
+    "from_workspace_mode": "%{name}, from the workspace",
+    "agent": "Agent",
+    "recommended": "Recommended",
+    "reason": {
+      "repo": "It's the last one you used in %{repo}.",
+      "workspace": "It's the last one you used in this workspace.",
+      "order": "It's the first one available."
+    },
+    "recommend": {
+      "repo": "We recommend %{agent}: it's the last one you used in %{repo}.",
+      "workspace": "We recommend %{agent}: it's the last one you used in this workspace.",
+      "order": "We recommend %{agent}: it's the first one available."
+    },
+    "chosen": "You picked %{agent}. We'll keep it if you change repos.",
+    "none_ready": "No agent is ready. Sign in to one to get started.",
+    "none_installed": "No agent is installed. Install one to get started.",
+    "unchecked": "%{agent} didn't respond. You can still open it: if you need to sign in, it will ask in its terminal.",
+    "install": {
+      "one": "Install %{names} to use it.",
+      "other": "Install %{names} to use them."
+    },
+    "sign_in": {
+      "one": "Sign in to %{names} to use it.",
+      "other": "Sign in to %{names} to use them."
+    },
+    "install_or_sign_in": "Install %{install} or sign in to %{sign_in} to use them.",
+    "and": "%{first} and %{second}",
+    "open_settings": "Open Settings",
+    "no_claude_md": "It doesn't get this workspace's CLAUDE.md. %{agent} reads its own instructions, such as AGENTS.md."
   },
   "dates": {
     "today": "today",
@@ -1403,7 +1488,7 @@
     "deleted_lists": "The list of workspaces and conversations",
     "kept": "Not touched",
     "kept_workspaces": "Your workspaces and their repos",
-    "kept_conversations": "Your Claude Code conversations",
+    "kept_conversations": "Your agent conversations",
     "kept_github": "Your GitHub session",
     "then": "Then you go back to the welcome screen.",
     "confirm": "Delete my data",
@@ -1577,6 +1662,7 @@
       "working": "It's working. You can send when it's done.",
       "typed": "Something is typed in its terminal. Send it or clear it and you can send.",
       "unknown": "It doesn't report its state, so we can't tell if it's free.",
+      "unreadable": "You can't send to %{agent} while it's open. Choose another agent or a new one.",
       "gone": "That agent was closed. Pick another.",
       "sending": "Sent. Waiting for it to arrive.",
       "unconfirmed": "We couldn't confirm it arrived. Your comments are still here."

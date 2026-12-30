@@ -6,7 +6,9 @@
 ## Qué hace
 
 **Configurar**, en la barra lateral, cambia lo que Claude recibe en un workspace sin editar los archivos a mano.
-**Specs** muestra las especificaciones del workspace por estado.
+**Specs** muestra las especificaciones del workspace por estado. Las reglas y las verificaciones valen con cualquier
+agente; lo demás que se configura es para Claude Code. Mira
+[lo que no reciben Codex y Antigravity](codex-antigravity.md#lo-que-no-reciben).
 
 ## Configurar
 

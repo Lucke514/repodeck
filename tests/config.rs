@@ -16,6 +16,7 @@ use comun::{Saved, origin, start_agent, wait};
 
 /// Anota sus argumentos, uno por línea, en un archivo con el nombre de la carpeta donde lo abren.
 const FAKE_CLAUDE: &str = "#!/bin/sh
+case \"$1\" in --version|auth) exit 0 ;; esac
 out=\"$HOME/$(basename \"$PWD\")\"
 printf '%s\\n' \"$@\" > \"$out.tmp\" && mv \"$out.tmp\" \"$out\"
 ";

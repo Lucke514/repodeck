@@ -2,6 +2,11 @@
 
 ## Sin publicar
 
+- Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar.
+- Al crear un agente, RepoDeck recomienda cuál usar y dice por qué. Tú confirmas.
+- En Ajustes, la sección «Agentes» muestra si cada uno está instalado y con sesión, y permite iniciarla.
+- Se puede usar RepoDeck con uno solo de los tres agentes.
+- Las reglas de commits rigen también en Codex y Antigravity. En Codex hay un límite si tienes `include_only` en su política de variables.
 - Reglas de commits por workspace, con excepciones por repo: firma de los agentes, formato del mensaje, máximo de archivos y ramas protegidas. Se revisan al hacer un commit y al subir en lo que abres desde RepoDeck.
 - En Configurar, la sección «Reglas» reemplaza a «Atribución». Lo que ya tenías configurado sigue igual.
 - Un cambio de las reglas hecho fuera de Configurar no rige hasta que lo aceptas.
@@ -17,7 +22,7 @@
 - En una ventana angosta, los controles del agente ya no se enciman ni quedan cortados.
 - En Linux ya no se pierde el último mensaje de un programa que termina enseguida, como el motivo de un error al conectar GitHub.
 - Paleta de comandos, con ⌘K en macOS y Ctrl+Shift+K en Linux: llega a un agente, repo o workspace abierto y hace acciones comunes.
-- «Cambios», en la barra lateral: los archivos sin commit de todos los repos del workspace, para comentarlos por línea y enviar los comentarios juntos a un agente de Claude Code. Los comentarios sin enviar no se guardan en disco, y se pregunta antes de perderlos.
+- «Cambios», en la barra lateral: los archivos sin commit de todos los repos del workspace, para comentarlos por línea y enviar los comentarios juntos a un agente. Los comentarios sin enviar no se guardan en disco, y se pregunta antes de perderlos.
 - El icono de la app aparece junto al nombre, en la franja de arriba, en Inicio y en la bienvenida.
 
 ## 0.1.0
