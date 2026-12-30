@@ -4,6 +4,8 @@
 
 - Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar.
 - Al crear un agente, RepoDeck recomienda cuál usar y dice por qué. Tú confirmas.
+- «Seguir con otro agente»: pasa un trabajo a otro desde la barra de un agente que llegó a su límite o desde «Reiniciar». Antes ves y editas el mensaje que va a recibir, y la conversación anterior queda guardada.
+- Un agente de Claude Code o Codex que llega a su límite lo dice en su fila, en vez de «Se cortó», y también en el aviso del sistema. En Antigravity todavía no se reconoce.
 - En Ajustes, la sección «Agentes» muestra si cada uno está instalado y con sesión, y permite iniciarla.
 - Se puede usar RepoDeck con uno solo de los tres agentes.
 - En Ajustes puedes ver la versión de Claude Code, Codex y Antigravity, y actualizar cada uno con un botón.

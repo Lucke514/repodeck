@@ -1,7 +1,7 @@
 # Hoja de ruta
 
 > Estado: plan
-> Última actualización: 2026-12-29
+> Última actualización: 2026-12-30
 
 Esto es un plan, no una lista de lo que la app hace hoy. Puede cambiar. Lo que ya funciona está en el
 [README](../README.md#qué-hace-hoy) y en [CHANGELOG.md](../CHANGELOG.md).
@@ -47,7 +47,8 @@ Va en dos entregas.
 - Programado, todavía sin publicar: [actualizar los agentes](codex-antigravity.md#actualizar-un-agente) desde
   RepoDeck. Falta probarlo en un Mac.
 - Falta probar los tres agentes reales desde RepoDeck.
-- Entrega siguiente (`seguir-con-otro-agente`): seguir un trabajo con otro agente cuando uno llega a su límite.
+- Programado, todavía sin publicar: [seguir un trabajo con otro agente](codex-antigravity.md#seguir-con-otro-agente),
+  por ejemplo cuando uno llega a su límite. Falta ver un límite con una cuenta real.
 
 ## Etapa 4: interfaz
 
