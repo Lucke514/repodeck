@@ -24,6 +24,7 @@ case "$*" in
 'debug models') echo 'WARNING: sin red' >&2; cat ROOT/modelos; exit 0 ;;
 esac
 here=$(basename "$PWD")
+echo "$here" >> ROOT/opened-codex
 printf '%s\n' "$@" > ROOT/codex-$here.tmp; mv ROOT/codex-$here.tmp ROOT/codex-$here
 if [ -e ROOT/antiguo ]; then
     echo "error: unexpected argument '--no-daemon' found" >&2
@@ -57,7 +58,7 @@ if [ $resumed ]; then
 else
     id=$(new_id $$)
     # Los dos llegan juntos, con y sin nombre.
-    if [ -n "$prompt" ]; then
+    if [ -n "$prompt" ] && [ ! -e ROOT/sin-nombre ]; then
         printf '\033]0;%s | %s\007\033]0;%s | %s\007' "$(short "$id")" "$id" "$(short "$id")" "$prompt | ..."
     else
         title "$id" "$id"
@@ -78,6 +79,7 @@ while :; do
         trabaja) say working ;;
         permiso) say blocked ":kind=permission" ;;
         termina) say done ;;
+        limite) echo 'You’ve hit your usage limit. Try again at 9:18 PM.'; say error ;;
         sale) exit $rest ;;
         nueva) id=$(new_id $(($$ + 100000))); title "$id" "$id" ;;
         otra) id=$(new_id $(($$ + 200000))); title "$id" "$rest" ;;
