@@ -165,7 +165,7 @@ impl Work {
             answer.exists()
         }));
         self.order("api", "falla c2luIGN1cG8=");
-        self.expect(&claude_row(JOB, "Se cortó, api"));
+        self.expect(&claude_row(JOB, "Llegó a su límite, api"));
     }
 
     /// El agente a la vista tarda `seconds` en cerrarse, y deja `cerrado` al terminar.
@@ -463,7 +463,11 @@ fn fails(breaks: impl FnOnce(&Setup), mends: impl FnOnce(&Setup)) {
     assert!(work.is_on("Codex, Recomendado") || work.is_on("Codex, Listo"));
     assert!(work.has(&claude_row(JOB, "Se cerró, api")));
     assert!(work.has("Retomar"));
+    // Cancelar no pierde el mensaje.
+    work.click("Cancelar");
     mends(&work.setup);
+    work.click("Con otro agente");
+    assert_eq!(work.message(), "Sigue esto");
     work.click("Reintentar");
     assert_eq!(work.sent("api"), "Sigue esto");
     work.expect(&format!("{JOB}. Codex, sin actividad, api"));
@@ -552,7 +556,7 @@ fn seguir_conserva_el_mensaje_y_muestra_como_esta_el_anterior() {
     work.expect("Claude Code, Trabajando");
     assert_eq!(work.message(), "Mi mensaje");
     work.order("api", "sale 0");
-    work.expect("Claude Code, En uso");
+    work.expect("Claude Code, Se cerró");
     assert_eq!(work.message(), "Mi mensaje");
 }
 
@@ -624,6 +628,99 @@ fn seguir_vuelve_con_el_mensaje_si_git_no_alcanza() {
     work.expect(TITLE);
     assert_eq!(work.message(), "Sigue esto");
     assert_eq!(work.codex_opened(), 0);
+}
+
+const LIMITED: &str = "Claude Code llegó a su límite";
+const OTHER: &str = "Con otro agente";
+
+#[test]
+fn en_su_limite_la_barra_ofrece_reintentar_o_seguir_con_otro() {
+    let mut work = Work::claude(JOB);
+    work.reach_limit();
+    work.expect(LIMITED);
+    work.expect("sin cupo. La conversación está guardada.");
+    assert!(work.has("Reintentar") && work.has("Cerrar"));
+    assert!(!work.has(OTHER) && !work.has("Empezar de cero"));
+    work.click(TITLE);
+    work.written();
+    assert!(work.message().contains("llegó a su límite"));
+    work.click("Cancelar");
+    work.harness.run_steps(8);
+    let button = work.harness.get_by_label(TITLE);
+    assert!(button.accesskit_node().is_focused());
+    // Vuelve a trabajar: ya no está en su límite.
+    work.order("api", "trabaja");
+    work.expect(&claude_row(JOB, "Trabajando, api"));
+    assert!(!work.has(LIMITED) && !work.has(TITLE));
+}
+
+#[test]
+fn un_corte_por_otra_causa_no_es_el_limite_pero_deja_seguir_con_otro() {
+    let mut work = Work::claude(JOB);
+    work.order("api", "falla c2luIHJlZA==");
+    work.expect(&claude_row(JOB, "Se cortó, api"));
+    assert!(!work.has(LIMITED) && !work.has(TITLE));
+    // Ya terminado, «Reiniciar» no está.
+    work.order("api", "sale 1");
+    let ended = wait(|| {
+        work.harness.step();
+        !work.has("Reiniciar")
+    });
+    assert!(ended, "{:#?}", on_screen(&work.harness));
+    work.click(OTHER);
+    work.expect(TITLE);
+    work.written();
+    work.click("Seguir con Codex");
+    work.expect(&format!("{JOB}. Codex, sin actividad, api"));
+}
+
+#[test]
+fn uno_cerrado_no_ofrece_seguir_con_otro() {
+    let mut work = Work::claude(JOB);
+    work.order("api", "sale 0");
+    work.expect(&claude_row(JOB, "Se cerró, api"));
+    work.expect("Retomar");
+    assert!(!work.has(OTHER) && !work.has(TITLE));
+}
+
+#[test]
+fn seguir_en_la_vista_doble_deja_al_nuevo_en_su_lugar() {
+    let mut work = Work::claude(JOB);
+    start_agent(&mut work.harness, "pagos", Some("web"));
+    work.setup.arguments(&mut work.harness, "web", 1);
+    work.click("Ver dos a la vez");
+    work.click(&format!("{JOB}. ws, api"));
+    let left = |work: &Work, label: &str| work.harness.get_by_label(label).rect().left();
+    let before = left(&work, "ws, Claude Code en api");
+    let other = left(&work, "ws, Claude Code en web");
+    let mut restarts: Vec<_> = work.harness.get_all_by_label("Reiniciar").collect();
+    restarts.sort_by(|a, b| a.rect().left().total_cmp(&b.rect().left()));
+    let at = usize::from(before > other);
+    restarts[at].click();
+    work.click("Con otro agente");
+    work.click("Continuar");
+    work.expect("Moneda en los pedidos, en api, rama main");
+    work.written();
+    work.click("Seguir con Codex");
+    work.expect("ws, Codex en api");
+    assert_eq!(left(&work, "ws, Codex en api"), before);
+    assert_eq!(left(&work, "ws, Claude Code en web"), other);
+}
+
+#[test]
+fn seguir_no_avisa_del_que_se_deja() {
+    let mut work = Work::claude(JOB);
+    work.ask();
+    work.order("api", "trabaja");
+    work.expect("Claude Code, Trabajando");
+    work.click("Seguir con Codex");
+    // La app pasa a segundo plano antes de que el anterior termine.
+    work.harness.input_mut().focused = false;
+    work.expect(&format!("{JOB}. Codex, sin actividad, api"));
+    std::thread::sleep(Duration::from_millis(1500));
+    work.harness.run_steps(6);
+    let shown = work.setup.computer.notices.shown();
+    assert!(shown.is_empty(), "{shown:?}");
 }
 
 #[test]

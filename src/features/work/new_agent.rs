@@ -48,7 +48,8 @@ pub(super) struct Pick {
 pub(super) struct Passing {
     /// El que se deja.
     pub from: Provider,
-    pub is_working: bool,
+    /// Lo que dice su tarjeta.
+    pub state: String,
     /// Los que llegaron a su límite.
     pub limited: Vec<Provider>,
 }
@@ -329,17 +330,11 @@ impl Form {
     ) -> (Cow<'static, str>, bool) {
         let enabled = readiness.state(provider) != State::Unavailable;
         if let Some(passing) = &self.passing {
-            let is_from = passing.from == provider;
-            let is_limited = passing.limited.contains(&provider);
-            if is_limited && (is_from || enabled) {
-                return (t!("continue.limit"), !is_from);
+            if passing.from == provider {
+                return (passing.state.clone().into(), false);
             }
-            if is_from {
-                let state = match passing.is_working {
-                    true => t!("work.state.working"),
-                    false => t!("continue.in_use"),
-                };
-                return (state, false);
+            if enabled && passing.limited.contains(&provider) {
+                return (t!("work.state.limit"), true);
             }
         }
         (status(readiness.of(provider), recommended), enabled)

@@ -9,12 +9,14 @@ use repodeck::core::provider::Provider;
 use repodeck::core::workspace::Workspace;
 use repodeck::services::notices::Support;
 
-use super::comun::agentes::{install, saved};
+use super::comun::agentes::{install, opened, saved};
 use super::comun::reglas::real_git;
 use super::comun::repos::Remote;
 use super::comun::taller::{Setup, asks, sample, talk};
 use super::comun::{Saved, click, expect, git, start_agent, wait};
-use super::{DATA, Screen, ana, click_part, commit, design, open, put, shot, themed, usual};
+use super::{
+    DATA, Screen, ana, click_part, commit, design, on_screen, open, put, shot, themed, usual,
+};
 
 /// El diseño con un agente en `api` que ya conversó.
 fn talking() -> (Setup, super::Design, Screen) {
@@ -450,4 +452,126 @@ fn the_notices_settings() {
         }
     }
     rust_i18n::set_locale("es");
+}
+
+/// El diseño con un Claude Code en `api` que ya conversó, y Codex y Antigravity listos.
+fn handing() -> (Setup, super::Design, Screen) {
+    let setup = Setup::new();
+    install(&setup);
+    let design = design(&setup);
+    let environment = setup.computer.environment();
+    let mut screen = open(&ana(), Some(design.root.clone()), environment);
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    setup.arguments(&mut screen, "api", 1);
+    setup.order("api", DATA);
+    talk(&setup, &sample(&design.root));
+    expect(&mut screen, "Modelo Opus 5.6");
+    (setup, design, screen)
+}
+
+/// Claude Code avisa que llegó a su límite y queda cortado.
+fn reach_limit(setup: &Setup, screen: &mut Screen) {
+    let event = serde_json::json!({
+        "hook_event_name": "StopFailure",
+        "error": "rate_limit",
+        "last_assistant_message": "You've hit your session limit · resets 3:45pm",
+    });
+    setup.order("api", "trabaja");
+    setup.order("api", &format!("avisa {event}"));
+    let answer = setup.computer.path("respuesta-api");
+    assert!(wait(|| {
+        screen.step();
+        answer.exists()
+    }));
+    // El mismo texto, en base64.
+    setup.order(
+        "api",
+        "falla WW91J3ZlIGhpdCB5b3VyIHNlc3Npb24gbGltaXQgwrcgcmVzZXRzIDM6NDVwbQ==",
+    );
+    expect(screen, "Claude Code llegó a su límite");
+}
+
+/// Lo que se ve cuando el mensaje ya está armado.
+const WRITTEN: &str = "Revisa que no lleve nada privado.";
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn handing_over_at_the_limit() {
+    let _theme = themed();
+    let (setup, _design, mut screen) = handing();
+    reach_limit(&setup, &mut screen);
+    shot(
+        &mut screen,
+        "SeguirLimite",
+        "La conversación está guardada.",
+    );
+    for (language, suffix, proof) in [
+        ("es", "", "llegó a su límite"),
+        ("en", "EN", "reached its limit"),
+    ] {
+        rust_i18n::set_locale(language);
+        screen.set_size([760.0, 460.0].into());
+        shot(&mut screen, &format!("SeguirAngosto{suffix}"), proof);
+    }
+    rust_i18n::set_locale("es");
+    screen.set_size(super::SIZE.into());
+    click(&mut screen, "Seguir con otro agente");
+    shot(&mut screen, "SeguirVentana", WRITTEN);
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn handing_over_from_restart() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = handing();
+    setup.order("api", "permiso");
+    click(&mut screen, "Reiniciar");
+    click(&mut screen, "Con otro agente");
+    shot(&mut screen, "SeguirReiniciar", "Se corta:");
+    click(&mut screen, "Continuar");
+    shot(&mut screen, "SeguirSinLimite", WRITTEN);
+    setup.order("api", "trabaja");
+    shot(&mut screen, "SeguirTrabajando", "se detiene donde esté");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn handing_over_without_luck() {
+    let _theme = usual();
+    let (setup, _design, mut screen) = handing();
+    reach_limit(&setup, &mut screen);
+    setup.computer.install("codex", false);
+    setup.computer.install("agy", false);
+    click(&mut screen, "Seguir con otro agente");
+    shot(&mut screen, "SeguirSinOtro", "hace falta otro agente listo");
+    click(&mut screen, "Cancelar");
+    setup.computer.install("codex", true);
+    setup.computer.install("agy", true);
+    fs::write(setup.computer.path("antiguo"), "").unwrap();
+    click(&mut screen, "Seguir con otro agente");
+    assert!(wait(|| {
+        screen.step();
+        on_screen(&screen).iter().any(|text| text.contains(WRITTEN))
+    }));
+    screen.run_steps(5);
+    click(&mut screen, "Seguir con Codex");
+    shot(&mut screen, "SeguirNoAbre", "No se pudo abrir Codex.");
+}
+
+#[test]
+#[ignore = "genera capturas, no comprueba nada"]
+fn handing_over_from_codex() {
+    let _theme = usual();
+    let setup = Setup::new();
+    install(&setup);
+    let design = design(&setup);
+    let saved = saved(&design.root, Provider::Codex, "es");
+    let environment = setup.computer.environment();
+    let mut screen = open(&saved, Some(design.root), environment);
+    start_agent(&mut screen, "Moneda en los pedidos", Some("api"));
+    opened(&mut screen, &setup, "codex", "api");
+    setup.order("api", "limite");
+    expect(&mut screen, "Codex llegó a su límite");
+    click(&mut screen, "Seguir con otro agente");
+    shot(&mut screen, "SeguirDesdeCodex", WRITTEN);
 }

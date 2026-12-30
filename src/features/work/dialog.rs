@@ -211,6 +211,8 @@ pub fn show(
         Dialog::Continue { id, form } if goes_on => {
             actions.push(Action::Agent(AgentAction::ContinueWith { id, form }));
         }
+        // El mensaje no se pierde por cancelar el segundo intento.
+        Dialog::Continue { id, form } if form.has_failed() => bench.keep(id, form, false),
         // Sin el Git que hace falta, la ventana vuelve con su mensaje. Con la terminal a la vista,
         // espera a que la pidan.
         Dialog::Git(gate) => {
