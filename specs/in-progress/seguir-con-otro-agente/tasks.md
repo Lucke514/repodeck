@@ -88,3 +88,11 @@
 ---
 
 ## Verification reports
+
+### 2026-12-30
+
+- **Gates**: formato y Clippy sin avisos; 948 pruebas pasan, 0 fallan y 105 están ignoradas (base: 892).
+- **Revisión**: encontró 13 puntos, todos corregidos. Los más graves: podía abrirse otro agente con el anterior vivo, se recomendaba uno que ya había llegado a su límite, y el mensaje se perdía si el otro se cerraba antes de empezar.
+- **Requisitos**: R1 a R10 y E1 a E7 tienen pruebas en `tests/seguir.rs`, `tests/avisos/` y las de `core::handoff` y `services::agent`, con programas de prueba.
+- **Sin comprobar**: un límite con una cuenta real (T1), Antigravity en su límite, y la función con los tres programas reales.
+- **Converged**: no — falta T1, pasar los tableros a «App hoy» (T7) y que esté en `main`.
