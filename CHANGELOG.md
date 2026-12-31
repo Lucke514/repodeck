@@ -28,6 +28,7 @@
 - Paleta de comandos, con ⌘K en macOS y Ctrl+Shift+K en Linux: llega a un agente, repo o workspace abierto y hace acciones comunes.
 - «Cambios», en la barra lateral: los archivos sin commit de todos los repos del workspace, para comentarlos por línea y enviar los comentarios juntos a un agente. Los comentarios sin enviar no se guardan en disco, y se pregunta antes de perderlos.
 - El icono de la app aparece junto al nombre, en la franja de arriba, en Inicio y en la bienvenida.
+- En macOS, la ventana de instalación muestra qué arrastrar y qué hacer si macOS no abre la app la primera vez.
 
 ## 0.1.0
 
