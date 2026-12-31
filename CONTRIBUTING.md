@@ -2,7 +2,7 @@
 
 ## Compilar y probar
 
-Lo que necesitas y los comandos están en el [README](README.md#desarrollo). Lo que conviene pasar antes
+Lo que necesitas y los comandos están en [Desarrollo](docs/desarrollo.md). Lo que conviene pasar antes
 de un PR está en [AGENTS.md](AGENTS.md#comprobar-un-cambio).
 
 En Linux, las pruebas que dibujan la ventana necesitan una tarjeta de video, aunque sea simulada. En
@@ -13,6 +13,8 @@ Ubuntu basta con instalar `mesa-vulkan-drivers`.
 - Los nombres del código van en inglés.
 - Los comentarios, la documentación y los commits van en español.
 - Los textos de la interfaz van en `locales/es.json` y `locales/en.json`, con las mismas claves.
+- El README y las guías de instalación, workspace y desarrollo están también en inglés (`README.en.md` y
+  `docs/en/`). Se actualizan juntos.
 
 ## Capas
 
@@ -35,7 +37,7 @@ Tamaño, autoría y formato del mensaje: [AGENTS.md](AGENTS.md#commits).
 
 ### Un idioma
 
-Sigue los pasos del [README](README.md#idiomas).
+Sigue los pasos de [Idiomas](docs/desarrollo.md#idiomas).
 
 ### Un tema
 
@@ -46,7 +48,7 @@ Sigue los pasos del [README](README.md#idiomas).
 3. En `src/ui/theme.rs`, une la variante con su paleta en `Theme::colors()`.
 4. En `packaging/temas.txt`, anota de dónde salen los colores, su licencia y los tonos que ajustaste.
 5. En `tests/temas.rs`, súmalo al final de `THEMES` con el color de fondo de su terminal.
-6. Nómbralo en [Temas](docs/inicio.md#temas) y corrige la cantidad de temas en el README.
+6. Nómbralo en [Temas](docs/inicio.md#temas) y corrige la cantidad de temas en los dos README.
 7. Corre `cargo test`: una prueba revisa que los textos se lean bien en cada tema.
 
 ### Una pantalla

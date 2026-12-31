@@ -4,7 +4,7 @@
 > [specs/in-progress/actualizar-agentes](../specs/in-progress/actualizar-agentes/) y
 > [specs/in-progress/seguir-con-otro-agente](../specs/in-progress/seguir-con-otro-agente/)
 > Estado: activa
-> Última actualización: 2026-12-30
+> Última actualización: 2026-12-31
 
 ## Qué hace
 
@@ -261,7 +261,7 @@ define de nuevo solo para esa sesión.
 
 Codex y Antigravity no reciben el `CLAUDE.md` del workspace: cada uno lee sus propias instrucciones, como `AGENTS.md`.
 **Nuevo agente** lo avisa si el workspace tiene `CLAUDE.md`. Tampoco reciben las skills, los subagentes, los permisos
-ni [los ajustes que el workspace entrega a cada repo](../README.md#qué-llega-a-cada-repo).
+ni [los ajustes que el workspace entrega a cada repo](workspace.md#qué-llega-a-cada-repo).
 
 ## Lo que sigue siendo solo de Claude Code
 

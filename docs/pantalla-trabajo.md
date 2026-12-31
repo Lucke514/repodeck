@@ -1,7 +1,7 @@
 # Pantalla de trabajo
 
 > Estado: activa
-> Última actualización: 2026-12-30
+> Última actualización: 2026-12-31
 
 ## Qué hace
 
@@ -93,6 +93,8 @@ organizaciones. Se piden a GitHub cada vez que la abres y no se guardan. Desde e
 | ⌘1–9 | Ctrl+Shift+1–9 | Ir a un agente por su número en la lista |
 | ⌘B | Ctrl+Shift+B | Llevar el teclado a la barra lateral; después, Tab |
 | Ctrl+Tab | Ctrl+Tab | Workspace siguiente (con Shift, el anterior) |
+| Shift+Enter | Shift+Enter | Salto de línea en Claude |
+| Shift + arrastrar | Shift + arrastrar | Seleccionar texto si el programa usa el mouse |
 
 ## Qué recibe Claude Code
 
@@ -100,7 +102,7 @@ RepoDeck abre `claude` en la carpeta elegida y le pasa, solo para esa sesión:
 
 - el modelo, el esfuerzo y los permisos que elegiste (`--model`, `--effort`, `--permission-mode`);
 - el identificador de la conversación (`--session-id` o `--resume`) y el pedido;
-- lo que el workspace entrega a cada repo (ver el [README](../README.md#qué-llega-a-cada-repo));
+- lo que el workspace entrega a cada repo (ver [Qué llega a cada repo](workspace.md#qué-llega-a-cada-repo));
 - el tema `dark-ansi` (o `light-ansi` con Catppuccin Latte), para que use los colores de la terminal;
 - avisos (hooks) al enviar un pedido, al terminar y al pedir permiso o preguntar, a un servidor que solo
   escucha en tu computador. Su clave va en la variable `REPODECK_KEY`, no en los argumentos;
