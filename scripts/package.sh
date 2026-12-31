@@ -6,6 +6,7 @@
 #
 # En macOS deja una app para Apple Silicon e Intel; en Linux, el programa para x86_64. Salen sin
 # la firma de RepoDeck, que la pone la publicación: así como están, el botón no los instala.
+# En macOS necesita Python 3.10 o posterior, para armar la ventana del .dmg.
 #
 # La carpeta vale solo en macOS. Lleva un programa por objetivo, con su nombre, compilado con
 # scripts/build.sh. Para generar las licencias aquí y dar la carpeta, deja el primer argumento vacío.
@@ -65,8 +66,13 @@ Darwin)
 
     name="repodeck-$version-macos"
     COPYFILE_DISABLE=1 tar -czf "dist/$name.tar.gz" -C "$work/dmg" RepoDeck.app
-    ln -s /Applications "$work/dmg/Applications"
-    hdiutil create -quiet -ov -volname RepoDeck -srcfolder "$work/dmg" -format UDZO "dist/$name.dmg"
+    # dmgbuild deja fijos el fondo y la posición de los iconos sin abrir Finder.
+    python3 -m venv "$work/venv"
+    "$work/venv/bin/pip" install --quiet --disable-pip-version-check --only-binary :all: \
+        --require-hashes -r packaging/dmg/requirements.txt
+    rm -f "dist/$name.dmg"
+    "$work/venv/bin/dmgbuild" -s packaging/dmg/ventana.py -D app="$app" \
+        -D fondo=packaging/dmg/fondo.png RepoDeck "dist/$name.dmg"
 
     mkdir "$work/check"
     tar -xzf "dist/$name.tar.gz" -C "$work/check"
