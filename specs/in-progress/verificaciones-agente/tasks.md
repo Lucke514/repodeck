@@ -15,7 +15,7 @@
 - **Do**: El archivo compartido: leerlo, guardarlo y decir la línea de un error. Extraer lo común con el de reglas.
 - **Acceptance**: Guarda y vuelve a leer lo mismo, en orden; conserva comentarios y repos ausentes; un error dice su línea y no se pisa.
 - **Verify**: `cargo test --test verificaciones archivo`
-- **Notes**: 2026-12-28, `9a678e8`. Lo común con las reglas pasó a `core/shared_file.rs`, que no estaba en Files; las pruebas de reglas pasan sin cambios. Pruebas `archivo_*`. Clean-code: none · close calls: la lista de verificaciones se sincroniza aparte de la de reglas, porque aquí el orden importa.
+- **Notes**: 2026-12-28, `02d3f78`. Lo común con las reglas pasó a `core/shared_file.rs`, que no estaba en Files; las pruebas de reglas pasan sin cambios. Pruebas `archivo_*`. Clean-code: none · close calls: la lista de verificaciones se sincroniza aparte de la de reglas, porque aquí el orden importa.
 
 ## T2 — Huella del contenido
 
@@ -26,7 +26,7 @@
 - **Do**: Calcularla con índice y objetos temporales.
 - **Acceptance**: Igual antes y después del commit; cambia con un archivo editado, nuevo o borrado; no cambia con uno ignorado; `.git` queda idéntico; sirve en un repo sin commits y en un worktree.
 - **Verify**: `cargo test --test verificaciones huella`
-- **Notes**: 2026-12-28, `09c0c03`, con el ajuste en el commit de T5. `core/git.rs` ahora deja armar el comando y leer los avisos; `tempfile` pasa a dependencia normal (`Cargo.lock` no cambia). La huella suma la de cada repo presente dentro (submódulo, worktree o clon), con el mismo plazo; uno sin clonar cuenta por su commit anotado, y si la de alguno no se puede calcular no se sabe la del repo (cambiado al hacer T5; antes daba «no se sabe»). Límites: los filtros `clean` del repo (como Git LFS) sí corren y pueden escribir lo suyo; si vence el plazo, un filtro puede seguir vivo. La prueba de lo ilegible no comprueba nada como administrador; se corrió además como usuario sin privilegios. Pruebas `huella_*`. Clean-code: none · close calls: none.
+- **Notes**: 2026-12-28, `9922404`, con el ajuste en el commit de T5. `core/git.rs` ahora deja armar el comando y leer los avisos; `tempfile` pasa a dependencia normal (`Cargo.lock` no cambia). La huella suma la de cada repo presente dentro (submódulo, worktree o clon), con el mismo plazo; uno sin clonar cuenta por su commit anotado, y si la de alguno no se puede calcular no se sabe la del repo (cambiado al hacer T5; antes daba «no se sabe»). Límites: los filtros `clean` del repo (como Git LFS) sí corren y pueden escribir lo suyo; si vence el plazo, un filtro puede seguir vivo. La prueba de lo ilegible no comprueba nada como administrador; se corrió además como usuario sin privilegios. Pruebas `huella_*`. Clean-code: none · close calls: none.
 
 ## T3 — Correr y detener un comando
 
@@ -37,7 +37,7 @@
 - **Do**: Correrlo con el entorno del shell de la persona, capturar el final de la salida y detener el grupo.
 - **Acceptance**: Usa el PATH que carga el shell; un comando que no existe es un fallo; se corta por tiempo y por pedido sin dejar procesos; una salida de 100 MB no llena la memoria; no recibe entrada ni las variables de los hooks.
 - **Verify**: `cargo test --test verificaciones comando`
-- **Notes**: 2026-12-28, `09c0c03`. `guard::unhook` quita las variables de los hooks. Lleva las mismas variables que `Tools` para que nada pregunte (`QUIET`). `CheckRun`, `End`, `Finished`, `Log`, `LIMIT` y `KEPT` no tienen uso en la app hasta T5 y T7. Pruebas `comando_*` y las unitarias de `check_run`. Clean-code: none · close calls: un retorno de carro reemplaza la línea, para que las barras de avance se lean.
+- **Notes**: 2026-12-28, `9922404`. `guard::unhook` quita las variables de los hooks. Lleva las mismas variables que `Tools` para que nada pregunte (`QUIET`). `CheckRun`, `End`, `Finished`, `Log`, `LIMIT` y `KEPT` no tienen uso en la app hasta T5 y T7. Pruebas `comando_*` y las unitarias de `check_run`. Clean-code: none · close calls: un retorno de carro reemplaza la línea, para que las barras de avance se lean.
 
 ## T4 — Aceptar los comandos en este computador
 
@@ -48,7 +48,7 @@
 - **Do**: Guardar lo aceptado por workspace y repo, y comparar.
 - **Acceptance**: Lo que llega la primera vez no está aceptado; un cambio externo deja solo ese repo sin verificar; un archivo roto no acepta nada; «Borrar datos» lo borra.
 - **Verify**: `cargo test --test verificaciones aceptar`
-- **Notes**: 2026-12-28, `09c0c03`. Se compara la lista ordenada de comandos de cada repo; el nombre no cuenta. La lectura, el guardado y el borrado del JSON comunes con las reglas pasaron a `core/config_file.rs`. `AcceptedChecks::read` y `accept` no tienen uso en la app hasta T5 y T6. Pruebas `aceptar_*`. Clean-code: none · close calls: none.
+- **Notes**: 2026-12-28, `9922404`. Se compara la lista ordenada de comandos de cada repo; el nombre no cuenta. La lectura, el guardado y el borrado del JSON comunes con las reglas pasaron a `core/config_file.rs`. `AcceptedChecks::read` y `accept` no tienen uso en la app hasta T5 y T6. Pruebas `aceptar_*`. Clean-code: none · close calls: none.
 
 ## T5 — Decidir cuándo se verifica
 
@@ -92,7 +92,7 @@
 - **Do**: Medir la huella y una salida grande, y probar el envío a Claude Code real.
 - **Acceptance**: Las medidas quedan en el informe; el mensaje llega entero a Claude Code.
 - **Verify**: `cargo test --release --test verificaciones tiempo -- --ignored --nocapture && cargo test --test claude_real -- --ignored`
-- **Notes**: 2026-12-28. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`2953628`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Claude Code adjuntaba el archivo o el recurso MCP que nombrara una `@` de la salida: `checks::message` les pone `\` delante, y se comprobó que así no se adjunta. No se probó con un modelo de verdad (SC2).
+- **Notes**: 2026-12-28. Fuera de Files: `tests/verificaciones/tiempo.rs` (las medidas) y `tests/{reglas,comun/mod}.rs` (la mediana, ahora común). Medidas en release, mediana (p95) de 20, en el entorno de desarrollo: huella de 20.000 archivos 74 ms (82) sin cambios, 115 ms (126) con 100 cambiados y 114 ms (119) con un repo de 1.000 archivos dentro; un comando que escribe 100 MB, 211 ms (242), retiene 256 KiB de salida y la memoria del proceso sube 2,7 MiB como máximo; un cuadro de resultados con 256 KB de salida, 0,16 ms sin salida nueva y 1,5 ms (1,8) con salida nueva en cada uno; un cuadro sin verificaciones, antes (`e6f7e16`) 0,14 ms en un agente y 0,077 ms en «Todos los agentes», después 0,14 y 0,079 ms. Los cuadros son los de las pruebas, sin pintar. Claude Code 2.1.358 contra un modelo de mentira, sin cuenta: el mensaje de tamaño máximo llega entero, pegado y al retomar, y no corre órdenes. Claude Code adjuntaba el archivo o el recurso MCP que nombrara una `@` de la salida: `checks::message` les pone `\` delante, y se comprobó que así no se adjunta. No se probó con un modelo de verdad (SC2).
 
 ## T9 — Documentar y poner al día el diseño
 
@@ -151,7 +151,7 @@
 - **Do**: Que un elemento nunca quede detrás de un comentario `//` en la misma línea.
 - **Acceptance**: Los tres formatos del informe se guardan en el orden pedido, con sus comentarios y sin repetir nada.
 - **Verify**: `cargo test --lib core::checks`
-- **Notes**: 2026-12-28, en el commit que marca esta tarea. Regresión de `67d37ca`. Si lo ordenado no se lee igual a lo pedido, se guarda con `sync_list`.
+- **Notes**: 2026-12-28, en el commit que marca esta tarea. Regresión de `34ce1cf`. Si lo ordenado no se lee igual a lo pedido, se guarda con `sync_list`.
 
 ## G5 — Cubrir lo que ninguna prueba nota
 
@@ -247,7 +247,7 @@
 
 ### Verification report — verificaciones-agente — 2026-12-28 — pass 1
 
-Change set: `ee202ec`
+Change set: `db45503`
 Converged: no — G1 a G7 abiertas, T9 sin marcar y «Revisión» pendiente
 
 | Req | Verdict | Evidence (case · assertion · clause) |
@@ -276,7 +276,7 @@ Converged: no — G1 a G7 abiertas, T9 sin marcar y «Revisión» pendiente
 | E12 | met | `agente_no_corre_lo_de_un_repo_fuera_del_workspace_ni_sin_clonar`, `agente_en_un_repo_sin_clonar_no_corre_nada_ahi`, `archivo_al_guardar_conserva_comentarios_y_repos_ausentes`; runner: `ok`; CN: fallan las 2 primeras |
 
 Coverage: none — la spec no tiene líneas de cobertura
-Gates: tests, lint y format: los corrió la sesión principal en `ee202ec` (607 pasan, 88 ignoradas, 0 avisos, formato bien) · en esta pasada: `--test verificaciones` 107 pasan, 0 fallan, 5 ignoradas; `--lib` filtrado a verificaciones 23 pasan; `temas` 5; `arquitectura` 3; `claude_real` 6 de 7 (filtro `the_`); capturas de verificaciones 4 · types: no se corrió aparte, Clippy ya compila todo · base actual `d7f6382`: 484 pasan, 0 fallan, 77 ignoradas, 0 avisos · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
+Gates: tests, lint y format: los corrió la sesión principal en `db45503` (607 pasan, 88 ignoradas, 0 avisos, formato bien) · en esta pasada: `--test verificaciones` 107 pasan, 0 fallan, 5 ignoradas; `--lib` filtrado a verificaciones 23 pasan; `temas` 5; `arquitectura` 3; `claude_real` 6 de 7 (filtro `the_`); capturas de verificaciones 4 · types: no se corrió aparte, Clippy ya compila todo · base actual `f888c57`: 484 pasan, 0 fallan, 77 ignoradas, 0 avisos · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
 Attribution: none — ningún fallo en las corridas
 Tests removed: none
 Clean-code sweep: 2 — regla repetida en `src/features/work/checks.rs:530` y `:553`; búsqueda del workspace repetida en `src/features/work/workbench.rs` (G6)
@@ -294,7 +294,7 @@ Gaps filed: G1 (E3 y E4, decide la persona), G2 (R7), G3 (R4), G4 (R1), G5 (prue
 
 ### Verification report — verificaciones-agente — 2026-12-28 — pass 2
 
-Change set: `3bf0576`
+Change set: `7f3edc9`
 Converged: no — G1 reabierta, G8 a G11 abiertas, T9 sin marcar y «Revisión» pendiente
 
 Solo las filas que cambian de veredicto respecto de la pasada 1.
@@ -310,16 +310,16 @@ Solo las filas que cambian de veredicto respecto de la pasada 1.
 Sin cambio de veredicto, con otra razón: R4 partially met — G3 y G5 cerradas, pero la fila calla cuando el resultado queda en duda, también si falló, y cuando otro agente se corta (G9, G10) · E3 spec drift — «Verificado» mientras trabaja el agente de otro repo que lo cambió, y a la segunda no verifica de nuevo (G9) · E4 spec drift — se descarta si el otro agente coincidió antes con un cambio (G8); vuelve a correr una vez (G9)
 
 Coverage: none — la spec no tiene líneas de cobertura
-Gates: las suites completas, `claude_real`, capturas, format y lint los corrió la sesión principal (620 pasan, 89 ignoradas) · en esta pasada, en un worktree en `3bf0576`: 22 roturas, con `--test verificaciones` (113 pruebas) o `--lib core::checks` (12) en cada una; 16 detectadas y 6 no · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
+Gates: las suites completas, `claude_real`, capturas, format y lint los corrió la sesión principal (620 pasan, 89 ignoradas) · en esta pasada, en un worktree en `7f3edc9`: 22 roturas, con `--test verificaciones` (113 pruebas) o `--lib core::checks` (12) en cada una; 16 detectadas y 6 no · Pipeline: «Revisión» en Linux y macOS pendiente, sin PR
 Attribution: none — los únicos fallos fueron los provocados
 Tests removed: none — `agente_de_otro_repo_que_cambia_el_que_se_verifica_tambien_deja_sin_valor_el_resultado` pasó a `agente_de_otro_repo_que_cambia_el_que_se_verifica_lo_verifica_al_terminar`, con otra expectativa, por G1
 Clean-code sweep: none — G6 cerrada
 Shortcuts declared: none
-Dead-code sweep: none (alcance: el diff de `3bf0576`)
+Dead-code sweep: none (alcance: el diff de `7f3edc9`)
 Excluded from inventory: el encabezado y la conversación que trajo el PR 15, salvo `claude::input` y `has_typed`
 Docs: `docs/verificaciones-agente.md` describe la segunda vez y el resultado en duda, que la spec no contempla (G9) · los textos de la pantalla se contradicen en ese caso (G9)
 Integration: pending — falta abrir el PR a `main` y que pase «Revisión»; lo fusiona el usuario
-Data & delivery: sin migraciones ni flags · medidas sin repetir, valen las de la pasada 1 sobre `ee202ec`
+Data & delivery: sin migraciones ni flags · medidas sin repetir, valen las de la pasada 1 sobre `db45503`
 Success criteria: SC1 pendiente, 30 días de uso · SC2 pendiente, requiere un modelo de verdad
 Superseded: none
 Deferred: none
@@ -328,7 +328,7 @@ Gaps filed: G1 reabierta · G8 (E3, E4), G9 (R3, R4, E3, E4; decide el usuario),
 
 ### Verification report — verificaciones-agente — 2026-12-29 — pass 3
 
-Change set: `07c9ae7`
+Change set: `3bdb118`
 Converged: no — G12 abierta, T9 sin marcar y «Revisión» pendiente
 
 «CN»: se rompió el código y la prueba falló. «Pasada 1» y «pasada 2» remiten a la evidencia de esos informes; sus pruebas siguen pasando en este árbol.
@@ -364,11 +364,11 @@ Attribution: none — los únicos fallos fueron los provocados
 Tests removed: 1 — `agente_con_un_comando_que_cambia_archivos_y_otros_trabajando_no_repite_sin_fin`, que fijaba la segunda vez única y el resultado en duda; la reemplazan las pruebas de R3 y E4 de esta tabla (decisión del usuario, 2026-12-29)
 Clean-code sweep: none
 Shortcuts declared: none
-Dead-code sweep: none (alcance: el diff de verificaciones desde `ae5a26f`)
+Dead-code sweep: none (alcance: el diff de verificaciones desde `2f2ce9b`)
 Excluded from inventory: la paleta de comandos (PR 17); no usa las verificaciones
 Docs: `docs/verificaciones-agente.md` coincide con el código, salvo G12 · capturas sin comparar con los tableros en esta pasada (T9)
 Integration: pending — falta abrir el PR a `main` y que pase «Revisión»; lo fusiona el usuario
-Data & delivery: sin migraciones ni flags · medidas sin repetir, valen las de la pasada 1 sobre `ee202ec`
+Data & delivery: sin migraciones ni flags · medidas sin repetir, valen las de la pasada 1 sobre `db45503`
 Success criteria: SC1 pendiente, 30 días de uso · SC2 pendiente, requiere un modelo de verdad
 Superseded: none
 Deferred: none

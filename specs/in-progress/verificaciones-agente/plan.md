@@ -32,7 +32,7 @@ Las verificaciones viven en `.repodeck/checks.json`, aparte de las reglas, y cor
 | Types | `cargo check --locked --workspace` | `here` | 0 errores |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `main` @ `2953628` — rama propia de la función, `feat/verificaciones-agente`.
+**Base**: `main` @ `e6f7e16` — rama propia de la función, `feat/verificaciones-agente`.
 
 **Integration**: un PR a `main`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA.
 

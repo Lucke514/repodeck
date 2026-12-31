@@ -35,7 +35,7 @@
 - **Do**: Armar el paquete con `scripts/package.sh`, abrirlo y ver si macOS pide el permiso, muestra el aviso y el clic abre el agente; repetirlo después de instalar otra versión encima.
 - **Acceptance**: Queda anotado qué pasó en cada paso. Si no funciona, vuelve a la spec.
 - **Verify**: prueba a mano en un Mac
-- **Notes**: 2026-12-29, macOS 26.7.3 en Apple Silicon, paquete con firma ad hoc armado desde `e797222`. Al abrir el primer agente la app pidió el permiso y la persona lo concedió; la primera vez la pregunta tardó cerca de un minuto en verse, sin causa conocida. Con otra app al frente, el aviso llegó al terminar el turno. Al pulsarlo, macOS le pasó la respuesta a RepoDeck, que quedó al frente y retiró el aviso. Falta: pulsar el aviso de un agente que no esté a la vista, y repetirlo después de instalar otra versión encima.
+- **Notes**: 2026-12-29, macOS 26.7.3 en Apple Silicon, paquete con firma ad hoc armado desde `d7c8369`. Al abrir el primer agente la app pidió el permiso y la persona lo concedió; la primera vez la pregunta tardó cerca de un minuto en verse, sin causa conocida. Con otra app al frente, el aviso llegó al terminar el turno. Al pulsarlo, macOS le pasó la respuesta a RepoDeck, que quedó al frente y retiró el aviso. Falta: pulsar el aviso de un agente que no esté a la vista, y repetirlo después de instalar otra versión encima.
 
 ## T4 — Decidir qué avisar
 

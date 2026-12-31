@@ -29,7 +29,7 @@ La paleta es otra ventana de la app (`Overlay`), que arma sus filas en cada cuad
 | Types | — Clippy compila todo | `here` | — |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `feat/verificaciones-agente` @ `d570595` — rama propia `feat/paleta`
+**Base**: `feat/verificaciones-agente` @ `c98fc4d` — rama propia `feat/paleta`
 
 **Integration**: un PR, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA.
 
