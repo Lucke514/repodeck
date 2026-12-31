@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn every_change_is_said() {
-        rust_i18n::set_locale("es");
+        let _language = i18n::testing("es");
         let before = parse(r#"{"maxFiles": 20, "protectedBranches": {"main": true}}"#).unwrap();
         let after = r#"{"maxFiles": 200, "signature": "remove",
             "protectedBranches": {"others": ["release"]}, "repos": {"api": {"types": null}}}"#;
