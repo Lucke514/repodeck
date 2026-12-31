@@ -37,6 +37,23 @@ starts() {
     }
 }
 
+# macOS a veces sigue leyendo un disco recién montado, y hdiutil responde 16: está ocupado. Solo eso
+# se reintenta, por unos 30 segundos.
+unmount() {
+    left=15
+    while :; do
+        code=0
+        hdiutil detach -quiet "$1" || code=$?
+        [ "$code" -ne 0 ] || return 0
+        left=$((left - 1))
+        [ "$code" -eq 16 ] && [ "$left" -gt 0 ] || {
+            echo "No se pudo desmontar $1: hdiutil terminó con $code" >&2
+            exit "$code"
+        }
+        sleep 2
+    done
+}
+
 case "$(uname -s)" in
 Darwin)
     [ -n "$programs" ] || sh scripts/build.sh aarch64-apple-darwin x86_64-apple-darwin
@@ -84,7 +101,7 @@ Darwin)
     codesign --verify --strict "$work/volume/RepoDeck.app"
     starts "$work/volume/RepoDeck.app/Contents/MacOS/repodeck"
     [ "$(readlink "$work/volume/Applications")" = /Applications ]
-    hdiutil detach -quiet "$work/volume"
+    unmount "$work/volume"
     rmdir "$work/volume"
     ;;
 Linux)

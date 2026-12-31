@@ -1,6 +1,8 @@
 # Cambios
 
-## Sin publicar
+## 0.2.0
+
+RepoDeck ya no abre solo Claude Code: suma Codex y Antigravity, reglas y verificaciones para los repos, y una forma de revisar todos los cambios juntos.
 
 - Codex y Antigravity, además de Claude Code. Se ven en su propia terminal, con su estado en la fila, y sus conversaciones se pueden retomar.
 - Al crear un agente, RepoDeck recomienda cuál usar y dice por qué. Tú confirmas.

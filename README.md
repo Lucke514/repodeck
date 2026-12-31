@@ -10,8 +10,8 @@ App de escritorio para trabajar con Claude Code, Codex o Antigravity sobre vario
 
 </div>
 
-> **En beta.** Esta página describe `main`. La versión publicada, 0.1.0, todavía no trae todo y solo abre Claude Code.
-> Lo que le falta, como Codex y Antigravity, está en «Sin publicar» de [CHANGELOG.md](CHANGELOG.md).
+> **En beta.** Esta página describe `main`, que puede ir más adelante que la última versión publicada. Lo que trae cada
+> versión está en [CHANGELOG.md](CHANGELOG.md).
 
 ## Qué es
 
