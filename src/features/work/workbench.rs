@@ -2,19 +2,22 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
-use eframe::egui::{Context, Key, KeyboardShortcut, Memory, Modifiers};
+use eframe::egui::{Context, Id, Key, KeyboardShortcut, Memory, Modifiers};
 use rust_i18n::t;
 
 use super::broken_commits::Undo;
 use super::check_results::{self, Results};
 use super::checks;
+use super::closing::How;
 use super::dialog::Dialog;
 use super::git_gate::Gate;
+use super::limits::Limits;
 use super::new_agent::Form;
 use super::profile_card::Card;
 use super::tray::Tray;
-use super::{Desk, LastSeen, Parcel, Screen, Seen, Session, View, Work, agent};
+use super::{Continuation, Desk, LastSeen, Parcel, Screen, Seen, Session, View, Work, agent};
 use crate::core::conversations::{Conversation, Conversations, now};
 use crate::core::git::RepoState;
 use crate::core::provider::Provider;
@@ -86,6 +89,8 @@ pub struct Workbench {
     /// El agente de un aviso pulsado, al que todavía no se va. Se olvida si antes la persona va a
     /// otra parte.
     pub awaited: Option<u64>,
+    /// Los programas que llegaron a su límite.
+    pub limits: Limits,
 }
 
 /// Las teclas que acompañan a los atajos. Fuera de macOS, Ctrl+W o Ctrl+T le pertenecen al
@@ -119,8 +124,66 @@ impl Workbench {
         desks.position(|desk| desk.session(id).is_some())
     }
 
+    /// El agente de una sesión. Mientras su trabajo pasa a otro, no se le hace nada.
     fn agent_mut(&mut self, id: u64) -> Option<&mut AgentSession> {
-        self.session(id)?.agent_mut()
+        let session = self.session(id)?;
+        if session.is_handing() {
+            return None;
+        }
+        session.agent_mut()
+    }
+
+    /// Guarda la ventana para seguir con otro agente, con su mensaje. Con `shows`, vuelve sola.
+    pub fn keep(&mut self, id: u64, form: Box<Continuation>, shows: bool) {
+        if let Some(session) = self.session(id) {
+            session.kept = Some((form, shows));
+        }
+    }
+
+    /// Como `agent_mut`, para lo que la persona hace con él: del que dejó ya no hay a qué volver.
+    fn taken_agent(&mut self, id: u64) -> Option<&mut AgentSession> {
+        let session = self.session(id)?;
+        if session.is_handing() {
+            return None;
+        }
+        session.release();
+        session.agent_mut()
+    }
+
+    fn ask_continue(&mut self, ctx: &Context, tools: &Tools, id: u64, opener: Option<Id>) {
+        self.readiness.check(ctx, tools);
+        self.catalogs.retry();
+        let Some(index) = self.desk_of(id) else {
+            return;
+        };
+        let desk = &mut self.desks[index];
+        let kept = desk.session_mut(id).and_then(|session| session.kept.take());
+        let Some(session) = desk.session(id).filter(|session| !session.is_handing()) else {
+            return;
+        };
+        let form = match kept {
+            Some((mut form, _)) => {
+                form.reopen(opener);
+                form
+            }
+            None => Continuation::new(ctx, desk, session, opener),
+        };
+        self.dialog = Some(Dialog::Continue { id, form });
+    }
+
+    /// Muestra la ventana que quedó guardada, cuando no hay otra encima.
+    fn show_kept(&mut self) {
+        if self.dialog.is_some() {
+            return;
+        }
+        let mut sessions = self.desks.iter_mut().flat_map(|desk| &mut desk.sessions);
+        let found = sessions.find_map(|session| {
+            let (form, _) = session.kept.take_if(|(_, shows)| *shows)?;
+            Some((session.id, form))
+        });
+        if let Some((id, form)) = found {
+            self.dialog = Some(Dialog::Continue { id, form });
+        }
     }
 
     /// Si se ve el inicio de un workspace.
@@ -585,7 +648,8 @@ impl Workbench {
             | AgentAction::CheckGit => front().map(|root| (root.clone(), root)),
             AgentAction::Resume(id)
             | AgentAction::ResumeWith(id, _)
-            | AgentAction::StartOver(id) => agent(*id).map(|agent| place(agent.place())),
+            | AgentAction::StartOver(id)
+            | AgentAction::ContinueWith { id, .. } => agent(*id).map(|agent| place(agent.place())),
             AgentAction::Change(id, options) => agent(*id)
                 .filter(|agent| agent.current() != *options)
                 .map(|agent| place(agent.place())),
@@ -604,6 +668,7 @@ impl Workbench {
         };
         let wants_claude = match action {
             AgentAction::StartAgent { provider, .. } => *provider == Provider::Claude,
+            AgentAction::ContinueWith { form, .. } => form.provider() == Provider::Claude,
             AgentAction::Assistant => true,
             AgentAction::Resume(id)
             | AgentAction::ResumeWith(id, _)
@@ -630,6 +695,9 @@ impl Workbench {
             self.dialog = Some(Dialog::NeedsClaude { assistant });
             // Pudo instalarse desde la última vez: la ventana se cierra sola.
             self.readiness.check(ctx, &environment.tools);
+            if let AgentAction::ContinueWith { id, form } = action {
+                self.keep(id, form, true);
+            }
             return;
         }
         if let Some((root, cwd)) = self.opens(&action)
@@ -744,7 +812,7 @@ impl Workbench {
                 }
             }
             AgentAction::Change(id, options) => {
-                if let Some(agent) = self.agent_mut(id)
+                if let Some(agent) = self.taken_agent(id)
                     && agent.current() != options
                 {
                     agent.change(options);
@@ -753,22 +821,35 @@ impl Workbench {
             AgentAction::CancelChange(id) => {
                 self.agent_mut(id).map(AgentSession::cancel_change);
             }
-            AgentAction::AskRestart(id) => {
-                self.dialog = Some(Dialog::Restart { id, over: false });
+            AgentAction::AskRestart(id, opener) => {
+                let how = How::default();
+                self.dialog = Some(Dialog::Restart { id, how, opener });
+            }
+            AgentAction::AskContinue(id, opener) => self.ask_continue(ctx, tools, id, opener),
+            AgentAction::ContinueWith { id, form } => {
+                // La conversación que se deja queda guardada antes de cambiar.
+                self.note_conversations(conversations);
+                if let Some(session) = self.session(id) {
+                    session.hand_over(form);
+                }
             }
             AgentAction::Resume(id) => {
-                self.agent_mut(id).map(AgentSession::resume);
+                self.taken_agent(id).map(AgentSession::resume);
             }
             AgentAction::ResumeWith(id, prompt) => {
-                if let Some(agent) = self.agent_mut(id) {
+                if let Some(agent) = self.taken_agent(id) {
                     agent.resume_with(prompt);
                 }
             }
             AgentAction::StartOver(id) => {
-                self.agent_mut(id).map(AgentSession::start_over);
+                // Es otra conversación: el mensaje guardado era de la anterior.
+                if let Some(session) = self.session(id) {
+                    session.kept = None;
+                }
+                self.taken_agent(id).map(AgentSession::start_over);
             }
             AgentAction::Stop(id) => {
-                self.agent_mut(id).map(AgentSession::stop);
+                self.taken_agent(id).map(AgentSession::stop);
             }
             AgentAction::ForgetConversation(id) => conversations.forget(&id),
             // Solo pedía saber si el Git alcanza.
@@ -861,6 +942,7 @@ impl Workbench {
         self.error = None;
         self.checking.clear();
         self.seen = LastSeen::default();
+        self.limits = Limits::default();
     }
 
     /// Pone al día cada workspace. Responde si quizás falta un programa.
@@ -872,11 +954,20 @@ impl Workbench {
         for desk in &mut self.desks {
             tool_failed |= desk.poll(ctx, tools, &visible);
         }
+        self.note_limits();
         self.start_checks(ctx, tools);
         self.confirm_comments();
+        self.show_kept();
         let on_view = self.on_view();
         self.seen.note(&self.desks, on_view);
         tool_failed
+    }
+
+    fn note_limits(&mut self) {
+        let sessions = self.desks.iter_mut().flat_map(|desk| &mut desk.sessions);
+        for (provider, reached) in sessions.filter_map(Session::limit_news) {
+            self.limits.note(provider, reached, Instant::now());
+        }
     }
 
     /// Ocupa los lugares libres para verificar, por turnos entre los workspaces.
@@ -923,7 +1014,9 @@ impl Workbench {
         for desk in &mut self.desks {
             let (root, states) = (&desk.workspace.root, &desk.states);
             for session in &mut desk.sessions {
-                let Some(agent) = session.agent() else {
+                // El que se está abriendo todavía puede no quedar.
+                let agent = session.agent().filter(|_| !session.is_handing());
+                let Some(agent) = agent else {
                     continue;
                 };
                 let Some(id) = agent.id().filter(|_| agent.can_resume()) else {

@@ -21,7 +21,7 @@ use crate::features::publish::state::WorkspaceState;
 use crate::features::repo::detail::RepoView;
 use crate::features::specs::SpecsView;
 use crate::services::accepted_rules::AcceptedRules;
-use crate::services::agent::{Activity, Options, Place, Session as AgentSession, Start};
+use crate::services::agent::{Activity, Options, Place, Start};
 use crate::services::changes_reader::{Counter, Tally};
 use crate::services::guard::Guard;
 use crate::services::task::Task;
@@ -193,13 +193,13 @@ impl Desk {
         let mut undone = false;
         for session in &mut self.sessions {
             let was_running = session.terminal().is_running();
-            let was_reopening = session.agent().is_some_and(AgentSession::is_reopening);
+            let was_reopening = session.is_reopening();
             let before_change = session.poll(ctx, visible.contains(&session.id));
-            if let Some(agent) = session.agent() {
+            if session.agent().is_some() {
                 let (id, repo) = (session.id, session.repo.as_deref());
                 // Reabrirlo corta lo que hacía, aunque alcance a abrirse de una vez. Con un
                 // cambio de ajustes, antes se anota que había terminado.
-                let reopens = agent.is_reopening();
+                let reopens = session.is_reopening();
                 let was_cut = was_reopening || reopens || before_change.is_some();
                 let now = if reopens {
                     Activity::Cut

@@ -47,6 +47,7 @@ impl App {
             Action::CommentsLeaving(parcel) => self.bench.follow_comments(parcel),
             Action::PickRepos => self.pick_repos(ctx),
             Action::OpenSettings(opener) => self.open_settings(ctx, opener),
+            Action::FocusBack(button) => self.focus_back(ctx, button),
             Action::UpdateAgent(provider, opener) => {
                 self.open_settings(ctx, Some(opener));
                 if let Some(Overlay::Settings(settings)) = &mut self.overlay {

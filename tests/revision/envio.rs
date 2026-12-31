@@ -13,7 +13,7 @@ use repodeck::core::rules::{RuleSet, Rules};
 use repodeck::services::accepted_rules::AcceptedRules;
 use repodeck::services::notices::Click;
 
-use super::comun::agentes::{arguments, install};
+use super::comun::agentes::{arguments, install, opened};
 use super::comun::taller::Setup;
 use super::comun::{Saved, choose, click, expect, has, reach, start_agent, wait};
 use super::{click_part, comment, expect_gone, expect_part, is_focused, press, tab_to, write};
@@ -885,4 +885,30 @@ fn erasing_the_data_does_not_lose_comments_without_saying_it() {
     click(&mut shop.harness, "Cancelar");
     click_part(&mut shop.harness, "ws");
     expect(&mut shop.harness, "api/a.txt:1. cambia");
+}
+
+#[test]
+fn seguir_con_otro_agente_no_borra_ni_entrega_los_comentarios() {
+    let mut shop = shop();
+    install(&shop.setup);
+    let folder = shop.agent("Moneda", Some("api"));
+    shop.review();
+    shop.comment_api("cambia esto");
+    click_part(&mut shop.harness, "Moneda. Claude Code");
+    click(&mut shop.harness, "Reiniciar");
+    click(&mut shop.harness, "Con otro agente");
+    click(&mut shop.harness, "Continuar");
+    expect(&mut shop.harness, "Seguir con Codex");
+    let harness = &mut shop.harness;
+    assert!(wait(|| {
+        harness.step();
+        let button = harness.get_by_label("Seguir con Codex");
+        !button.accesskit_node().is_disabled()
+    }));
+    click(&mut shop.harness, "Seguir con Codex");
+    expect_part(&mut shop.harness, "Moneda. Codex, sin actividad");
+    let sent = opened(&mut shop.harness, &shop.setup, "codex", &folder);
+    assert!(!sent.join("\n").contains("cambia esto"), "{sent:?}");
+    click_part(&mut shop.harness, "Cambios. 2 archivos");
+    expect(&mut shop.harness, "api/a.txt:1. cambia esto");
 }

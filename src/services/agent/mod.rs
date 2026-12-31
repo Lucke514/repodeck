@@ -37,9 +37,9 @@ pub use options::{
 };
 
 /// Cuánto se espera a que cierre la sesión anterior antes de abrir la siguiente.
-const CLOSING: Duration = Duration::from_secs(5);
-/// Si termina antes de esto al abrirla con un pedido escrito, no aceptó la opción.
-const TOO_SOON: Duration = Duration::from_secs(5);
+pub const CLOSING: Duration = Duration::from_secs(5);
+/// Si termina antes de esto al abrirla con algo, no lo aceptó.
+pub const TOO_SOON: Duration = Duration::from_secs(5);
 const TITLE: usize = 60;
 
 /// Dónde trabaja: un repo del workspace `root`, o el workspace completo.
@@ -95,6 +95,10 @@ enum Notice {
     Conversation(Option<String>),
     /// El nombre que el programa le da a la conversación.
     Named(String),
+    /// Falló porque la cuenta llegó a su límite, con el mensaje del programa si lo trae.
+    Limit(Option<String>),
+    /// Falló por otra causa.
+    NoLimit,
 }
 
 pub struct Session {
@@ -115,6 +119,8 @@ pub struct Session {
     reopening: Option<Reopening>,
     facts: Facts,
     mode: Option<Mode>,
+    /// El último fallo fue por el límite de la cuenta, con su mensaje si vino con él.
+    limit: Option<Option<String>>,
     /// Quedó rigiendo algo distinto de lo pedido.
     unmet: bool,
     /// Ya tiene algo que retomar.
@@ -124,8 +130,10 @@ pub struct Session {
     draft: Option<String>,
     /// El pedido que recibió al abrirse, si su conversación no se lee.
     opening: Option<String>,
-    /// Ya trabajó en `opening`.
+    /// Alguna vez trabajó o terminó algo.
     has_begun: bool,
+    /// El mensaje con que siguió el trabajo de otro, para no tomar su comienzo como nombre.
+    echo: Option<String>,
     opened: Instant,
 }
 
@@ -189,12 +197,14 @@ impl Session {
             reopening: None,
             facts: Facts::default(),
             mode: None,
+            limit: None,
             unmet: false,
             talked,
             title,
             draft,
             opening,
             has_begun: false,
+            echo: None,
             opened: Instant::now(),
         })
     }
@@ -202,13 +212,27 @@ impl Session {
     /// Pone al día lo que informó el agente, y hace los cambios que esperaban. Si la reabre para
     /// aplicar uno, entrega lo que hacía justo antes: después ya no se puede saber.
     pub fn poll(&mut self, ctx: &Context) -> Option<Activity> {
+        let before = self.activity();
         let titles = self.terminal.poll();
+        // Solo al empezar: el aviso del límite puede llegar cuando todavía informa que trabaja.
+        if before != Activity::Working && self.activity() == Activity::Working {
+            self.limit = None;
+        }
+        // El de Codex se lee de la pantalla: vale mientras siga cortado, aunque salga de ella.
+        let state = self.terminal.report().map(|report| report.state);
+        if self.provider == Provider::Codex && state != Some(State::Error) {
+            self.limit = None;
+        }
         self.talked |= self.activity() == Activity::Working;
         self.has_begun |= matches!(self.activity(), Activity::Working | Activity::Done);
         let mut said = None;
         let notices = match &mut self.link {
             Link::Claude(link) => link.hear(&self.terminal),
-            Link::Codex(link) => link.hear(&titles),
+            Link::Codex(link) => {
+                let mut notices = link.hear(&titles);
+                notices.extend(codex::limit_notice(&self.terminal));
+                notices
+            }
             Link::Antigravity(link) => {
                 let (notices, facts) = link.hear(ctx, &self.terminal);
                 said = facts;
@@ -314,6 +338,11 @@ impl Session {
         self.opening().filter(|_| self.has_begun)
     }
 
+    /// Ya se puso a trabajar desde que se abrió.
+    pub fn has_started(&self) -> bool {
+        self.has_begun
+    }
+
     /// El pedido con que se abrió, todavía sin enviar.
     pub fn draft(&self) -> Option<&str> {
         self.draft.as_deref()
@@ -372,6 +401,7 @@ impl Session {
 
     /// Le envía un pedido, como si la persona lo escribiera en la terminal.
     pub fn say(&mut self, ctx: &Context, text: &str) {
+        self.limit = None;
         // Borra el pedido con que se abrió, si todavía está escrito.
         let written = self.draft.take().unwrap_or_default();
         // A Codex y Antigravity no se les escribe: `is_input_empty` nunca lo permite.
@@ -398,6 +428,7 @@ impl Session {
     fn hear(&mut self, notice: Notice) {
         match notice {
             Notice::Asked(prompt) => {
+                self.limit = None;
                 self.talked = true;
                 if self.title.is_empty()
                     && let Some(prompt) = prompt
@@ -420,8 +451,29 @@ impl Session {
                 }
                 self.id = id;
             }
-            Notice::Named(name) => self.title = name,
+            Notice::Named(name) => self.name(name),
+            Notice::Limit(message) => self.limit = Some(message),
+            Notice::NoLimit => self.limit = None,
         }
+    }
+
+    /// El nombre que informa el programa. El comienzo del mensaje que recibió no es un nombre.
+    fn name(&mut self, name: String) {
+        if !self.is_echo(&name) {
+            self.title = name;
+        }
+    }
+
+    fn is_echo(&self, name: &str) -> bool {
+        let Some(message) = &self.echo else {
+            return false;
+        };
+        let name = spaced(name);
+        let start = name
+            .trim_end_matches('…')
+            .trim_end_matches("...")
+            .trim_end();
+        !start.is_empty() && message.starts_with(start)
     }
 
     fn learn(&mut self, facts: Facts) {
@@ -438,7 +490,7 @@ impl Session {
             }
         }
         if let Some(name) = &facts.name {
-            self.title.clone_from(name);
+            self.name(name.clone());
         }
         if self.facts == Facts::default() {
             let other_model = match (&self.options.model, &facts.model) {
@@ -498,6 +550,18 @@ impl Session {
         last.map(str::to_owned)
     }
 
+    /// Lo que dijo el programa al llegar al límite de la cuenta, si es por eso que está cortado.
+    /// Vacío, si no dijo nada.
+    pub fn limit(&self) -> Option<String> {
+        if self.activity() != Activity::Cut {
+            return None;
+        }
+        let message = self.limit.as_ref()?.clone();
+        // El de Claude Code puede llegar sin texto: también lo informa a la terminal.
+        let reported = || self.terminal.report()?.message.clone();
+        Some(message.or_else(reported).unwrap_or_default())
+    }
+
     /// El agente ya no tiene esta conversación.
     pub fn is_forgotten(&self) -> bool {
         self.activity() == Activity::Cut
@@ -539,6 +603,7 @@ impl Session {
         };
         if self.facts.name.is_none()
             && let Some(title) = own_title
+            && !self.is_echo(title)
         {
             return title;
         }
@@ -602,10 +667,30 @@ impl Session {
         self.reopen(self.current(), Start::New(String::new()));
     }
 
-    pub fn stop(&mut self) {
+    pub fn stop(&mut self) -> Stopping {
         self.pending = None;
         self.reopening = None;
-        self.terminal.stop();
+        self.terminal.stop()
+    }
+
+    /// Abre otro agente en la misma carpeta, para que siga este trabajo con `message`. La
+    /// conversación conserva su nombre mientras el programa no le ponga otro.
+    pub fn hand_over(
+        &self,
+        ctx: &Context,
+        provider: Provider,
+        options: Options,
+        message: String,
+    ) -> Result<Self, String> {
+        let (tools, guard, place) = (&self.tools, &self.guard, self.place.clone());
+        let echo = spaced(&message);
+        let start = Start::New(message);
+        let mut next = Self::open(ctx, tools, guard, provider, place, options, start)?;
+        if !self.title().is_empty() {
+            next.title = self.title().to_owned();
+            next.echo = Some(echo);
+        }
+        Ok(next)
     }
 
     fn same(&self) -> Start {
@@ -619,7 +704,14 @@ impl Session {
         }
     }
 
+    /// El programa anterior sigue vivo después de `CLOSING`.
+    pub fn warn_still_closing(&mut self) {
+        self.warning = Some(t!("agent.still_closing").into_owned());
+    }
+
     fn reopen(&mut self, options: Options, start: Start) {
+        self.limit = None;
+        self.warning = None;
         self.options = options;
         // Antes de detenerlo: después ya no se puede saber.
         let before = self.activity();
@@ -636,8 +728,14 @@ impl Session {
         let Some(reopening) = &self.reopening else {
             return;
         };
-        if !reopening.stopping.is_done() && reopening.since.elapsed() < CLOSING {
-            ctx.request_repaint_after(Duration::from_millis(30));
+        if !reopening.stopping.is_done() {
+            // Nunca se abre con el anterior vivo. Queda cerrada, y reintentar vuelve a esperarlo.
+            if reopening.since.elapsed() < CLOSING {
+                ctx.request_repaint_after(Duration::from_millis(30));
+            } else {
+                self.reopening = None;
+                self.warn_still_closing();
+            }
             return;
         }
         let Some(Reopening { start, .. }) = self.reopening.take() else {
@@ -645,11 +743,22 @@ impl Session {
         };
         let (place, options) = (self.place.clone(), self.options.clone());
         let (tools, guard) = (&self.tools, &self.guard);
+        let is_same = matches!(start, Start::Resume { .. });
         match Self::open(ctx, tools, guard, self.provider, place, options, start) {
-            Ok(session) => *self = session,
+            Ok(mut session) => {
+                if is_same {
+                    session.echo = self.echo.take();
+                }
+                *self = session;
+            }
             Err(err) => self.warning = Some(err),
         }
     }
+}
+
+/// Con un solo espacio entre palabras.
+fn spaced(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// La primera línea de un pedido, para usarla de título.
@@ -672,8 +781,13 @@ mod tests {
 
     /// Una sesión sobre un shell de mentira, que no corre ningún agente y se queda esperando.
     fn session(dir: &std::path::Path) -> Session {
+        running(dir, Provider::Claude, "exec sleep 60")
+    }
+
+    /// Lo mismo, con un shell que hace lo que diga `script`.
+    fn running(dir: &std::path::Path, provider: Provider, script: &str) -> Session {
         let shell = dir.join("bash");
-        fs::write(&shell, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        fs::write(&shell, format!("#!/bin/sh\n{script}\n")).unwrap();
         fs::set_permissions(&shell, fs::Permissions::from_mode(0o755)).unwrap();
         let tools = Tools::new(shell.display().to_string(), CLOSING);
         let guard = Guard::new("/bin/true", dir, None);
@@ -684,16 +798,111 @@ mod tests {
         let start = Start::New("Moneda".into());
         let ctx = Context::default();
         let options = Options::default();
-        Session::open(
-            &ctx,
-            &tools,
-            &guard,
-            Provider::Claude,
-            place,
-            options,
-            start,
-        )
-        .unwrap()
+        Session::open(&ctx, &tools, &guard, provider, place, options, start).unwrap()
+    }
+
+    /// Un programa que informa un estado, y pasa al siguiente cada vez que se le escribe una línea.
+    fn informing(steps: &[(&str, &str)]) -> String {
+        let steps = steps.iter().map(|(screen, state)| {
+            format!(
+                "printf '\\033[2J\\033[H%s\\r\\n\\033]7501;{state}\\007' \"{screen}\"; read line"
+            )
+        });
+        let steps: Vec<_> = steps.collect();
+        format!("{}; exec sleep 60", steps.join("; "))
+    }
+
+    fn wait(session: &mut Session, until: impl Fn(&Session) -> bool) {
+        let ctx = Context::default();
+        let since = Instant::now();
+        while !until(session) {
+            assert!(since.elapsed() < Duration::from_secs(10), "no llegó");
+            std::thread::sleep(Duration::from_millis(10));
+            session.poll(&ctx);
+        }
+    }
+
+    fn next(session: &mut Session, activity: Activity) {
+        session.terminal.send(b"\r".to_vec());
+        wait(session, |session| session.activity() == activity);
+    }
+
+    #[test]
+    fn a_claude_limit_lasts_until_it_works_again() {
+        let dir = tempfile::tempdir().unwrap();
+        // «sin cupo»
+        let failed = "state=error:msg=c2luIGN1cG8=";
+        let script = informing(&[
+            ("", "state=working"),
+            ("", failed),
+            ("", "state=working"),
+            ("", failed),
+        ]);
+        let mut session = running(dir.path(), Provider::Claude, &script);
+        wait(&mut session, |it| it.activity() == Activity::Working);
+        // El aviso llega antes que el estado, y trae el mensaje o no.
+        session.hear(Notice::Limit(None));
+        assert_eq!(session.limit(), None);
+        next(&mut session, Activity::Cut);
+        assert_eq!(session.limit().as_deref(), Some("sin cupo"));
+        session.hear(Notice::Limit(Some("vuelve a las 9".into())));
+        assert_eq!(session.limit().as_deref(), Some("vuelve a las 9"));
+
+        // Volvió a trabajar y se cortó por otra causa, sin más avisos.
+        next(&mut session, Activity::Working);
+        next(&mut session, Activity::Cut);
+        assert_eq!(session.limit(), None);
+    }
+
+    #[test]
+    fn sending_a_request_or_failing_otherwise_forgets_the_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = informing(&[("", "state=error")]);
+        let mut session = running(dir.path(), Provider::Claude, &script);
+        wait(&mut session, |it| it.activity() == Activity::Cut);
+        let reached = || Notice::Limit(Some("sin cupo".into()));
+        let ctx = Context::default();
+        for forget in [
+            |it: &mut Session, _: &Context| it.hear(Notice::Asked(None)),
+            |it: &mut Session, _: &Context| it.hear(Notice::NoLimit),
+            |it: &mut Session, ctx: &Context| it.say(ctx, "sigue"),
+            |it: &mut Session, _: &Context| it.resume(),
+        ] {
+            session.hear(reached());
+            forget(&mut session, &ctx);
+            assert_eq!(session.limit, None);
+        }
+    }
+
+    #[test]
+    fn a_codex_limit_needs_the_error_and_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let said = "■ You’ve hit your usage limit. Try again at 9:18 PM.";
+        let script = informing(&[
+            (said, "state=working"),
+            (said, "state=error"),
+            ("", "state=error:x=1"),
+            (said, "state=working"),
+            ("stream disconnected", "state=error"),
+        ]);
+        let mut session = running(dir.path(), Provider::Codex, &script);
+        wait(&mut session, |it| it.activity() == Activity::Working);
+        assert_eq!(session.limit(), None);
+        next(&mut session, Activity::Cut);
+        wait(&mut session, |it| it.limit().is_some());
+        // La marca no es parte del aviso.
+        let said = said.trim_start_matches("■ ");
+        assert_eq!(session.limit().as_deref(), Some(said));
+        // El texto sale de la pantalla y sigue cortado: el límite no se olvida.
+        session.terminal.send(b"\r".to_vec());
+        wait(&mut session, |it| {
+            !it.terminal.text().contains("usage limit")
+        });
+        assert_eq!(session.limit().as_deref(), Some(said));
+        next(&mut session, Activity::Working);
+        assert_eq!(session.limit(), None);
+        next(&mut session, Activity::Cut);
+        assert_eq!(session.limit(), None);
     }
 
     fn informed(id: &str) -> Facts {

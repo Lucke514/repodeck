@@ -199,9 +199,35 @@ fn one_cut_with_a_change_of_settings_pending_is_said_to_be_cut() {
     change_model(&mut harness);
     setup.order("api", "falla se rompió");
     setup.arguments(&mut harness, "api", 2);
+    // Un corte se dice recién cuando se sabe que no fue por el límite.
+    thread::sleep(Duration::from_millis(1100));
     harness.run_steps(6);
     let shown = setup.computer.notices.shown();
     assert_eq!(said(&shown), [("Moneda", "Se cortó, api en ws")]);
+}
+
+#[test]
+fn an_agent_at_its_limit_is_said_once_and_not_as_cut() {
+    let setup = Setup::new();
+    let mut harness = away(&setup);
+    setup.order("api", "trabaja");
+    expect(&mut harness, "Moneda. Claude Code, trabajando, api");
+    // Claude Code avisa el motivo después de quedar cortado.
+    setup.order("api", "falla c2luIGN1cG8=");
+    expect(&mut harness, "Moneda. Claude Code, se cortó, api");
+    let event = serde_json::json!({"hook_event_name": "StopFailure", "error": "rate_limit"});
+    setup.order("api", &format!("avisa {event}"));
+    up(
+        &mut harness,
+        &setup,
+        &["Claude Code llegó a su límite, en api"],
+    );
+    thread::sleep(Duration::from_millis(1100));
+    harness.run_steps(6);
+    assert_eq!(
+        said(&setup.computer.notices.shown()),
+        [("Moneda", "Claude Code llegó a su límite, en api")]
+    );
 }
 
 #[test]

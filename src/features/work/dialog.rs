@@ -1,10 +1,11 @@
 //! Las ventanas de la pantalla de trabajo, encima de ella. Hay una a la vez.
 
-use eframe::egui::{Context, OpenUrl};
+use eframe::egui::{Context, Id, OpenUrl};
 use rust_i18n::t;
 
 use super::broken_commits::Undo;
-use super::closing::{self, Restart};
+use super::closing::{self, How, Restart};
+use super::continue_with::{self, Continuation};
 use super::git_gate::{self, Gate};
 use super::new_agent::{self, Agents, Form};
 use super::profile_card::Card;
@@ -28,7 +29,13 @@ pub enum Dialog {
     },
     Restart {
         id: u64,
-        over: bool,
+        how: How,
+        /// El botón que la pidió.
+        opener: Option<Id>,
+    },
+    Continue {
+        id: u64,
+        form: Box<Continuation>,
     },
     Closing {
         target: Closing,
@@ -71,6 +78,7 @@ pub fn show(
 ) -> Option<Closing> {
     let mut dialog = bench.dialog.take()?;
     let mut confirmed = None;
+    let (mut goes_on, mut goes_to_terminal) = (false, false);
     let keep = match &mut dialog {
         Dialog::New(form) => {
             let desk = bench.front().and_then(|front| bench.desks.get(front));
@@ -105,10 +113,14 @@ pub fn show(
                 None => true,
             }
         }
-        Dialog::Restart { id, over } => {
+        Dialog::Restart { id, how, opener } => {
             let id = *id;
             let session = bench.session(id)?;
-            match closing::restart(ctx, session, over) {
+            match closing::restart(ctx, session, how) {
+                Some(Restart::Other) => {
+                    let ask = AgentAction::AskContinue(id, *opener);
+                    actions.push(Action::Agent(ask));
+                }
                 Some(Restart::Resume) => actions.push(Action::Agent(AgentAction::Resume(id))),
                 Some(Restart::StartOver) => actions.push(Action::Agent(AgentAction::StartOver(id))),
                 Some(Restart::Cancel) => {}
@@ -118,6 +130,16 @@ pub fn show(
                 }
             }
             false
+        }
+        Dialog::Continue { id, form } => {
+            match continue_with::show(ctx, bench, tools, conversations, (*id, form), actions)? {
+                continue_with::Answer::Keep => true,
+                continue_with::Answer::Cancel => false,
+                continue_with::Answer::Continue => {
+                    goes_on = true;
+                    false
+                }
+            }
         }
         Dialog::SignIn(signin) => {
             let modal = style::modal(ctx, "conectar", 520.0, |ui| signin.show(ui, tools));
@@ -137,6 +159,7 @@ pub fn show(
                 bench.show_root(&gate.root);
                 let cwd = gate.cwd.clone();
                 actions.push(Action::Agent(AgentAction::UpdateShell(cwd)));
+                goes_to_terminal = true;
                 false
             }
             None => true,
@@ -183,8 +206,21 @@ pub fn show(
             answer.is_none()
         }
     };
-    if keep {
-        bench.dialog = Some(dialog);
+    match dialog {
+        dialog if keep => bench.dialog = Some(dialog),
+        Dialog::Continue { id, form } if goes_on => {
+            actions.push(Action::Agent(AgentAction::ContinueWith { id, form }));
+        }
+        // El mensaje no se pierde por cancelar el segundo intento.
+        Dialog::Continue { id, form } if form.has_failed() => bench.keep(id, form, false),
+        // Sin el Git que hace falta, la ventana vuelve con su mensaje. Con la terminal a la vista,
+        // espera a que la pidan.
+        Dialog::Git(gate) => {
+            if let AgentAction::ContinueWith { id, form } = gate.wanted {
+                bench.keep(id, form, !goes_to_terminal);
+            }
+        }
+        _ => {}
     }
     confirmed
 }

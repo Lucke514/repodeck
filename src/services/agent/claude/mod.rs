@@ -13,6 +13,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use eframe::egui::Context;
+use serde_json::Value;
 
 use crate::core::claude_settings;
 use crate::core::theme;
@@ -28,7 +29,12 @@ pub use dialogue::Dialogue;
 pub use screen::{Typed, input};
 
 /// Los pasos de los que Claude Code avisa.
-const EVENTS: [&str; 3] = ["UserPromptSubmit", "Stop", "PermissionRequest"];
+const EVENTS: [&str; 4] = [
+    "UserPromptSubmit",
+    "Stop",
+    "StopFailure",
+    "PermissionRequest",
+];
 /// Cada cuánto se mira si la línea de estado trajo algo nuevo.
 const LOOK_EVERY: Duration = Duration::from_millis(300);
 
@@ -148,7 +154,17 @@ fn notices(event: &Event) -> impl Iterator<Item = Notice> {
     let asked = is_prompt.then(|| Notice::Asked(event.data["prompt"].as_str().map(str::to_owned)));
     let mode = event.data["permission_mode"].as_str();
     let mode = mode.map(|code| Notice::Mode(options::mode_from_code(code)));
-    asked.into_iter().chain(mode)
+    let failure = (event.name == "StopFailure").then(|| failure(&event.data));
+    asked.into_iter().chain(mode).chain(failure)
+}
+
+/// Por qué falló un turno: un límite de la cuenta, con el texto si lo trae, u otra causa.
+fn failure(data: &Value) -> Notice {
+    if !matches!(data["error"].as_str(), Some("rate_limit" | "billing_error")) {
+        return Notice::NoLimit;
+    }
+    let text = data["last_assistant_message"].as_str().map(str::trim);
+    Notice::Limit(text.filter(|text| !text.is_empty()).map(str::to_owned))
 }
 
 /// Claude Code avisa en la terminal que ya no tiene la conversación que se le pidió retomar.
@@ -185,6 +201,8 @@ fn new_id() -> io::Result<String> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -200,6 +218,37 @@ mod tests {
             Some("Moneda en los pedidos")
         );
         assert_eq!(own_title("✳ "), None);
+    }
+
+    /// Lo que se entiende del límite en un aviso.
+    fn limit(name: &str, data: Value) -> Option<Option<Option<String>>> {
+        let event = Event {
+            name: name.into(),
+            data,
+            reply: None,
+        };
+        notices(&event).find_map(|notice| match notice {
+            Notice::Limit(text) => Some(Some(text)),
+            Notice::NoLimit => Some(None),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn only_an_account_limit_is_a_limit() {
+        let text = "API Error: Request rejected (429) · sin cupo";
+        let failed = |error: &str| json!({"error": error, "last_assistant_message": text});
+        for error in ["rate_limit", "billing_error"] {
+            let said = limit("StopFailure", failed(error));
+            assert_eq!(said, Some(Some(Some(text.to_owned()))), "{error}");
+        }
+        for error in ["server_error", "authentication_failed", "unknown"] {
+            assert_eq!(limit("StopFailure", failed(error)), Some(None), "{error}");
+        }
+        let bare = json!({"error": "rate_limit"});
+        assert_eq!(limit("StopFailure", bare), Some(Some(None)));
+        assert_eq!(limit("Stop", failed("rate_limit")), None);
+        assert!(EVENTS.contains(&"StopFailure"));
     }
 
     #[test]

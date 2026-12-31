@@ -153,7 +153,7 @@ fn codex_abre_con_el_pedido_en_la_carpeta_elegida() {
     codex.until(&mut session, |session| session.id().is_some());
     // Los dos títulos llegaron juntos: se aprendió el identificador y el nombre.
     codex.until(&mut session, |session| {
-        session.title() == "agrega el campo moneda | ..."
+        session.title() == "agrega el campo moneda"
     });
     assert_eq!(session.id().map(str::len), Some(36));
     assert!(!session.has_conversation());

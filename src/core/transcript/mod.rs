@@ -10,6 +10,10 @@ pub enum Block {
     Prompt(String),
     /// Lo que dice el agente, en Markdown.
     Text(String),
+    /// Un comando que resolvió el programa, sin pedirle nada al agente. Se ve como un pedido.
+    LocalCommand(String),
+    /// Lo que respondió el programa a uno. Se ve como lo que dice el agente.
+    LocalOutput(String),
     Tool(Tool),
     /// La persona lo interrumpió.
     Interrupted,
