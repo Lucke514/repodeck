@@ -84,7 +84,7 @@ Ninguna.
 
 Parte cuando el usuario apruebe esta spec y las pantallas.
 
-**Gates**: los de `specs/in-progress/codex-antigravity/plan.md` (formato, Clippy, tipos y pruebas). Baseline 2026-12-29 en `97f4f54`: formato, Clippy y pruebas en verde.
+**Gates**: los de `specs/in-progress/codex-antigravity/plan.md` (formato, Clippy, tipos y pruebas). Baseline 2026-12-29 en `b39be9f`: formato, Clippy y pruebas en verde.
 
 **Measurements**: — none
 

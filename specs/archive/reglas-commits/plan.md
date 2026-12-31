@@ -33,7 +33,7 @@ Las variables van siempre, haya reglas o no: así, activarlas rige también en l
 | Types | `cargo check --locked --workspace` | `here` | 0 errores |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `main` @ `6e22835` — rama propia de la función, `feat/reglas-commits`.
+**Base**: `main` @ `ce61228` — rama propia de la función, `feat/reglas-commits`.
 
 **Integration**: un PR a `main`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA.
 

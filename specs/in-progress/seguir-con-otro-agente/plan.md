@@ -31,7 +31,7 @@ Pasar un trabajo es abrir un agente nuevo con un mensaje que RepoDeck arma y la 
 | Format | `cargo fmt --check` | `here` | sin cambios, 2026-12-30 |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `9f663f9`, que reúne `feat/actualizar-agentes` y `main` del 2026-12-30
+**Base**: `c6ea038`, que reúne `feat/actualizar-agentes` y `main` del 2026-12-30
 
 **Integration**: un PR a `main`, después del 16 y el 21, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Se abre cuando esos dos estén en `main`, para gastar una sola corrida. Commits de 20 archivos como máximo y sin coautoría de IA.
 

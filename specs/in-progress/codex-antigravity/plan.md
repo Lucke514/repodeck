@@ -35,7 +35,7 @@ La recomendación se calcula con la lista de conversaciones que la app ya guarda
 | Types | `cargo check --locked --workspace` | `here` | en verde, 2026-12-28 |
 | Pruebas en macOS y Linux | «Revisión», en el PR | `pipeline-only` | — |
 
-**Base**: `feat/verificaciones-agente` @ `b675a4b` — rama propia `feat/codex-antigravity`, que suma los cambios de esa rama a medida que avanza.
+**Base**: `feat/verificaciones-agente` @ `7fe4f51` — rama propia `feat/codex-antigravity`, que suma los cambios de esa rama a medida que avanza.
 
 **Integration**: un PR a `main`, después del de `feat/verificaciones-agente`, que fusiona el usuario; pide que «Revisión» pase en Linux y macOS. Los commits llevan 20 archivos como máximo y no llevan coautoría de IA. Un solo PR, para que no se publique una versión que ofrezca un agente a medias.
 

@@ -146,7 +146,7 @@
 
 ### Verification report — reglas-commits — 2026-12-28 — pass 1
 
-Change set: `8dc9e24`
+Change set: `1cbbfea`
 Converged: yes
 
 Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Todas pasaron en la corrida de la línea `Gates`.
@@ -180,7 +180,7 @@ Las pruebas están en `tests/reglas.rs`, `tests/panel.rs` y `tests/work.rs`. Tod
 | E12 | met | `tiempo_que_suman_las_reglas_a_un_commit`: 4,5 ms con Git solo y 24,8 ms con las reglas, 20,3 ms más |
 
 Coverage: UI (R2, R10–R13), CLI (R5–R8), configuración (R1, E8) · sensitive ground: none touched · keyboard R2 · focus R11 · contrast R2 · error announcement E8
-Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: «Revisión» ✅ en Linux y macOS (run 52324498949 en `8dc9e24`): 480 pasan, 0 fallan en cada uno
+Gates: tests 480 pasan, 0 fallan, 77 ignoradas (baseline 324, 0, 71) · capturas 69 pasan · Claude Code real 5 pasan · lint 0 avisos · format 0 · types 0 errores · Pipeline: «Revisión» ✅ en Linux y macOS (run 52324498949 en `1cbbfea`): 480 pasan, 0 fallan en cada uno
 Attribution: no failure required attribution
 Tests removed: none — la captura `attribution_and_unsaved_changes` pasó a `rules_off_and_unsaved_changes`, con la sección que R2 reemplaza
 Clean-code sweep: 0 hits
@@ -188,7 +188,7 @@ Shortcuts declared: none
 Dead-code sweep: 0 hits (todo lo `pub` nuevo de `src/` y las claves nuevas de `locales/` tienen quien los use) · Reuses y Duplicates del plan sin copias nuevas
 Excluded from inventory: none
 Docs: `docs/reglas-commits.md` ✅ · README y CHANGELOG ✅ · ejemplos corridos ✅
-Integration: merged (PR 12 y PR 13, `2953628`)
+Integration: merged (PR 12 y PR 13, `e6f7e16`)
 Data & delivery: none
 Success criteria: SC1 pending rollout check · SC2 pending, lo corre el usuario con su sesión de Claude Code
 Superseded: none
