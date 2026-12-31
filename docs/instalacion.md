@@ -23,8 +23,6 @@ Estos pasos son para la app publicada. Para compilarla desde el código, mira [D
 | [Codex](https://learn.chatgpt.com/docs/codex/cli) | `codex` | 0.180.0 |
 | [Antigravity](https://antigravity.google/docs/install/) | `agy` | 1.6.4 |
 
-> **La versión 0.1.0 necesita Claude Code en particular.** Codex y Antigravity todavía no se han publicado.
-
 ## Comprobar que están en el PATH
 
 RepoDeck busca los programas en el PATH de tu shell. Abre una terminal nueva y corre:

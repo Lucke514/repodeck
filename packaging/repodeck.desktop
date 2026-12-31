@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=RepoDeck
-Comment=Claude Code sobre varios repositorios a la vez
-Comment[en]=Claude Code across several repositories at once
+Comment=Claude Code, Codex y Antigravity sobre varios repositorios a la vez
+Comment[en]=Claude Code, Codex and Antigravity across several repositories at once
 Exec=repodeck
 Icon=repodeck
 StartupWMClass=repodeck

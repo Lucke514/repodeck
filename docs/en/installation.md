@@ -23,8 +23,6 @@ These steps are for the published app. To build it from source, see [Development
 | [Codex](https://learn.chatgpt.com/docs/codex/cli) | `codex` | 0.180.0 |
 | [Antigravity](https://antigravity.google/docs/install/) | `agy` | 1.6.4 |
 
-> **Version 0.1.0 needs Claude Code specifically.** Codex and Antigravity support hasn't been released yet.
-
 ## Check that they're on your PATH
 
 RepoDeck looks for these programs on your shell's PATH. Open a new terminal and run:

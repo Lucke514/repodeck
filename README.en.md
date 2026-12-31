@@ -10,9 +10,8 @@ A desktop app for working with Claude Code, Codex or Antigravity across several 
 
 </div>
 
-> **In beta.** This page describes `main`. The published release, 0.1.0, doesn't have everything yet and only opens
-> Claude Code. What it's missing, such as Codex and Antigravity, is listed under «Sin publicar» (unreleased) in
-> [CHANGELOG.md](CHANGELOG.md) (in Spanish).
+> **In beta.** This page describes `main`, which can be ahead of the latest published release. What each release brings
+> is listed in [CHANGELOG.md](CHANGELOG.md), in Spanish.
 
 ## What it is
 
