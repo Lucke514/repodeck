@@ -132,9 +132,17 @@ impl Transcript {
             let command = format!("{name} {arguments}");
             self.blocks.push(Block::Prompt(command.trim().to_owned()));
         } else if let Some(output) = between(text, "local-command-stdout") {
+            // Solo tiene salida propia el que no pasó por el agente.
+            if let Some(Block::Prompt(command)) = self.blocks.last_mut()
+                && command.starts_with('/')
+            {
+                let command = std::mem::take(command);
+                self.blocks.pop();
+                self.blocks.push(Block::LocalCommand(command));
+            }
             let output = plain(output);
             if !output.is_empty() {
-                self.blocks.push(Block::Text(output));
+                self.blocks.push(Block::LocalOutput(output));
             }
         } else if text.starts_with("[Request interrupted by user") {
             self.blocks.push(Block::Interrupted);
@@ -423,6 +431,23 @@ mod tests {
             Block::Prompt("/clear".into()),
             Block::Prompt("y los tests".into()),
             Block::Error("Sin conexión".into()),
+        ];
+        assert_eq!(blocks, expected);
+    }
+
+    #[test]
+    fn a_command_with_its_own_output_did_not_reach_the_agent() {
+        let user = |content: &str| json!({"type": "user", "message": {"content": content}});
+        let blocks = read(&[
+            user("<command-name>/usage</command-name>\n<command-args></command-args>"),
+            user("<local-command-stdout>80% usado</local-command-stdout>"),
+            // Una skill no tiene salida propia: es un pedido.
+            user("<command-name>/spec</command-name>\n<command-args>pagos</command-args>"),
+        ]);
+        let expected = [
+            Block::LocalCommand("/usage".into()),
+            Block::LocalOutput("80% usado".into()),
+            Block::Prompt("/spec pagos".into()),
         ];
         assert_eq!(blocks, expected);
     }

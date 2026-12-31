@@ -103,6 +103,10 @@ A Codex, las variables de las reglas se le definen además con `-c shell_environ
 | Las conversaciones guardadas | `services/storage/conversations.rs` |
 | La sección «Agentes» de Ajustes | `features/settings/agents.rs` |
 | Actualizar un agente | `features/settings/agent_update.rs` |
+| El mensaje para seguir con otro agente | `core/handoff.rs` |
+| La ventana «Seguir con otro agente» | `features/work/continue_with.rs` |
+| Detener uno, abrir el otro y volver atrás | `features/work/session.rs` |
+| Los que llegaron a su límite | `features/work/limits.rs` y `Session::limit()` |
 
 ## Dónde va un agente nuevo
 
@@ -117,6 +121,7 @@ A Codex, las variables de las reglas se le definen además con `-c shell_environ
    Si falta, nada avisa al compilar.
 7. Su programa, en `services/tools.rs`: cómo se comprueba, dónde se instala y si entra en `Tool::ALL`.
 8. Sus firmas de commit, en `core/rules/signature.rs`.
+9. Cómo avisa que llegó a su límite, en `services/agent/<agente>/`. Sin eso, su corte dice «Se cortó».
 
 ## Dónde va una pantalla nueva
 

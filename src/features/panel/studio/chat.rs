@@ -136,8 +136,8 @@ impl Talk {
         let blocks = self.dialogue.blocks();
         for (index, block) in blocks.iter().enumerate() {
             ui.push_id(index, |ui| match block {
-                Block::Prompt(text) => mine(ui, text),
-                Block::Text(text) => theirs(ui, text),
+                Block::Prompt(text) | Block::LocalCommand(text) => mine(ui, text),
+                Block::Text(text) | Block::LocalOutput(text) => theirs(ui, text),
                 Block::Interrupted => {
                     ui.label(t!("chat.interrupted"));
                 }
@@ -176,7 +176,7 @@ impl Talk {
     fn last_prompt(&self) -> String {
         let mut blocks = self.dialogue.blocks().iter().rev();
         let last = blocks.find_map(|block| match block {
-            Block::Prompt(text) => Some(text.clone()),
+            Block::Prompt(text) | Block::LocalCommand(text) => Some(text.clone()),
             _ => None,
         });
         last.unwrap_or_else(|| self.prompt.clone())

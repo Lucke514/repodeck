@@ -150,8 +150,9 @@ fn buttons(ui: &mut Ui, session: &Session, look: &Look<'_>, actions: &mut Vec<Ac
     if !look.is_half && style::secondary(ui, t!("agent.stop")).clicked() {
         actions.push(Action::Agent(AgentAction::Stop(id)));
     }
-    if style::secondary(ui, t!("agent.restart")).clicked() {
-        actions.push(Action::Agent(AgentAction::AskRestart(id)));
+    let restart = style::secondary(ui, t!("agent.restart"));
+    if restart.clicked() {
+        actions.push(Action::Agent(AgentAction::AskRestart(id, Some(restart.id))));
     }
     pair(ui, look.others, actions);
 }
@@ -378,11 +379,14 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         return;
     };
     let activity = session.activity();
-    if agent.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
+    if session.is_reopening() || !matches!(activity, Activity::Cut | Activity::Closed) {
         return;
     }
     let forgotten = agent.is_forgotten();
+    let limit = agent.limit();
+    let is_limited = limit.is_some();
     let title = match activity {
+        _ if is_limited => t!("agent.was_limited", agent = agent.provider().name()),
         Activity::Cut => t!("agent.was_cut"),
         _ => t!("agent.was_closed"),
     };
@@ -394,9 +398,13 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         }
         text
     } else {
-        let reason = (activity == Activity::Cut)
-            .then(|| agent.reason())
-            .flatten();
+        let reason = limit
+            .or_else(|| {
+                (activity == Activity::Cut)
+                    .then(|| agent.reason())
+                    .flatten()
+            })
+            .filter(|text| !text.is_empty());
         let saved = agent
             .can_resume()
             .then(|| t!("agent.is_saved").into_owned());
@@ -415,13 +423,26 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
         let id = session.id;
         let can_resume = agent.can_resume() && !forgotten;
         let forgettable = agent.id().filter(|_| forgotten);
-        let start_over = match forgotten {
+        let resume = match is_limited {
+            true => t!("continue.retry"),
+            false => t!("agent.resume"),
+        };
+        // En su límite, empezar de cero solo si no hay nada que reintentar.
+        let start_over = (!is_limited || !can_resume).then(|| match forgotten {
             true => t!("agent.start_new"),
             false => t!("agent.start_over"),
+        });
+        // Para el límite que no se reconoce, cuando ya no se puede pulsar «Reiniciar».
+        let other = match activity {
+            _ if is_limited => Some(t!("continue.title")),
+            Activity::Cut => Some(t!("restart.other")),
+            // El otro no se pudo abrir: su mensaje sigue guardado.
+            _ => session.kept.as_ref().map(|_| t!("restart.other")),
         };
         let names = [
-            can_resume.then(|| t!("agent.resume")),
-            Some(start_over.clone()),
+            can_resume.then(|| resume.clone()),
+            start_over.clone(),
+            other.clone(),
             forgettable.map(|_| t!("agent.forget")),
             Some(t!("work.close")),
         ];
@@ -449,11 +470,31 @@ fn ended(ui: &mut Ui, session: &Session, actions: &mut Vec<Action>) {
                 )));
                 actions.push(Action::Nav(NavAction::Close(Closing::Session(id))));
             }
-            if style::secondary(ui, start_over.clone()).clicked() {
+            if let Some(text) = start_over
+                && style::secondary(ui, text).clicked()
+            {
                 actions.push(Action::Agent(AgentAction::StartOver(id)));
             }
-            if can_resume && style::primary(ui, true, t!("agent.resume")).clicked() {
-                actions.push(Action::Agent(AgentAction::Resume(id)));
+            let mut asked = None;
+            // En su límite, seguir con otro es lo principal y va al final.
+            if !is_limited && let Some(text) = other.clone() {
+                asked = Some(style::secondary(ui, text));
+            }
+            if can_resume {
+                let button = match is_limited {
+                    true => style::secondary(ui, resume),
+                    false => style::primary(ui, true, resume),
+                };
+                if button.clicked() {
+                    actions.push(Action::Agent(AgentAction::Resume(id)));
+                }
+            }
+            if is_limited && let Some(text) = other {
+                asked = Some(style::primary(ui, true, text));
+            }
+            if let Some(button) = asked.filter(egui::Response::clicked) {
+                let ask = AgentAction::AskContinue(id, Some(button.id));
+                actions.push(Action::Agent(ask));
             }
         });
     });

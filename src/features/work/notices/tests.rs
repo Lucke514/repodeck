@@ -19,6 +19,7 @@ fn agent(id: u64, activity: Activity) -> Observed {
         informs: true,
         reopening: None,
         checks: Checks::Nothing,
+        is_limited: false,
     }
 }
 
@@ -113,10 +114,11 @@ fn nothing_is_announced_while_the_app_has_the_keyboard() {
     assert!(clock.one(9300, Activity::Working).is_empty());
     clock.focused = true;
     assert!(clock.one(9400, Activity::Cut).is_empty());
+    assert!(clock.one(10_400, Activity::Cut).is_empty());
 }
 
 #[test]
-fn finishing_and_being_cut_are_announced_at_once() {
+fn finishing_is_announced_at_once_and_a_cut_after_a_second() {
     let mut clock = Clock::new();
     clock.one(0, Activity::Working);
     assert_eq!(clock.one(10, Activity::Done), show(News::Done));
@@ -124,7 +126,39 @@ fn finishing_and_being_cut_are_announced_at_once() {
     // Sin actividad sigue terminado: su aviso queda.
     assert!(clock.one(30, Activity::Idle).is_empty());
     assert_eq!(clock.one(40, Activity::Working), WITHDRAW);
-    assert_eq!(clock.one(50, Activity::Cut), show(News::Cut));
+    assert!(clock.one(50, Activity::Cut).is_empty());
+    assert_eq!(clock.one(1050, Activity::Cut), show(News::Cut));
+}
+
+#[test]
+fn a_cut_waits_a_moment_to_know_if_it_was_the_limit_and_says_it_once() {
+    let limited = || {
+        let mut limited = agent(1, Activity::Cut);
+        limited.is_limited = true;
+        limited
+    };
+    // Ya se sabe: se dice al momento.
+    let mut clock = Clock::new();
+    clock.one(0, Activity::Working);
+    assert_eq!(clock.at(10, &[limited()]), show(News::Limit));
+    assert!(clock.at(5000, &[limited()]).is_empty());
+    // Se sabe un poco después.
+    let mut clock = Clock::new();
+    clock.one(0, Activity::Working);
+    assert!(clock.one(10, Activity::Cut).is_empty());
+    assert_eq!(clock.at(500, &[limited()]), show(News::Limit));
+    assert!(clock.at(5000, &[limited()]).is_empty());
+    // Si vuelve a trabajar antes, no se dice que se cortó.
+    let mut clock = Clock::new();
+    clock.one(0, Activity::Cut);
+    assert!(clock.one(500, Activity::Working).is_empty());
+    assert!(clock.one(5000, Activity::Working).is_empty());
+    // Si se reabre antes por un cambio de ajustes, el corte se dice igual.
+    let mut clock = Clock::new();
+    clock.one(0, Activity::Working);
+    assert!(clock.one(10, Activity::Cut).is_empty());
+    assert!(clock.one(500, Activity::Idle).is_empty());
+    assert_eq!(clock.one(1100, Activity::Idle), show(News::Cut));
 }
 
 #[test]
@@ -227,6 +261,7 @@ fn each_kind_can_be_turned_off() {
             (3000, Activity::Done),
             (4000, Activity::Working),
             (5000, Activity::Cut),
+            (6000, Activity::Cut),
         ] {
             for order in clock.one(millis, activity) {
                 if let Order::Show(_, news) = order {

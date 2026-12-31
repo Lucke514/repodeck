@@ -14,6 +14,8 @@ use crate::services::terminal::Need;
 
 /// Cuánto tiene que llevar esperando un agente para avisar.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// Cuánto se espera a saber si un corte fue por el límite: Claude Code lo avisa aparte.
+const GRACE: Duration = Duration::from_secs(1);
 
 /// Qué se sabe de las verificaciones de un turno que terminó.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,8 @@ pub struct Observed {
     /// Si se está cerrando para volver a abrirse, lo que hacía antes.
     pub reopening: Option<Activity>,
     pub checks: Checks,
+    /// Está cortado porque llegó a su límite.
+    pub is_limited: bool,
 }
 
 /// Lo que la persona quiere que se le avise.
@@ -54,6 +58,8 @@ pub enum News {
     Verified,
     Failed(String),
     Cut,
+    /// Llegó a su límite.
+    Limit,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,7 +81,9 @@ enum Pending {
         decided: Option<Need>,
     },
     Done,
-    Cut,
+    Cut {
+        since: Instant,
+    },
 }
 
 /// El aviso que está a la vista.
@@ -126,7 +134,7 @@ impl Track {
                 self.up == Some(Up::Waiting)
             }
             Activity::Cut => {
-                self.pending = Pending::Cut;
+                self.pending = Pending::Cut { since: now };
                 false
             }
             // Terminado y sin actividad sigue terminado.
@@ -140,7 +148,7 @@ impl Track {
     }
 
     /// Lo que ya toca avisar, una sola vez.
-    fn due(&mut self, now: Instant, checks: &Checks) -> Option<News> {
+    fn due(&mut self, now: Instant, agent: &Observed) -> Option<News> {
         let news = match (&mut self.pending, self.activity) {
             (Pending::Waiting { since, decided }, Activity::Waiting(need)) => {
                 if *decided == Some(need) || now.duration_since(*since) < PATIENCE {
@@ -149,13 +157,18 @@ impl Track {
                 *decided = Some(need);
                 return Some(News::Waiting(need));
             }
-            (Pending::Done, _) => match checks {
+            (Pending::Done, _) => match &agent.checks {
                 Checks::Running => return None,
                 Checks::Nothing => News::Done,
                 Checks::Passed => News::Verified,
                 Checks::Failed(check) => News::Failed(check.clone()),
             },
-            (Pending::Cut, _) => News::Cut,
+            // Aunque ya se haya vuelto a abrir: un cambio de ajustes lo reabre apenas se corta.
+            (Pending::Cut { since }, _) => match agent.is_limited {
+                true => News::Limit,
+                false if now.duration_since(*since) < GRACE => return None,
+                false => News::Cut,
+            },
             _ => return None,
         };
         self.pending = Pending::Nothing;
@@ -210,7 +223,7 @@ impl Watcher {
                 Some(_) => continue,
             };
             let mut is_stale = track.change(now, activity);
-            let news = agent.informs.then(|| track.due(now, &agent.checks));
+            let news = agent.informs.then(|| track.due(now, agent));
             let mut shown = None;
             if let Some(news) = news.flatten() {
                 let (up, is_wanted) = match news {
@@ -250,10 +263,15 @@ fn checks_of(verification: &Verification, id: u64) -> Checks {
 fn observed(desk: &Desk, session: &Session, agent: &Agent) -> Observed {
     Observed {
         id: session.id,
-        activity: session.reported(),
+        // Al pasar a otro, el anterior es como si se cerrara: no hay nada que avisar de él.
+        activity: match session.is_handing() {
+            true => Activity::Closed,
+            false => session.reported(),
+        },
         informs: agent.terminal.report().is_some(),
         reopening: agent.reopening(),
         checks: checks_of(&desk.checks, session.id),
+        is_limited: agent.limit().is_some(),
     }
 }
 
@@ -261,15 +279,21 @@ fn observed(desk: &Desk, session: &Session, agent: &Agent) -> Observed {
 fn notice(desks: &[Desk], id: u64, news: &News) -> Option<Notice> {
     let mut desks = desks.iter();
     let (desk, session) = desks.find_map(|desk| Some((desk, desk.session(id)?)))?;
+    // El del límite es una frase completa.
     let what = match news {
         News::Waiting(_) => session.state(),
         News::Done => t!("work.state.done").into_owned(),
         News::Verified => t!("notices.verified").into_owned(),
         News::Failed(check) => t!("checks.row.failed", check = checks::visible(check)).into_owned(),
         News::Cut => t!("work.state.cut").into_owned(),
+        News::Limit => String::new(),
     };
     let workspace = desk.workspace.name();
     let body = match &session.repo {
+        _ if *news == News::Limit => {
+            let agent = session.agent()?.provider().name();
+            t!("notices.limit", agent = agent, place = session.place())
+        }
         Some(repo) => t!(
             "notices.body",
             what = what,

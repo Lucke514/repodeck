@@ -8,7 +8,7 @@ use crate::core::provider::Provider;
 use crate::core::rules::history::Cut;
 use crate::features::panel::Section;
 use crate::features::publish::state::StateRequest;
-use crate::features::work::Parcel;
+use crate::features::work::{Continuation, Parcel};
 use crate::services::agent::{Options, Place, Start};
 use crate::services::update::Updater;
 use crate::ui::update_view::{self, Press};
@@ -33,6 +33,8 @@ pub enum Action {
     PickRepos,
     /// Abrir Ajustes. Con el botón que lo pidió, al cerrar vuelve a él el teclado.
     OpenSettings(Option<Id>),
+    /// Devolver el teclado a ese botón, al cancelar la ventana que abrió.
+    FocusBack(Id),
     /// Abrir Ajustes en la actualización de ese agente, pedida con ese botón.
     UpdateAgent(Provider, Id),
     /// Iniciar Git o publicar el workspace.
@@ -83,7 +85,16 @@ pub enum AgentAction {
     AskSettings(u64),
     Change(u64, Options),
     CancelChange(u64),
-    AskRestart(u64),
+    /// Con el botón que lo pidió.
+    AskRestart(u64, Option<Id>),
+    /// La ventana para seguir el trabajo de ese agente con otro. Con el botón que la pidió, al
+    /// cancelar vuelve a él el teclado.
+    AskContinue(u64, Option<Id>),
+    /// Detener ese agente y abrir otro en su lugar, con lo que dice la ventana.
+    ContinueWith {
+        id: u64,
+        form: Box<Continuation>,
+    },
     Resume(u64),
     /// Seguir una sesión que terminó, con este pedido.
     ResumeWith(u64, String),

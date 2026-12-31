@@ -11,6 +11,7 @@ pub(crate) mod dates;
 pub mod diff;
 pub mod frontmatter;
 pub mod git;
+pub mod handoff;
 pub mod i18n;
 pub mod palette;
 pub(crate) mod place;
