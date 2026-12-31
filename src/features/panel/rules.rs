@@ -407,7 +407,7 @@ mod tests {
     /// El archivo cambia entre que se lee y se escribe.
     #[test]
     fn a_change_while_writing_says_what_changed() {
-        rust_i18n::set_locale("es");
+        let _language = crate::core::i18n::testing("es");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(file::PATH);
         config_file::write(&path, r#"{"maxFiles": 20}"#).unwrap();
