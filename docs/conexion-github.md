@@ -1,7 +1,7 @@
 # Conexión con GitHub
 
 > Estado: activa
-> Última actualización: 2026-12-26
+> Última actualización: 2026-12-31
 
 ## Qué hace
 
@@ -10,7 +10,7 @@ a un workspace y clonarlos. Claude trabaja siempre sobre la carpeta clonada, nun
 
 ## Cómo se usa
 
-1. Instala `git`, [Claude Code](https://code.claude.com) y `gh`. La primera pantalla dice qué falta.
+1. Instala `git`, `gh` y al menos un agente ([requisitos](instalacion.md#requisitos)). La primera pantalla dice qué falta.
 2. Pulsa **Conectar con GitHub** y sigue los tres pasos: copia el código, presiona Enter y autoriza en tu
    navegador. Si ya usas `gh`, RepoDeck toma esa sesión.
 3. Escribe cómo te llamas y pulsa **Empezar**.
