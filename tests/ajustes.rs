@@ -128,7 +128,10 @@ fn settings_open_over_the_work_screen_from_the_profile_card() {
     click(&mut harness, "@ana");
     click(&mut harness, "Ajustes");
     expect(&mut harness, "@ana en GitHub");
-    expect(&mut harness, "RepoDeck 0.1.0");
+    expect(
+        &mut harness,
+        concat!("RepoDeck ", env!("CARGO_PKG_VERSION")),
+    );
     harness.key_press(Key::Escape);
     harness.run_steps(3);
     assert!(!has(&harness, DELETE));
