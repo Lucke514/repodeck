@@ -1,7 +1,7 @@
 # Versiones y actualización
 
 > Estado: vigente
-> Última actualización: 2026-12-28
+> Última actualización: 2026-12-31
 
 ## Qué hace
 
@@ -35,6 +35,10 @@ workflow. Para probar los paquetes en tu computador, sin publicar:
 cargo install cargo-about --version 0.9.3 --locked --features cli
 sh scripts/package.sh
 ```
+
+En macOS hace falta Python 3.11 o posterior. La ventana que se abre con el `.dmg` está en `packaging/dmg/`: el fondo sale
+de `fondo.svg`, y `ventana.py` fija el tamaño y los iconos. Si cambias el SVG, vuelve a exportar `fondo.png` a 660 × 440
+y `fondo@2x.png` al doble.
 
 ## Retirar una versión
 
