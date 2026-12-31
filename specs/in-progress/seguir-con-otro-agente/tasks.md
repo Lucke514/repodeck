@@ -2,7 +2,7 @@
 
 > Spec: [spec.md](./spec.md) · Plan: [plan.md](./plan.md)
 > Status: approved
-> Last updated: 2026-12-30
+> Last updated: 2026-12-31
 
 ## T1 [P] — Ver un límite real
 
@@ -72,14 +72,14 @@
 
 ## T7 — Documentar
 
-- [ ] Done
+- [x] Done
 - **Owner**: —
 - **Component**: — · **Implements**: all (documentation)
 - **Files**: `docs/codex-antigravity.md`, `docs/hoja-de-ruta.md`, `README.md`, `CHANGELOG.md`, `tests/capturas/taller.rs`
 - **Do**: Explicar cómo pasar un trabajo, qué recibe el otro agente y qué no. Sumar las capturas y pasar los tableros a «App hoy» cuando esté en `main`.
 - **Acceptance**: La guía describe lo que hace la app, con sus límites.
 - **Verify**: seguir la guía en la app
-- **Notes**: 2026-12-30, escrita la documentación y las capturas. Falta pasar los tableros a «App hoy», cuando esté en `main`.
+- **Notes**: 2026-12-30, escrita la documentación y las capturas. 2026-12-31, los tableros están en «App hoy».
 
 ---
 
@@ -95,4 +95,4 @@
 - **Revisión**: encontró 13 puntos, todos corregidos. Los más graves: podía abrirse otro agente con el anterior vivo, se recomendaba uno que ya había llegado a su límite, y el mensaje se perdía si el otro se cerraba antes de empezar.
 - **Requisitos**: R1 a R10 y E1 a E7 tienen pruebas en `tests/seguir.rs`, `tests/avisos/` y las de `core::handoff` y `services::agent`, con programas de prueba.
 - **Sin comprobar**: un límite con una cuenta real (T1), Antigravity en su límite, y la función con los tres programas reales.
-- **Converged**: no — falta T1, pasar los tableros a «App hoy» (T7) y que esté en `main`.
+- **Converged**: no — falta T1. La función está en `main` desde el 2026-12-31 (PR 23).
