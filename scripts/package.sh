@@ -6,7 +6,7 @@
 #
 # En macOS deja una app para Apple Silicon e Intel; en Linux, el programa para x86_64. Salen sin
 # la firma de RepoDeck, que la pone la publicación: así como están, el botón no los instala.
-# En macOS necesita Python 3.10 o posterior, para armar la ventana del .dmg.
+# En macOS necesita Python 3.11 o posterior, para armar la ventana del .dmg.
 #
 # La carpeta vale solo en macOS. Lleva un programa por objetivo, con su nombre, compilado con
 # scripts/build.sh. Para generar las licencias aquí y dar la carpeta, deja el primer argumento vacío.
@@ -20,7 +20,7 @@ cd "$(dirname "$0")/.."
 
 version=$(awk -F '"' '/^version = / { print $2; exit }' Cargo.toml)
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+trap '[ ! -d "$work/volume" ] || hdiutil detach -quiet "$work/volume" || true; rm -rf "$work"' EXIT
 mkdir -p dist
 
 if [ -n "$licenses" ]; then
@@ -77,6 +77,15 @@ Darwin)
     mkdir "$work/check"
     tar -xzf "dist/$name.tar.gz" -C "$work/check"
     starts "$work/check/RepoDeck.app/Contents/MacOS/repodeck"
+
+    # dmgbuild no avisa si la app quedó copiada a medias.
+    mkdir "$work/volume"
+    hdiutil attach -quiet -nobrowse -readonly -mountpoint "$work/volume" "dist/$name.dmg"
+    codesign --verify --strict "$work/volume/RepoDeck.app"
+    starts "$work/volume/RepoDeck.app/Contents/MacOS/repodeck"
+    [ "$(readlink "$work/volume/Applications")" = /Applications ]
+    hdiutil detach -quiet "$work/volume"
+    rmdir "$work/volume"
     ;;
 Linux)
     sh scripts/build.sh

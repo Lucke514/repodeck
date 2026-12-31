@@ -9,8 +9,9 @@ symlinks = {"Applications": "/Applications"}
 format = "UDZO"
 
 background = defines["fondo"]  # noqa: F821
-# El alto suma los 28 puntos de la barra de título.
-window_rect = ((200, 200), (660, 448))
+# El alto incluye la barra de título, que mide 28 o 32 puntos según el macOS. Al fondo le sobran unos
+# puntos abajo para llenar la ventana en los dos casos.
+window_rect = ((200, 200), (660, 452))
 default_view = "icon-view"
 icon_size = 128
 text_size = 12

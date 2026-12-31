@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="660" height="420" viewBox="0 0 660 420">
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="440" viewBox="0 0 660 440">
   <!-- El texto va como trazos de Ubuntu Light: así no depende de la fuente instalada. -->
-  <rect width="660" height="420" fill="#f3eee4"/>
+  <rect width="660" height="440" fill="#f3eee4"/>
   <g fill="#ea5a3f"><path d="M270 214C298 205 334 201 387 205L387 215.5C338 213 304 214 272 219Q268 217 270 214Z"/><path d="M354 182C371 190 386 199 399 209C388 219 374 230 359 238Q354 238 357 233C365 225 373 217 379 210C371 201 362 193 353 187Q350 181 354 182Z"/></g>
   <g fill="none" stroke="#f3eee4" stroke-linecap="round"><path d="M264 216C284 210 303 208 326 207" stroke-width="1.6"/><path d="M264 219.5C280 215 294 213 312 212" stroke-width="1.2"/></g>
   <g fill="none" stroke="#ea5a3f" stroke-linecap="round"><path d="M261 212C272 208 283 206 298 204" stroke-width="1.4"/><path d="M265 222C274 220 281 219 290 218" stroke-width="1.2"/></g>
